@@ -4,10 +4,8 @@ use super::{Application, Live, Workspace, context_project, live, live_mut, open}
 use crate::{panels::changes::status_badge, quiet_button, ui};
 use caelum_core::application::{Checkout, Task};
 use caelum_protocol::ProjectEntryKind;
-use rune::{El, Key, KeyEvent, ScrollSpec, Tx, col, text};
-use rune_kit::{
-    Kit, ScrollBar, TreeItem, TreeKey, TreeModel, TreeRow, TreeStyle, file_icon, glyphs,
-};
+use rune::{El, Key, KeyEvent, ScrollSpec, Tx, col, el, icon, row, text};
+use rune_kit::{Kit, ScrollBar, TreeKey, TreeModel, TreeRow};
 use std::collections::BTreeSet;
 
 pub(super) const ROW: f32 = 28.;
@@ -214,6 +212,7 @@ impl Tree {
             .w_full()
             .min_h(0.)
             .focusable(true)
+            .no_focus_ring()
             .on_key(key)
             .scroll(ScrollSpec {
                 stick_bottom: false,
@@ -264,86 +263,164 @@ impl Tree {
                 },
             )
             .virtual_rows_version((project, self.revision, &self.expanded));
-        (list.child(rows).scroll_bar(k), count as f32 * ROW)
+        (
+            list.child(rows).scroll_edge_fade(7.).scroll_bar(k),
+            count as f32 * ROW,
+        )
     }
 }
 
-fn item(l: &Live, project: &str, node: &Node, mut r: TreeRow<'_>, k: &Kit) -> El {
-    let Some(checkout) = l.app.services.checkouts.get(project) else {
-        return rune::el();
-    };
-    let focused = r.cursor && l.focus_key.as_deref() == Some(LIST);
-    let mut style = TreeStyle::from_kit(k).gap(6.).radius(k.radius.md);
-    style.row_height = ROW;
-    style.indent = 16.;
-    style.selected = k.c.pressed;
-    style.guide = k.c.border_weak;
-    // Leave room for the filename even in a deeply nested minimum-width dock.
-    r.depth = r.depth.min(7);
-    let mut entry = TreeItem::new(node.name());
-    let mut description = None;
-    let mut selected = false;
-    match node {
-        Node::Entry(path) => {
-            selected = checkout.selected_file.as_ref() == Some(path);
-            let icon = match r.expanded {
-                Some(true) => &glyphs::FOLDER_OPEN,
-                Some(false) => &glyphs::FOLDER,
-                None => file_icon(node.name()),
-            };
-            entry = entry.icon(icon);
-            if selected || r.expanded == Some(true) {
-                entry = entry.icon_color(k.c.icon_base);
-                style = style.label(k.ty.ui_medium, k.c.text_base, k.c.text_base);
-            }
-            if let Some(git) = &checkout.git {
-                if let Some(change) = git.changes.iter().find(|c| c.path == *path) {
-                    let (status, ink) =
-                        status_badge(&change.index_status, &change.worktree_status, k);
-                    entry = entry.trailing(
-                        text(&status)
-                            .font(k.ty.small_medium)
-                            .color(ink)
-                            .a11y_hidden(),
-                    );
-                    description = Some(status);
-                } else if r.expanded == Some(false)
-                    && git.changes.iter().any(|c| {
-                        c.path
-                            .strip_prefix(path)
-                            .is_some_and(|rest| rest.starts_with('/'))
-                    })
-                {
-                    entry = entry.dot(k.c.icon_muted);
-                    description = Some("Contains changes".into());
-                }
-            }
+fn outline(model: &TreeModel<Node>, r: TreeRow<'_>, selected: bool, k: &Kit) -> El {
+    // Each child's glyph starts under its parent's name. Bound only the visual
+    // indent in deep trees; assistive navigation still gets the actual level.
+    const INDENT: f32 = 20.;
+    let depth = r.depth.min(6);
+    let mut item = ui::selected_row(
+        row()
+            .role("treeitem")
+            .level(r.depth + 1)
+            .focus_selected(selected)
+            .w_full()
+            .h(ROW)
+            .pl(8. + depth as f32 * INDENT)
+            .pr(8.)
+            .gap(6.)
+            .center_y()
+            .hover_group()
+            .motion(k.motion.control),
+        selected,
+        k,
+    );
+    if !selected {
+        item = item.hover(k.c.hover);
+    }
+    if r.cursor {
+        item = item.focus_ring_for(LIST, 1., -1., k.c.border_focus);
+    }
+    if let Some(open) = r.expanded {
+        item = item.expanded(open);
+    }
+    // End a guide at the last sibling, even when that sibling has children.
+    let mut child = r.id;
+    for level in (0..r.depth).rev() {
+        let Some(parent) = model.parent(child) else {
+            break;
+        };
+        // Beyond the indent limit, keep the visible ancestors in their columns.
+        let last = level < depth && model.children(Some(parent)).last() == Some(child);
+        child = parent;
+        if level >= depth || (last && level + 1 < r.depth) {
+            continue;
         }
+        let x = 15. + level as f32 * INDENT;
+        let guide = el().absolute(x, 0.).a11y_hidden();
+        item = item.child(if last {
+            guide
+                .size(9., ROW / 2. + 1.)
+                .corners([0., 0., 0., 6.])
+                .border_sides([0., 0., 1., 1.], k.c.border_base)
+        } else {
+            guide.w(1.).h(ROW).fill(k.c.border_base)
+        });
+    }
+    item
+}
+
+fn contents<'a>(l: &Live, project: &str, node: &'a Node, r: TreeRow<'_>, k: &Kit) -> (&'a str, El) {
+    if let Some(open) = r.expanded {
+        // Match the file glyph's 14pt column, accounting for the chevron's inset.
+        return (node.name(), ui::disclosure(open, k).size(18., 18.).mx(-2.));
+    }
+    let (name, symbol) = match node {
+        Node::Entry(_) => (node.name(), Some(super::file_icon(node.name()))),
         Node::Unloaded(path) | Node::More { path, .. } => {
             let task = Task::Directory {
                 project: project.into(),
                 path: path.clone(),
                 offset: 0,
             };
-            entry = if l.app.services.busy(&task) {
-                TreeItem::new("Loading files…").label_color(k.c.text_muted)
+            if l.app.services.busy(&task) {
+                ("Loading files…", None)
             } else if l.app.services.error(&task).is_some() {
-                TreeItem::new("Retry loading files").icon(&ui::REFRESH)
+                ("Retry loading files", Some(&ui::REFRESH))
             } else if matches!(node, Node::More { .. }) {
-                entry.icon(&ui::MORE)
+                (node.name(), Some(&ui::MORE))
             } else {
-                TreeItem::new("Load files").icon(&ui::REFRESH)
-            };
+                ("Load files", Some(&ui::REFRESH))
+            }
         }
-        Node::Empty => entry = entry.label_color(k.c.text_muted),
-    }
-    let mut row = entry.build(k, &r.selected(selected), &style).key(r.id);
-    if focused && !selected {
-        row = row.fill(k.c.hover).outline(1., -1., k.c.border_focus);
-    }
-    if let Some(description) = description {
-        row = row.description(description);
-    }
+        Node::Empty => (node.name(), None),
+    };
+    (
+        name,
+        symbol.map_or_else(|| el().w(14.), |glyph| icon(glyph, 14.)),
+    )
+}
+
+fn with_status(row: El, checkout: &Checkout, path: &str, collapsed: bool, k: &Kit) -> El {
+    let Some(git) = &checkout.git else {
+        return row;
+    };
+    let (description, badge) = if let Some(change) = git.changes.iter().find(|c| c.path == path) {
+        let (status, ink) = status_badge(&change.index_status, &change.worktree_status, k);
+        let badge = text(&status)
+            .font(k.ty.small_medium)
+            .color(ink)
+            .single_line();
+        (status, badge)
+    } else if collapsed
+        && git.changes.iter().any(|c| {
+            c.path
+                .strip_prefix(path)
+                .is_some_and(|rest| rest.starts_with('/'))
+        })
+    {
+        ("Contains changes".into(), ui::status_dot(k.c.icon_muted))
+    } else {
+        return row;
+    };
+    row.description(description)
+        .child(el().min_w(16.).center().a11y_hidden().child(badge))
+}
+
+fn item(l: &Live, project: &str, node: &Node, r: TreeRow<'_>, k: &Kit) -> El {
+    let Some(checkout) = l.app.services.checkouts.get(project) else {
+        return rune::el();
+    };
+    let selected =
+        matches!(node, Node::Entry(path) if checkout.selected_file.as_ref() == Some(path));
+    let (name, leading) = contents(l, project, node, r, k);
+    let strong = selected || r.expanded.is_some();
+    let row = outline(&l.panels.browser.tree.model, r, selected, k)
+        .child(
+            leading
+                .key("icon")
+                .color(if selected || r.expanded == Some(true) {
+                    k.c.icon_base
+                } else {
+                    k.c.icon_muted
+                })
+                .group_color(k.c.icon_base)
+                .a11y_hidden(),
+        )
+        .child(
+            text(name)
+                .key("label")
+                .font(if strong { k.ty.ui_medium } else { k.ty.ui })
+                .color(if strong {
+                    k.c.text_base
+                } else if !matches!(node, Node::Entry(_)) {
+                    k.c.text_muted
+                } else {
+                    k.c.text_base.mix(k.c.text_muted, 0.32)
+                })
+                .group_color(k.c.text_base)
+                .min_w(0.)
+                .grow(1.)
+                .shrink()
+                .truncate_middle()
+                .a11y_hidden(),
+        );
     let cursor = r.id.to_owned();
     let owner = project.to_owned();
     let press = move |s: &mut Workspace, tx: &mut Tx| {
@@ -361,6 +438,7 @@ fn item(l: &Live, project: &str, node: &Node, mut r: TreeRow<'_>, k: &Kit) -> El
         activate(l, &cursor);
     };
     if let Node::Entry(path) = node {
+        let row = with_status(row, checkout, path, r.expanded == Some(false), k);
         crate::context::path(
             row.label(path).help(path),
             project.into(),
@@ -370,7 +448,7 @@ fn item(l: &Live, project: &str, node: &Node, mut r: TreeRow<'_>, k: &Kit) -> El
             press,
         )
     } else {
-        row.on_press_tx(press)
+        row.key(r.id).label(name).on_press_tx(press)
     }
 }
 

@@ -158,6 +158,89 @@ fn folder_navigation_keeps_the_open_file_until_activation() {
 }
 
 #[test]
+fn a_deep_file_stays_visible_as_the_narrow_tree_makes_room_for_its_preview() {
+    let mut rt = design_runtime("files-browse", (800., 620.));
+    let path = "apps/desktop/src/panels/inspector_view.rs";
+    let key = format!("file-tree-{path}");
+    let entry = element(&rt, &key);
+    assert_eq!(entry.level, Some(5));
+    assert_eq!(entry.help.as_deref(), Some(path));
+    let child = |text: &str| {
+        rt.elements()
+            .into_iter()
+            .find(|e| e.path.starts_with(&entry.path) && e.text.as_deref() == Some(text))
+            .unwrap()
+    };
+    let name = child("inspector_view.rs");
+    let status = child("A");
+    assert!(name.text_cut && name.visible[2] > 70.);
+    assert!(name.rect[0] + name.rect[2] <= status.rect[0]);
+    assert!(status.visible[2] >= status.rect[2] - 1.);
+    let full = element(&rt, "file-list").rect[3];
+    click(&mut rt, &key);
+    advance(&mut rt, 0.3);
+    let tab = format!("file-tab-{}", crate::code_view::source_key(PROJECT, path));
+    let close = format!("close-{tab}");
+    assert!(element(&rt, &close).visible[2] >= 20.);
+    assert!(element(&rt, "file-list").rect[3] < full);
+    assert!(element(&rt, &key).visible[3] >= 27.);
+    rt.update(|s, _| {
+        let services = &mut live_mut(s).app.services;
+        let content = "fn view() {}\n".repeat(100);
+        let file = caelum_protocol::ProjectFileContent {
+            path: path.into(),
+            size_bytes: content.len() as u64,
+            content,
+            truncated: false,
+        };
+        services
+            .checkouts
+            .get_mut(PROJECT)
+            .unwrap()
+            .files
+            .insert(path.into(), file);
+        services.revision += 1;
+    });
+    advance(&mut rt, 0.3);
+    for width in [280., 400.] {
+        rt.update(|s, _| s.inspector.set_width(width));
+        advance(&mut rt, 0.3);
+        let [x, y, w, h] = element(&rt, &tab).rect;
+        let mut right = x + w;
+        for action in ["attach-preview", "refresh-file-preview", "find-in-file"] {
+            let control = element(&rt, action);
+            let [ax, ay, aw, ah] = control.rect;
+            assert!(
+                ax >= right && (ay + ah / 2. - y - h / 2.).abs() < 1.,
+                "{action}"
+            );
+            assert!(control.visible[2] >= aw - 1. && aw >= 24., "{action}");
+            right = ax + aw;
+        }
+        assert!(element(&rt, &close).visible[2] >= 20.);
+    }
+    // The only file's close button must stay put even partway through the
+    // first row, as well as when the top lines have left the virtual list.
+    let top = element(&rt, &close).rect[1];
+    let viewer = crate::code_view::source_key(PROJECT, path);
+    for offset in [23., 55., 900.] {
+        rt.update(|_, tx| tx.scroll_to_instant(format!("{viewer}/scroll"), 0., offset));
+        advance(&mut rt, 0.2);
+        let button = element(&rt, &close);
+        assert!(
+            (button.rect[1] - top).abs() < 1. && button.visible[3] >= 23.,
+            "at {offset}: {button:?}"
+        );
+    }
+    click(&mut rt, "attach-preview");
+    assert_eq!(live(&rt.state).app.sessions[0].attachments[0].path, path);
+    click(&mut rt, &close);
+    advance(&mut rt, 0.3);
+    assert!(rt.find("file-tabs").is_none());
+    assert!((element(&rt, "file-list").rect[3] - full).abs() < 1.);
+}
+
+#[test]
 fn opening_a_link_follows_the_checkout_through_missing_directory_pages() {
     let mut rt = design_runtime("files-tree", (800., 620.));
     click(&mut rt, "file-tree-collapse");

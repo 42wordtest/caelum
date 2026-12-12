@@ -83,13 +83,13 @@ pub(crate) fn file_label(path: &str, k: &rune_kit::Kit) -> rune::El {
             rune::text(file)
                 .font(k.ty.ui_medium)
                 .color(k.c.text_base)
-                .truncate()
+                .truncate_middle()
                 .shrink()
                 .min_w(0.0),
         )
         .children((!directory.is_empty()).then(|| {
             crate::ui::caption(directory, k)
-                .truncate()
+                .truncate_middle()
                 .min_w(0.0)
                 .grow(1.0)
         }))

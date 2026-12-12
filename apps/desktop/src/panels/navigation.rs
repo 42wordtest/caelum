@@ -405,8 +405,8 @@ pub(crate) fn route_view(
             .child(body.grow(1.).min_h(0.));
         return (view.fill(k.c.bg_base).padding(12.).child(surface), toolbar);
     }
-    // Vercel docks routes flush on the shell like Files/Changes. Caelum and the
-    // other families keep the raised layer that separates a temporary reader.
+    // Vercel docks text routes flush on the shell. Other families keep the
+    // raised layer that separates a temporary reader.
     let vercel = l.app.preferences.theme_family_for(k.dark) == "vercel";
     let mut view = view
         .fill(if page {

@@ -463,11 +463,18 @@ The toolbar’s **…** workspace menu offers **Find a file…** (**⌘P**) and
 **View local changes** (`/changes`). Both open the resizable side inspector for
 the active checkout. Use **Files** to search by filename or content and attach
 context; use **Changes** for edits not yet committed. For PR feedback, open the
-pull request in the main review screen. Directories and results are paged,
-source previews are read-only with syntax highlighting, virtualized lines and
-**⌘F** search. Markdown files also offer a rendered preview; switch back to
-source to select lines for the prompt. The selected tab has an underline and a
-close button. Other tabs reveal their close button on hover or keyboard focus.
+pull request in the main review screen.
+
+In the [file tree](design/previews/rune-dark-files-tree.png), use ←/→ to close
+and open folders. The open file stays highlighted until you choose another.
+Hover over a shortened name for its full path. A dot marks folded folders with
+Git changes. Switch between **Paths** and **Text** in the search field.
+Directories and results are paged.
+
+Drag the handle above the preview to resize it or double-click to reset.
+With one file open, its name and close button sit beside the preview actions.
+Open another file to see tabs. The selected tab shows a close button; other
+tabs reveal theirs on hover or keyboard focus.
 When names repeat or space runs short, the **Open files** chevron lists files
 with their parent folders. Arrow keys switch tabs; Tab reaches the focused tab's
 close button, and closing it returns focus to a remaining tab. Tabs, folders and
@@ -475,7 +482,11 @@ reading positions persist. Native checkout watches,
 provider/tool events, **Refresh** and foreground activation reload files and Changes
 while preserving position. Repeated edits and staging coalesce; an edit during an
 in-flight refresh schedules another read. Linked-worktree Git metadata is watched too.
-Select lines and choose **Add selection** to attach them to the prompt. Files, local staged/unstaged/untracked
+
+Source previews are read-only with syntax highlighting, virtualized lines and
+**⌘F** search. Markdown files also offer a rendered preview. Switch to source
+to select lines, then choose **Add selection** (**+** in a narrow preview) to
+attach them to the prompt. Files, local staged/unstaged/untracked
 changes and continuous PR review share the same native code/diff surfaces.
 
 Expand a project in the project switcher to see its worktrees, or search by branch.

@@ -106,18 +106,23 @@ is on. It hides routine tool calls and reasoning but keeps failed commands visib
 | --- | --- |
 | ![Thread switcher with project and provider names](previews/rune-dark-thread-switcher-small.png) | ![File switcher with the full filename and parent directory](previews/rune-light-file-switcher-small.png) |
 
-In **Files**, the highlight stays on the open file as you browse with the
-arrow keys. Use ←/→ to close and open folders, type to jump to a name, and
-press Enter to open a file. Git status sits beside changed files. A dot marks
-collapsed folders with changes. Drag the divider above the tabs to give the
-tree or preview more room. Double-click it to reset.
+In **Files**, each folder’s children line up under its name. The guides stop at
+the last child. Git status lines up on the right, with a dot for a collapsed
+folder containing changes. In a [narrow inspector](previews/rune-light-files-browse-small.png),
+indentation stops growing after six levels. Hover over a row for the full path.
+
+The open file stays highlighted as you move the keyboard cursor. Use ←/→ to
+close and open folders, type to jump to a name, and press Enter to open a file.
+One file shares a toolbar with its preview actions. Opening a second file adds
+a tab strip. Drag the handle above the preview to resize it or double-click to reset.
 
 Press ⌘P to search **Paths** or ⇧⌘F to find **Text** in this checkout.
 Use ↑/↓ to choose a result and Enter to open it at the matching line.
 Escape clears the search and reveals the file in the tree.
 
-**Add to prompt** sends a snapshot of the file or selection to the focused
-conversation. In a split, opening a file link keeps both panes in place.
+**Add to prompt** (**+** in a narrow preview) sends a snapshot of the file or
+selection to the focused conversation. In a split, opening a file link keeps
+both panes in place.
 On Home, Files follows the draft’s chosen checkout, including over SSH.
 
 | Project files | Search inside files |

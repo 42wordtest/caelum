@@ -26,24 +26,62 @@ pub(super) fn scene(state: &mut Workspace, name: &str) -> bool {
         finish_fixture_reads(state.live.as_mut().unwrap());
         return true;
     }
-    if matches!(name, "files-tree" | "files-search") {
+    if matches!(name, "files-tree" | "files-search" | "files-browse") {
         let checkout = l.app.services.checkouts.get_mut(project).unwrap();
-        for (path, names) in [
-            (
-                "",
-                &[
-                    "assets/",
-                    "src/",
-                    "tests/",
-                    "Cargo.lock",
-                    "Cargo.toml",
-                    "README.md",
-                ][..],
-            ),
-            ("src", &["application/", "main.rs", "theme.rs"][..]),
-            ("src/application", &["session.rs", "workspace.rs"][..]),
-            ("tests", &["restore.rs"][..]),
-        ] {
+        let browse = name == "files-browse";
+        let listings: &[(&str, &[&str])] = if browse {
+            &[
+                (
+                    "",
+                    &[
+                        "apps/",
+                        "crates/",
+                        "docs/",
+                        "scripts/",
+                        "Cargo.lock",
+                        "Cargo.toml",
+                        "README.md",
+                    ],
+                ),
+                ("apps", &["desktop/"]),
+                ("apps/desktop", &["assets/", "src/", "Cargo.toml"]),
+                (
+                    "apps/desktop/src",
+                    &["live/", "panels/", "main.rs", "theme.rs"],
+                ),
+                (
+                    "apps/desktop/src/panels",
+                    &[
+                        "files/",
+                        "context_breakdown.rs",
+                        "inspector_view.rs",
+                        "navigation.rs",
+                    ],
+                ),
+                (
+                    "apps/desktop/src/panels/files",
+                    &["preview.rs", "search.rs", "tree.rs"],
+                ),
+            ]
+        } else {
+            &[
+                (
+                    "",
+                    &[
+                        "assets/",
+                        "src/",
+                        "tests/",
+                        "Cargo.lock",
+                        "Cargo.toml",
+                        "README.md",
+                    ],
+                ),
+                ("src", &["application/", "main.rs", "theme.rs"]),
+                ("src/application", &["session.rs", "workspace.rs"]),
+                ("tests", &["restore.rs"]),
+            ]
+        };
+        for &(path, names) in listings {
             let entries = names
                 .iter()
                 .map(|entry| {
@@ -68,6 +106,31 @@ pub(super) fn scene(state: &mut Workspace, name: &str) -> bool {
                 }))
                 .unwrap(),
             );
+        }
+        if browse {
+            checkout.git = Some(serde_json::from_value(json!({
+                "projectPath":project,"repositoryRoot":project,"branch":"main",
+                "changes":[
+                    {"path":"apps/desktop/src/panels/files/tree.rs","indexStatus":" ","worktreeStatus":"M"},
+                    {"path":"apps/desktop/src/panels/inspector_view.rs","indexStatus":"A","worktreeStatus":" "},
+                    {"path":"docs/desktop.md","indexStatus":" ","worktreeStatus":"M"}
+                ]
+            })).unwrap());
+            l.app
+                .preferences
+                .files
+                .entry(project.into())
+                .or_default()
+                .expanded = listings
+                .iter()
+                .skip(1)
+                .map(|(path, _)| (*path).into())
+                .collect();
+            state.inspector.set_width(state.inspector.min_width());
+            l.app.services.revision += 1;
+            crate::panels::show(state, panels::Screen::Files);
+            finish_fixture_reads(state.live.as_mut().unwrap());
+            return true;
         }
         checkout.git = Some(
             serde_json::from_value(json!({

@@ -5,7 +5,7 @@ use crate::{code_view, ui, ui::picker};
 use caelum_protocol::{ProjectSearchMatch as Hit, ProjectSearchMode as Mode, ProjectSearchResults};
 use regex::{Regex, RegexBuilder};
 use rune::{El, Key, KeyEvent, ScrollSpec, Span, TextEdit, Tx, col, icon, row, text};
-use rune_kit::{Kit, ScrollBar, file_icon};
+use rune_kit::{Kit, ScrollBar};
 use std::time::Duration;
 
 const FIELD: &str = "file-search";
@@ -141,7 +141,8 @@ impl Search {
         let pos = results.matches.iter().position(|hit| self.selected(hit))?;
         let bound = if results.truncated { "+" } else { "" };
         Some(
-            ui::caption(format!("{} / {}{bound}", pos + 1, results.matches.len()), k)
+            ui::caption(format!("{}/{}{bound}", pos + 1, results.matches.len()), k)
+                .single_line()
                 .role("status")
                 .key("file-match-position"),
         )
@@ -168,7 +169,9 @@ impl Search {
                 ("Text", true, "Find text · ⇧⌘F"),
             ]
             .map(|(name, content, help)| {
-                ui::segment(name, self.content == content, k)
+                ui::inline_choice(name, self.content == content, k.ty.small, k)
+                    .h(24.)
+                    .px(7.)
                     .key(format!("file-mode-{}", name.to_lowercase()))
                     .help(ui::shortcut(help))
                     .on_press_tx(move |s: &mut Workspace, tx| {
@@ -178,11 +181,11 @@ impl Search {
                     })
             }),
         );
-        row()
-            .w_full()
-            .center_y()
+        field
+            .key("file-search-bar")
             .gap(6.)
-            .child(field.min_w(0.).shrink().grow(1.))
+            .pr(4.)
+            .radius(k.radius.lg)
             .child(modes)
     }
 
@@ -245,7 +248,7 @@ impl Search {
             }
             list = list.child(ui::caption(detail.join(" · "), k).px(8.).h(tree::ROW));
         }
-        list.scroll_bar(k)
+        list.scroll_edge_fade(10.).scroll_bar(k)
     }
 
     fn row(&self, project: &str, hit: &Hit, height: f32, k: &Kit) -> El {
@@ -259,7 +262,7 @@ impl Search {
             .center_y()
             .gap(6.)
             .child(
-                icon(file_icon(&path), 14.)
+                icon(super::file_icon(&path), 14.)
                     .color(k.c.icon_muted)
                     .a11y_hidden(),
             )

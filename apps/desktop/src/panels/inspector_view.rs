@@ -6,15 +6,14 @@ use crate::{Workspace, live::live, quiet_button, ui};
 
 use super::{Screen, changes, checkout_error, files, show};
 
-/// The surface behind a docked Files/Changes inspector. Docked routes use the
-/// same fill so a Vercel detail pane sits on the shell instead of a raised card.
+/// The background for a flush Vercel detail pane.
 pub(crate) fn surface(k: &Kit) -> rune::Color {
     k.c.bg_base.mix(k.c.bg_deep, 0.55)
 }
 
 pub(crate) fn view(s: &Workspace, k: &Kit) -> El {
     let remote = live(s).panels.screen == Screen::Remote;
-    let mut tabs = row().w_full().h(44.0).px(8.0).center_y().gap(4.0);
+    let mut tabs = row().w_full().h(48.).px(10.).center_y().gap(2.);
     for (name, screen) in [("Files", Screen::Files), ("Changes", Screen::Changes)] {
         let selected = live(s).panels.inspector == screen;
         let tab = ui::tab(name, selected, k)
@@ -28,13 +27,16 @@ pub(crate) fn view(s: &Workspace, k: &Kit) -> El {
     if panel == Screen::Files {
         tabs = tabs.children(files::controls(live(s), k));
     }
+    let radius = k.radius.lg * 2.;
     let mut content = col()
         .key("inspector-panel")
         .w_full()
         .h_full()
         .min_h(0.0)
-        .fill(surface(k))
-        .border(1.0, k.c.border_base)
+        .radius(radius)
+        .clip_rounded(radius)
+        .continuous_corners()
+        .fill(k.c.layer_01)
         .child(
             tabs.child(
                 quiet_button(&glyphs::CLOSE, "Hide inspector")
@@ -43,14 +45,23 @@ pub(crate) fn view(s: &Workspace, k: &Kit) -> El {
                     .key("close-inspector"),
             ),
         )
-        .child(rune::el().w_full().h(1.0).fill(k.c.border_base));
+        .children((panel == Screen::Changes).then(|| ui::divider(k)));
     if !remote && let Some(error) = checkout_error(s) {
         content = content.child(ui::caption(error, k).color(k.c.danger.fg).padding(12.0));
     }
-    content.child(match (remote, panel) {
-        (true, Screen::Changes) => crate::remote::inspector(s, k),
-        (true, Screen::Files) => files::boat(s, k).padding(8.0),
-        (_, Screen::Changes) => changes::changes(s, k),
-        _ => files::files(s, k).padding(8.0),
-    })
+    // The readers paint their own base, including the space below short files.
+    let mut pane = k.clone();
+    pane.c.bg_base = k.c.layer_01;
+    let body = match (remote, panel) {
+        (true, Screen::Changes) => crate::remote::inspector(s, &pane).padding(10.),
+        (true, Screen::Files) => files::boat(s, &pane).px(10.).pb(10.),
+        (_, Screen::Changes) => changes::changes(s, &pane),
+        _ => files::files(s, &pane).px(10.).pb(10.),
+    };
+    col()
+        .w_full()
+        .h_full()
+        .padding(12.)
+        .fill(k.c.bg_base)
+        .child(content.child(body))
 }

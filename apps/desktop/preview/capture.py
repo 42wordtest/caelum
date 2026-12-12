@@ -349,7 +349,7 @@ interactions = {
     ]),
 }
 scenes += ("worktree-create", "shell-output", "shells-many", "messages", "archive", "overview", "overview-empty", "overview-blocked", "overview-long", "overview-stale")
-scenes += ("composer-options", "composer-commands", "composer-long-command", "composer-split", "files-tabs", "files-search", "tools-collapsed", "merge-ready", "merge-blocked", "merge-pending", "merge-conflicts", "merge-behind", "merge-draft", "merge-merged", "merge-closed")
+scenes += ("composer-options", "composer-commands", "composer-long-command", "composer-split", "files-tabs", "files-browse", "files-search", "tools-collapsed", "merge-ready", "merge-blocked", "merge-pending", "merge-conflicts", "merge-behind", "merge-draft", "merge-merged", "merge-closed")
 scenes += ("terminal", "vercel-solo", "vercel-workspace")
 scenes += ("merge-auto-enabled", "merge-auto-error")
 scenes += ("overview-cached", "overview-image")
@@ -439,6 +439,7 @@ EXPECTATIONS = {
     ),
     "file-switcher": Expect((("menu", "Open files"), ("menuitemcheckbox", "independent_session_workspace.rs"))),
     "files-tree": Expect((("tree", "Project files"), ("treeitem", "src/main.rs"), ("separator", "Resize file tree")), texts=("workspace.rs", "M")),
+    "files-browse": Expect((("tree", "Project files"), ("treeitem", "apps/desktop/src/panels/files/tree.rs")), texts=("preview.rs", "M", "A")),
     "files-search": Expect((("button", "src/main.rs:7"), ("button", "Clear search")), texts=("Workspace::restore",)),
     "vm-session-sidebar": Expect(
         (("listitem", "New VM session"), ("listitem", "Add a health check and show me the changes."))

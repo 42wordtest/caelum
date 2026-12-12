@@ -3,14 +3,44 @@ mod search;
 mod tree;
 pub(crate) use search::file_search_scene;
 
-use caelum_core::application::{Task, Workspace as Application};
-use rune::{Cursor, Drag, El, Phase, Tx, col, row, text};
+use caelum_core::application::{Checkout, Task, Workspace as Application};
+use rune::{Cursor, Drag, El, Phase, Tx, col, icon, row, text};
 use rune_kit::{Kit, diff, glyphs};
 
 use crate::live::{Live, live, live_mut};
 use crate::{Workspace, quiet_button, ui};
 
 use super::Screen;
+
+/// The tree, path matches and text matches use the same monochrome symbols.
+fn file_icon(path: &str) -> &'static rune::Icon {
+    static CODE: rune::Icon = rune::Icon {
+        name: "file-source",
+        view: 16.,
+        body: r#"<path d="m4.5 4.5-3.5 3.5 3.5 3.5m7-7 3.5 3.5-3.5 3.5M9.5 2.5l-3 11" fill="none" stroke="currentColor" stroke-width="1.3" stroke-linejoin="round" stroke-linecap="round"/>"#,
+    };
+    static BOOK: rune::Icon = rune::Icon {
+        name: "file-docs",
+        view: 16.,
+        body: r#"<path d="M8 4c-2-1.5-4.5-1.5-6.5-1v10c2-.5 4.5-.5 6.5 1 2-1.5 4.5-1.5 6.5-1V3c-2-.5-4.5-.5-6.5 1Zm0 0v10" fill="none" stroke="currentColor" stroke-width="1.2" stroke-linejoin="round"/>"#,
+    };
+    let name = path.rsplit('/').next().unwrap_or(path);
+    let ext = name.rsplit_once('.').map_or("", |(_, ext)| ext);
+    match ext.to_ascii_lowercase().as_str() {
+        "lock" => &glyphs::LOCK,
+        "md" | "mdx" | "markdown" | "rst" => &BOOK,
+        "sh" | "bash" | "zsh" | "fish" => &ui::TERMINAL,
+        "toml" | "yaml" | "yml" | "ini" | "conf" | "cfg" | "env" => &ui::SLIDERS,
+        _ => {
+            let icon = rune_kit::file_icon(name);
+            if icon.name == glyphs::FILE_CODE.name {
+                &CODE
+            } else {
+                icon
+            }
+        }
+    }
+}
 
 #[derive(Default)]
 pub(super) struct Browser {
@@ -171,6 +201,8 @@ fn tab_name(name: &str, selected: bool, k: &Kit) -> El {
             k.c.text_muted
         })
         .group_color(k.c.text_base)
+        .min_w(0.)
+        .shrink()
         .grow(1.0)
         .truncate_middle()
 }
@@ -339,46 +371,68 @@ pub(super) fn prepare_boat(s: &mut Workspace) {
 
 fn files_at(s: &Workspace, k: &Kit, project: &str) -> El {
     let live = live(s);
-    let project = project.to_owned();
     let state = &live.panels.browser;
     let mut browser = col()
         .w_full()
         .min_h(0.)
         .grow(1.)
         .key("file-browser")
-        .child(state.search.field(k).mb(6.));
-    let Some(checkout) = live.app.services.checkouts.get(&project) else {
+        .child(state.search.field(k).mb(8.));
+    let Some(checkout) = live.app.services.checkouts.get(project) else {
         return browser.child(ui::skeleton("Loading files", 4, k));
     };
     let (list, natural, row_height) = if state.search.active() {
         // Keep the reader steady as a query changes and results arrive.
         (
-            state.search.results(&live.app, &project, k),
+            state.search.results(&live.app, project, k),
             f32::INFINITY,
             state.search.row_height(),
         )
     } else {
-        let (list, natural) = state.tree.view(live, &project, k);
+        let (list, natural) = state.tree.view(live, project, k);
         (list, natural, tree::ROW)
     };
     if checkout.selected_file.is_none() && checkout.tabs.is_empty() {
         return browser.child(list.grow(1.));
     }
-    let [_, _, width, height] =
-        rune::memo::window_layout("file-browser").unwrap_or([0., 0., 392., 660.]);
-    let available = width - 16.;
+    let height = rune::memo::window_layout("file-browser").map_or(660., |r| r[3]);
     let (size, divider) = resize(state.height, natural, row_height, height, k);
     browser = browser.child(list.h(size)).child(divider);
-    let mut tabs = row()
+    let Some(path) = &checkout.selected_file else {
+        return browser.child(tabs(s, k, project, checkout));
+    };
+    let file = checkout.files.get(path);
+    let document = live.panels.documents.get(&(project.into(), path.clone()));
+    // A single file lends its tab to the preview toolbar. Keep it reachable
+    // while the reader loads, too, so a slow remote read can still be closed.
+    if !checkout.tabs.is_empty()
+        && (checkout.tabs.len() > 1 || file.is_none() || document.is_none())
+    {
+        browser = browser.child(tabs(s, k, project, checkout).mb(4.));
+    }
+    browser.child(match (file, document) {
+        (None, _) => ui::skeleton("Loading preview", 4, k),
+        (_, None) => super::label("Preparing file…", k),
+        (Some(file), Some(doc)) => preview::file(s, k, project, path, file, doc),
+    })
+}
+
+fn tabs(s: &Workspace, k: &Kit, project: &str, checkout: &Checkout) -> El {
+    let tabs = row()
         .key("file-tabs")
         .role("tablist")
         .label("Open files")
         .focus_group()
         .focus_follows()
         .min_w(0.0)
-        .grow(1.0)
-        .scroll_x();
-    let count = checkout.tabs.len().max(1) as f32;
+        .center_y();
+    let selected = |path: &String| checkout.selected_file.as_ref() == Some(path);
+    if let [path] = checkout.tabs.as_slice() {
+        return tabs.child(tab(s, k, project, path, selected(path), None));
+    }
+    let mut tabs = tabs.grow(1.).scroll_x().gap(2.);
+    let available = rune::memo::window_layout("file-search-bar").map_or(372., |r| r[2]);
+    let count = checkout.tabs.len() as f32;
     let mut names = std::collections::HashSet::new();
     let mut crowded = false;
     let widths = checkout
@@ -386,75 +440,86 @@ fn files_at(s: &Workspace, k: &Kit, project: &str) -> El {
         .iter()
         .map(|path| {
             let name = path.rsplit('/').next().unwrap_or(path);
-            let width = (rune::text::measure(name, &[], k.ty.ui_medium, None).0 + 36.0).max(86.0);
-            crowded |= !names.insert(name) || width > (available / count).min(240.0);
+            let width = (rune::text::measure(name, &[], k.ty.ui_medium, None).0 + 33.).max(86.);
+            crowded |= !names.insert(name) || width > (available / count - 2.).min(240.);
             width
         })
         .collect::<Vec<_>>();
-    let switcher = count > 1.0 && crowded;
-    let space = available - if switcher { 28.0 } else { 0.0 };
-    let limit = (space / count).clamp(108.0, 240.0);
+    let space = available - if crowded { 24. } else { 0. };
+    let limit = ((space + 2.) / count - 2.).clamp(100., 240.);
     for (path, natural) in checkout.tabs.iter().zip(widths) {
-        let project = project.clone();
-        let path = path.clone();
-        let close_path = path.clone();
-        let close_project = project.clone();
-        let selected = checkout.selected_file.as_ref() == Some(&path);
-        let key = format!("file-tab-{}", crate::code_view::source_key(&project, &path));
-        let close_key = format!("close-{key}");
-        let context_project = project.clone();
-        let context_path = path.clone();
-        let context_key = key.clone();
-        let focused = live
-            .focus_key
-            .as_ref()
-            .is_some_and(|f| f == &key || f == &close_key);
-        let name = path.rsplit('/').next().unwrap_or(&path);
-        let width = natural.min(limit);
-        let close = quiet_button(&glyphs::CLOSE, "Close file")
-            .on_press(move |s: &mut Workspace| close_file(live_mut(s), &close_project, &close_path))
-            .build(k)
-            .key(close_key)
-            .label(format!("Close {path}"))
-            .size(20.0, 24.0)
-            .group_opacity(if selected || focused { 1.0 } else { 0.0 }, 1.0);
-        tabs = tabs.child(crate::context::path(
-            k.interactive(
-                row()
-                    .h(32.0)
-                    .w(width)
-                    .pl(8.0)
-                    .pr(4.0)
-                    .gap(2.0)
-                    .center_y()
-                    .fill(if selected {
-                        k.c.layer_01
-                    } else {
-                        rune::Color::TRANSPARENT
-                    })
-                    .child(tab_name(name, selected, k))
-                    .child(close)
-                    .children(selected.then(|| {
-                        // The underline mounts once per selection, including opens from
-                        // the file tree, search, links and restored checkouts.
-                        let tab = key.clone();
-                        rune::el()
-                            .h(2.0)
-                            .fill(k.c.text_accent)
-                            .matched("file-tab-underline")
-                            .matched_in_place()
-                            .matched_motion(k.motion.disclosure)
-                            .pin(Some(0.0), None, Some(0.0), Some(0.0))
-                            .on_mount(move |_: &mut Workspace, tx| tx.scroll_into_view(&tab))
-                    })),
-            )
-            .key(key)
+        tabs = tabs.child(tab(
+            s,
+            k,
+            project,
+            path,
+            selected(path),
+            Some(natural.min(limit)),
+        ));
+    }
+    // Leave room for focus reveal on fractional-scale layouts.
+    row()
+        .w_full()
+        .center_y()
+        .child(tabs.child(rune::el().w(12.)))
+        .children(crowded.then(|| tab_switcher(s, k)))
+}
+
+fn tab(
+    s: &Workspace,
+    k: &Kit,
+    project: &str,
+    path: &str,
+    selected: bool,
+    width: Option<f32>,
+) -> El {
+    let close_path = path.to_owned();
+    let close_project = project.to_owned();
+    let key = format!("file-tab-{}", crate::code_view::source_key(project, path));
+    let close_key = format!("close-{key}");
+    let focused = live(s)
+        .focus_key
+        .as_ref()
+        .is_some_and(|f| f == &key || f == &close_key);
+    let name = path.rsplit('/').next().unwrap_or(path);
+    let close = quiet_button(&glyphs::CLOSE, "Close file")
+        .on_press(move |s: &mut Workspace| close_file(live_mut(s), &close_project, &close_path))
+        .build(k)
+        .key(close_key)
+        .label(format!("Close {path}"))
+        .size(20.0, 24.0)
+        .group_opacity(if selected || focused { 1.0 } else { 0.0 }, 1.0);
+    let tab = row().h(30.).gap(2.).radius(k.radius.md).center_y();
+    let tab = if let Some(width) = width {
+        tab.w(width).pl(7.).pr(2.).children(selected.then(|| {
+            // Mount on selection to reveal files opened from the tree or a link.
+            let tab = key.clone();
+            rune::el()
+                .fill(ui::tonal_fill(k))
+                .radius(k.radius.md)
+                .matched("file-tab-selection")
+                .matched_in_place()
+                .matched_motion(k.motion.disclosure)
+                .pin(Some(0.), Some(0.), Some(0.), Some(0.))
+                .on_mount(move |_: &mut Workspace, tx| tx.scroll_into_view(&tab))
+        }))
+    } else {
+        tab.pl(8.).pr(4.).min_w(0.).shrink().child(
+            icon(file_icon(name), 14.)
+                .color(k.c.icon_muted)
+                .mr(4.)
+                .a11y_hidden(),
+        )
+    };
+    let open = path.to_owned();
+    crate::context::path(
+        k.interactive(tab.child(tab_name(name, selected, k)).child(close))
             .role("tab")
-            .label(&path)
-            .help(&path)
+            .label(path)
+            .help(path)
             .hover_group()
             .focus_group()
-            .focus_return(if checkout.tabs.len() == 1 {
+            .focus_return(if width.is_none() {
                 "file-search"
             } else {
                 "file-tabs"
@@ -462,36 +527,12 @@ fn files_at(s: &Workspace, k: &Kit, project: &str) -> El {
             .focusable(true)
             .focus_selected(selected)
             .focus_ring(1.5, -1.5, k.c.border_focus),
-            context_project,
-            context_path,
-            false,
-            context_key,
-            move |s, tx| select_tab(s, &path, tx),
-        ));
-    }
-    if !checkout.tabs.is_empty() {
-        // Keep a little scroll room after the last tab so focus-reveal can
-        // bring it fully inside the viewport on fractional-scale layouts.
-        tabs = tabs.child(rune::el().w(12.0));
-        browser = browser.child(
-            row()
-                .w_full()
-                .center_y()
-                .border_sides([0., 0., 1., 0.], k.c.border_weak)
-                .child(tabs)
-                .children(switcher.then(|| tab_switcher(s, k))),
-        );
-    }
-    let Some(path) = &checkout.selected_file else {
-        return browser.grow(1.0);
-    };
-    let Some(file) = checkout.files.get(path) else {
-        return browser
-            .child(ui::skeleton("Loading preview", 4, k))
-            .grow(1.0);
-    };
-    let viewer = preview::file(s, k, &project, path, file);
-    browser.child(viewer)
+        project.into(),
+        path.into(),
+        false,
+        key,
+        move |s, tx| select_tab(s, &open, tx),
+    )
 }
 
 pub(super) fn find_next(s: &mut Workspace, backwards: bool, tx: &mut Tx) {
@@ -543,8 +584,8 @@ pub(super) fn find_next(s: &mut Workspace, backwards: bool, tx: &mut Tx) {
 fn resize(saved: f32, natural: f32, row_height: f32, height: f32, k: &Kit) -> (f32, El) {
     // Keep two rows above the divider and leave room for tabs, actions and source.
     let min = tree::ROW * 2.;
-    let max = (height - 326.).max(min);
-    let rows = (height * 0.34 / row_height)
+    let max = (height - 284.).max(min);
+    let rows = (height * 0.38 / row_height)
         .round()
         .min((max / row_height).floor());
     let auto = (rows * row_height).min(natural);
@@ -552,15 +593,21 @@ fn resize(saved: f32, natural: f32, row_height: f32, height: f32, k: &Kit) -> (f
     let divider = col()
         .key("file-tree-divider")
         .w_full()
-        .h(9.)
-        .justify_center()
+        .h(16.)
+        .center()
         .cursor(Cursor::ResizeRow)
         .preserve_focus_on_press(true)
         .role("separator")
         .label("Resize file tree")
         .help("Drag to resize · Double-click to reset")
         .hover_group()
-        .child(ui::divider(k).fill(k.c.border_focus).group_opacity(0.3, 1.))
+        .child(
+            rune::el()
+                .size(34., 3.)
+                .radius(1.5)
+                .fill(k.c.icon_muted)
+                .group_opacity(0.45, 1.),
+        )
         .on_drag(move |s: &mut Workspace, drag: &mut Drag, tx: &mut Tx| {
             let height = &mut live_mut(s).panels.browser.height;
             match drag.phase {

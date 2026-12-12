@@ -15,7 +15,7 @@ use crate::ui::Button;
 use crate::{Workspace, quiet_button, ui};
 
 use super::super::links::open_file_link;
-use super::super::{Find, Selection, label};
+use super::super::{Find, Selection};
 
 pub(super) fn file(
     s: &Workspace,
@@ -23,19 +23,14 @@ pub(super) fn file(
     project: &str,
     path: &str,
     file: &ProjectFileContent,
+    document: &code_view::Document,
 ) -> El {
-    let owner = (project.to_owned(), path.to_owned());
-    let view = live(s)
-        .panels
-        .documents
-        .get(&owner)
-        .map(|document| document.view())
-        .unwrap_or_default();
+    let view = document.view();
     let mut mode = None;
     if code_view::markdown_path(path) {
         let rendered = view == FileView::Rendered;
-        let rendered_owner = owner.clone();
-        let source_owner = owner.clone();
+        let rendered_owner = (project.to_owned(), path.to_owned());
+        let source_owner = rendered_owner.clone();
         mode = Some(
             row().w_full().child(
                 ui::segmented_track()
@@ -62,9 +57,6 @@ pub(super) fn file(
                     ),
             ),
         );
-    }
-    if !live(s).panels.documents.contains_key(&owner) {
-        return col().w_full().child(label("Preparing file…", k)).grow(1.0);
     }
     let mut browser = col().w_full().gap(4.0);
     if file.truncated {
@@ -124,9 +116,9 @@ pub(super) fn file(
         _ => source(s, k, project, path, file, &key),
     };
     if view == FileView::Source {
-        live(s).panels.documents[&owner].position.capture(&key);
+        document.position.capture(&key);
     } else {
-        live(s).panels.documents[&owner]
+        document
             .rendered_position
             .capture(&format!("{key}/rendered"));
     }
@@ -146,54 +138,67 @@ fn actions(s: &Workspace, k: &Kit, project: &str, path: &str) -> El {
         project: project.to_owned(),
         path: path.to_owned(),
     };
+    let checkout = &live(s).app.services.checkouts[project];
+    let single = checkout.tabs.len() == 1;
+    let label = if has_selection {
+        "Add selection"
+    } else {
+        "Add to prompt"
+    };
+    let disabled = draft.is_none();
+    let attach = move |s: &mut Workspace| {
+        let live = live_mut(s);
+        let Some(draft) = &draft else {
+            return;
+        };
+        let Some(file) = live
+            .app
+            .services
+            .checkouts
+            .get(&project_attach)
+            .and_then(|c| c.files.get(&path_attach))
+        else {
+            return;
+        };
+        let selected = live.panels.selection.as_ref().filter(|selection| {
+            selection.project == project_attach && selection.path == path_attach
+        });
+        let range = selected.and_then(|selection| selection.lines);
+        let attachment = Attachment::new(
+            file.path.clone(),
+            selected
+                .map(|selection| selection.text.clone())
+                .unwrap_or_else(|| file.content.clone()),
+            range,
+            file.truncated,
+        );
+        draft.attach_snapshot(live, &project_attach, attachment);
+    };
+    let compact =
+        single && rune::memo::window_layout("file-search-bar").is_some_and(|r| r[2] < 310.);
+    let add = if compact {
+        quiet_button(&crate::PLUS, label)
+            .disabled(disabled)
+            .on_press(attach)
+            .build(k)
+    } else {
+        Button::new(label)
+            .variant(ButtonVariant::GhostMuted)
+            .icon(&crate::PLUS)
+            .disabled(disabled)
+            .on_press(attach)
+            .build(k)
+            .self_center()
+            .h(28.)
+            .px(6.)
+    };
     row()
         .w_full()
         .gap(4.0)
         .center_y()
-        .child(
-            Button::new(if has_selection {
-                "Add selection"
-            } else {
-                "Add to prompt"
-            })
-            .variant(ButtonVariant::GhostMuted)
-            .icon(&crate::PLUS)
-            .disabled(draft.is_none())
-            .on_press(move |s: &mut Workspace| {
-                let live = live_mut(s);
-                let Some(draft) = &draft else {
-                    return;
-                };
-                let Some(file) = live
-                    .app
-                    .services
-                    .checkouts
-                    .get(&project_attach)
-                    .and_then(|c| c.files.get(&path_attach))
-                else {
-                    return;
-                };
-                let selected = live.panels.selection.as_ref().filter(|selection| {
-                    selection.project == project_attach && selection.path == path_attach
-                });
-                let range = selected.and_then(|selection| selection.lines);
-                let attachment = Attachment::new(
-                    file.path.clone(),
-                    selected
-                        .map(|selection| selection.text.clone())
-                        .unwrap_or_else(|| file.content.clone()),
-                    range,
-                    file.truncated,
-                );
-                draft.attach_snapshot(live, &project_attach, attachment);
-            })
-            .build(k)
-            .self_center()
-            .h(28.0)
-            .px(6.0)
-            .key("attach-preview"),
-        )
-        .child(rune::el().grow(1.0))
+        .children(single.then(|| super::tabs(s, k, project, checkout).grow(1.)))
+        .child(add.key("attach-preview"))
+        .children((!single).then(|| rune::el().grow(1.0)))
         .child(
             quiet_button(&ui::REFRESH, "Refresh preview")
                 .disabled(live(s).app.services.busy(&refresh))
@@ -222,19 +227,12 @@ fn source(
     let keyboard = get.clone();
     let selected = get.clone();
     let owner = get.clone();
-    let header = get.clone();
-    let kit = k.clone();
-    let key_owned = key.to_owned();
     let viewer = DiffView::new(
         move |s: &Workspace| &live(s).panels.documents[&get].diff,
         move |s: &mut Workspace| &mut live_mut(s).panels.documents.get_mut(&edit).unwrap().diff,
     )
-    .key(key_owned)
-    .file_header(move |s, _, _| {
-        actions(s, &kit, &header.0, &header.1)
-            .h_full()
-            .fill(kit.c.bg_base)
-    })
+    .key(key)
+    .file_header(|_, _, _| rune::el())
     .on_select(move |s: &mut Workspace, range, _| {
         let l = live_mut(s);
         l.panels.selection = range.map(|r| {
@@ -254,6 +252,15 @@ fn source(
         });
     })
     .build(s, k)
+    // DiffView reserves 44pt for a virtual header and mounts a sticky copy
+    // once it leaves the viewport. Keep one toolbar in that space throughout.
+    .child(
+        actions(s, k, project, path)
+            .absolute(0., 0.)
+            .h(44.)
+            .fill(k.c.layer_01)
+            .border_sides([0., 0., 1., 0.], k.c.border_weak),
+    )
     .focusable(true)
     .on_key(move |s: &mut Workspace, ev, tx| {
         let p = &mut live_mut(s).panels;
