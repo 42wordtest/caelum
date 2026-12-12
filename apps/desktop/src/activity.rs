@@ -28,16 +28,11 @@ pub fn session_activity(
         && activity
             .as_ref()
             .is_none_or(|a| matches!(a.kind, ActivityKind::Working | ActivityKind::Background))
-        && !session
-            .conversation
-            .entries
-            .iter()
-            .rev()
-            .take_while(|e| e.kind() != EntryKind::User)
-            .any(|e| !e.complete() && !e.background())
+        && session.conversation.foreground_entry().is_none()
     {
         Some(Activity {
             kind: ActivityKind::Background,
+            compact: None,
             label: format!(
                 "{running} subagent{} running",
                 if running == 1 { "" } else { "s" }

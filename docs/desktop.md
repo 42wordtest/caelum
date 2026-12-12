@@ -53,6 +53,12 @@ saved, and streaming tokens or selecting a session do not change its recency.
 Active sessions follow the checkout’s current Git branch, including external
 switches; archived sessions keep their recorded branch.
 
+The [line below the title](design/previews/rune-dark-session-feed-details-small.png)
+shows what a session is doing, such as **Reading…** or **Editing…**. After you
+switch away, **Draft** marks unsent text or attachments, and **2 queued** counts
+follow-ups. Hover over the icon beside the title for the provider, selected
+model and activity. Hover over a PR number for its title and branch.
+
 Sessions started with **Fix in child session** show [**Child of** and the parent
 title](design/previews/rune-dark-session-feed-child-small.png). Hover over the
 arrow or label for the [full parent title, PR, check and branch](design/previews/rune-light-session-feed-child-hover-small.png).

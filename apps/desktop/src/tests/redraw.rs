@@ -112,6 +112,24 @@ fn background_streams_land_immediately_without_invalidating_unchanged_rows() {
 }
 
 #[test]
+fn background_reasoning_to_reply_repaints_once_per_phase() {
+    let provider = Provider::Codex;
+    let mut state = state(provider);
+    let l = state.live.as_mut().unwrap();
+    let thought = || {
+        event(
+            provider,
+            "item/reasoning/summaryTextDelta",
+            json!({"threadId":"background","itemId":"thought","delta":"thinking","_created":1000}),
+        )
+    };
+    assert!(l.apply_events([thought()]));
+    assert!(!l.apply_events([thought()]));
+    assert!(l.apply_events([delta(provider, "background", "reply")]));
+    assert!(!l.apply_events([delta(provider, "background", " continues")]));
+}
+
+#[test]
 fn background_unread_retry_and_title_changes_invalidate_the_view() {
     for provider in Provider::ALL {
         let mut state = state(provider);

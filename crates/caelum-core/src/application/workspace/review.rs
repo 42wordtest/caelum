@@ -30,6 +30,15 @@ impl Workspace {
     /// Open pull request on a branch attributed to this session, never borrowed
     /// from another session sharing the same checkout.
     pub fn session_pull_request(&self, session: &Session) -> Option<&GitHubPullRequest> {
+        self.session_pull_request_with_branch(session)
+            .map(|(pr, _)| pr)
+    }
+
+    /// Discovery can match a past branch after the checkout has switched.
+    pub fn session_pull_request_with_branch<'a, 's>(
+        &'a self,
+        session: &'s Session,
+    ) -> Option<(&'a GitHubPullRequest, &'s str)> {
         let details = session.details.as_ref()?;
         details
             .branch
@@ -38,6 +47,7 @@ impl Workspace {
             .find_map(|branch| {
                 self.services
                     .branch_pull_request(&session.scope.project, branch)
+                    .map(|pr| (pr, branch.as_str()))
             })
     }
 

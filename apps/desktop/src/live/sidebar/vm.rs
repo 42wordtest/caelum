@@ -30,16 +30,22 @@ pub(super) fn view(
         .branch()
         .map_or_else(|| c.title().to_owned(), |b| format!("{} · {b}", c.title()));
     let mark = (t.turn() != &Turn::Idle).then(|| ui::busy_icon(&ui::MATRIX, 12., k));
+    let draft = !selected && mark.is_none() && !t.draft.trim().is_empty();
+    let mut indicator_help = super::row::provider_help(provider, t.model.as_deref());
+    if draft {
+        indicator_help.push_str("\nDraft");
+    }
     let card = Card {
         glyph: mark.is_none().then(|| {
             icon(ui::provider_glyph_named(provider), 14.0)
                 .color(k.c.icon_muted)
                 .a11y_hidden()
         }),
+        indicator_help: &indicator_help,
         child: None,
         owner: (!projects).then_some(project),
         pull_request: None,
-        status: None,
+        status: draft.then_some(("Draft", "Draft", k.c.text_muted, None)),
         detail: &destination,
         ssh: None,
         title,
@@ -48,7 +54,7 @@ pub(super) fn view(
         actions: None,
     }
     .build(k, selected, position, count)
-    .description(format!("{project}, VM {destination}, {provider}"))
+    .description(format!("{project}, VM {destination}, {indicator_help}"))
     .disabled(!available)
     .focusable(available);
     let card = if available {

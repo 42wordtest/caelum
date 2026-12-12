@@ -20,6 +20,7 @@ pub(super) struct Child {
 
 pub(super) struct Card<'a> {
     pub glyph: Option<El>,
+    pub indicator_help: &'a str,
     pub child: Option<Child>,
     pub owner: Option<&'a str>,
     pub pull_request: Option<El>,
@@ -30,6 +31,13 @@ pub(super) struct Card<'a> {
     pub age: &'a str,
     pub mark: Option<El>,
     pub actions: Option<(El, bool)>,
+}
+
+pub(super) fn provider_help(provider: &str, model: Option<&str>) -> String {
+    match model.filter(|model| !model.is_empty()) {
+        Some(model) => format!("{provider} · {model}"),
+        None => provider.to_owned(),
+    }
 }
 
 fn trailing(age: &str, actions: Option<(El, bool)>, k: &Kit) -> El {
@@ -71,6 +79,8 @@ impl Card<'_> {
                 row()
                     .size(14., 20.)
                     .center()
+                    .help(self.indicator_help)
+                    .help_side(Side::Right)
                     .children(self.mark.take())
                     .children(self.glyph.take()),
             )
@@ -133,7 +143,7 @@ impl Card<'_> {
         let show_parent = self.child.as_ref().is_some_and(|c| c.label.is_some());
         let show_detail = !child
             && !self.detail.is_empty()
-            && self.pull_request.is_none()
+            && (self.pull_request.is_none() || (self.owner.is_none() && self.status.is_none()))
             && self
                 .status
                 .as_ref()

@@ -73,6 +73,7 @@ pub(super) fn scene(state: &mut Workspace, name: &str) -> bool {
     if !matches!(
         name,
         "session-feed"
+            | "session-feed-details"
             | "thread-tabs"
             | "vercel-workspace"
             | "conversation-overview"
@@ -175,6 +176,22 @@ pub(super) fn scene(state: &mut Workspace, name: &str) -> bool {
         l.app
             .services
             .record_discovered_pull_request(path, branch, url);
+    }
+    if name == "session-feed-details" {
+        let queued = &mut l.app.sessions[1];
+        queued.title = "Check keyboard shortcuts".into();
+        queued.last_activity = Some(NOW - 60_000);
+        queued.options.model = Some("GPT-5.4".into());
+        super::requests::composer_queue(queued, "composer-queued");
+        l.app.sessions[2].draft = "Which providers support background commands?".into();
+        let site = &mut l.app.sessions[4];
+        site.unread = false;
+        site.conversation.history(Provider::OpenCode, &[json!({
+            "id":"page","type":"assistant","content":[
+                {"id":"read","type":"tool","name":"read","state":{"status":"running","input":{"filePath":"src/index.tsx"}}}
+            ]
+        })], false);
+        site.conversation.set_working(true);
     }
     if name == "session-feed-current" {
         l.app.preferences.session_scope = SessionScope::CurrentProject;

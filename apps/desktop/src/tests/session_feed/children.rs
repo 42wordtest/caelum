@@ -2,14 +2,6 @@ use super::*;
 use crate::live::{live, live_mut};
 use caelum_core::application::{Event, Reply};
 
-fn row_text(rt: &Runtime<Workspace>, index: usize, value: &str) -> ElementInfo {
-    let row = element(rt, &format!("live-session-{index}"));
-    rt.elements()
-        .into_iter()
-        .find(|e| !e.exiting && e.path.starts_with(&row.path) && e.text.as_deref() == Some(value))
-        .unwrap_or_else(|| panic!("missing {value} in {}", row.label.unwrap()))
-}
-
 #[test]
 fn busy_child_names_its_parent_without_displacing_activity_or_row_actions() {
     let mut rt = design_runtime("session-feed-child", (800., 620.));
@@ -21,7 +13,7 @@ fn busy_child_names_its_parent_without_displacing_activity_or_row_actions() {
     assert!(rt.find(&format!("session-pull-request-{child}")).is_none());
     let label = row_text(&rt, child, &format!("Child of {title}"));
     assert!(label.visible[2] >= 80.);
-    assert!(!row_text(&rt, child, "Working…").text_cut);
+    assert!(!row_text(&rt, child, "Replying…").text_cut);
     let (x, y) = rt.find(&key).unwrap();
     rt.pointer_move(x, y);
     advance(&mut rt, 1.);
@@ -42,7 +34,7 @@ fn busy_child_names_its_parent_without_displacing_activity_or_row_actions() {
     });
     advance(&mut rt, 0.4);
     let label = row_text(&rt, child, "Child");
-    let status = row_text(&rt, child, "Working…");
+    let status = row_text(&rt, child, "Replying…");
     let actions = element(&rt, &format!("session-actions-{child}"));
     assert!(!label.text_cut && !status.text_cut);
     assert!(label.rect[0] + label.rect[2] <= status.rect[0]);

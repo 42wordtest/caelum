@@ -351,7 +351,7 @@ scenes += ("shells-collapsed", "vercel", "vercel-settings", "sidebar-projects")
 scenes += ("shell-completed", "shell-output-completed")
 scenes += ("checkout-output",)
 scenes += ("subagent-running", "subagent-completed", "subagent-failed", "subagent-peek", "subagents-mixed")
-scenes += ("session-feed", "session-feed-child", "session-feed-current", "session-feed-empty", "session-feed-many", "session-feed-colours", "session-review-feedback")
+scenes += ("session-feed", "session-feed-details", "session-feed-child", "session-feed-current", "session-feed-empty", "session-feed-many", "session-feed-colours", "session-review-feedback")
 scenes += ("conversation-overview",)
 scenes += ("sidebar-worktrees", "sidebar-worktrees-many", "sidebar-worktrees-projects", "sidebar-worktrees-vercel", "worktrees-empty")
 scenes += ("vercel-worktrees", "vercel-worktrees-empty", "worktree-manager", "worktree-discard")
@@ -485,6 +485,7 @@ EXPECTATIONS = {
             "No open pull requests",
         ),
     ),
+    "session-feed-details": Expect(texts=("2 queued", "Draft", "fix/editor-focus", "Reading…")),
     "session-feed-search": Expect(
         (("listitem", "Keep keyboard focus in the editor"),),
         texts=("Keep keyboard focus in the editor",),

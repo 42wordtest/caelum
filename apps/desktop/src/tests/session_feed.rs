@@ -1,9 +1,21 @@
 mod children;
+mod details;
 mod reorder;
 mod search;
 
 use super::*;
 use caelum_core::application::SessionScope;
+
+fn find_row_text(rt: &Runtime<Workspace>, index: usize, value: &str) -> Option<ElementInfo> {
+    let row = element(rt, &format!("live-session-{index}"));
+    rt.elements()
+        .into_iter()
+        .find(|e| !e.exiting && e.path.starts_with(&row.path) && e.text.as_deref() == Some(value))
+}
+
+fn row_text(rt: &Runtime<Workspace>, index: usize, value: &str) -> ElementInfo {
+    find_row_text(rt, index, value).unwrap_or_else(|| panic!("missing {value} in session {index}"))
+}
 
 fn click_row(rt: &mut Runtime<Workspace>, key: &str) {
     let row = element(rt, key);

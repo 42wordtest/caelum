@@ -54,6 +54,12 @@ fn sessions_sidebar_shows_and_selects_a_new_vm_draft_before_send() {
         Some("caelum")
     );
     assert!(!element(&rt, &original).item_selected);
+    assert!(
+        element(&rt, &original)
+            .description
+            .unwrap()
+            .contains("Draft")
+    );
 
     click(&mut rt, "new-session");
     assert_eq!(count(&rt), before + 1);
@@ -70,6 +76,12 @@ fn sessions_sidebar_shows_and_selects_a_new_vm_draft_before_send() {
     assert_eq!(c.thread.draft, "Keep the earlier draft");
     assert_eq!(c.thread.conversation(), Some("thread-example"));
     assert!(element(&rt, &original).item_selected);
+    assert!(
+        !element(&rt, &original)
+            .description
+            .unwrap()
+            .contains("Draft")
+    );
     assert!(!element(&rt, &fresh).item_selected);
 
     key(&mut rt, Key::Up, Mods::default());

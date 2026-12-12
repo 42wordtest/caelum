@@ -46,6 +46,10 @@ the groups and show the project name, as do search results.
 looks inside folded groups and combines words from the title, provider,
 project, branch, machine and checkout path. The first available result is
 highlighted. Use ↑/↓ to browse and Enter to switch in the focused pane.
+[Session rows](previews/rune-dark-session-feed-details-small.png) share one
+line for activity, drafts and queued messages. A matching branch fits beside
+the PR number when the line is free. The provider and model appear on hover
+over the leading icon.
 [Remote sessions](previews/rune-dark-ssh-session-hover-small.png) show a machine
 icon and name beneath the title. Hover over either for the SSH address,
 checkout path and branch.
