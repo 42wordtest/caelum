@@ -565,9 +565,9 @@ fn polish_scene(state: &mut Workspace, name: &str) -> bool {
             .insert(
                 ("ses_fixture".into(), "shell_fixture".into()),
                 format!(
-                    "{}\nRunning 162 tests…\ntest application::queue_recovery ... ok\n{}",
+                    "{}{}\nRunning 162 tests…\ntest application::queue_recovery ... ok\ntest application::draft_café ... ok\ntest application::restore_session ... ok\ntest workspace::switch_checkout ... ok\ntest workspace::preserve_selection ... ok\ntest workspace::background_output ... ok",
                     "Compiling workspace…\n".repeat(180),
-                    "test scoped_worktree_handoff_with_independent_sessions ... ok ".repeat(12)
+                    "test scoped_worktree_handoff_with_independent_sessions ... ok ".repeat(12),
                 ),
             );
         if matches!(name, "shells-many" | "shells-collapsed") {
@@ -579,11 +579,12 @@ fn polish_scene(state: &mut Workspace, name: &str) -> bool {
                 }
             }));
         }
-        if name == "shells-collapsed" {
-            l.collapsed_shells.insert(0);
+        if name == "shells-many" {
+            l.open_shells
+                .insert(l.app.sessions[0].key().unwrap(), crate::shells::Open::List);
         }
         if name == "shell-output" {
-            crate::shells::open(state, 0, "shell_fixture".into());
+            crate::shells::open(l, 0, "shell_fixture");
         }
         return true;
     }

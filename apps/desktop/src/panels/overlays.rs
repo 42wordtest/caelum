@@ -67,7 +67,6 @@ standard_overlays!(
     Fork,
     Runner,
     Settings,
-    Shells,
     Stats,
     Subagents,
     Timeline,
@@ -234,7 +233,6 @@ pub(super) fn close(s: &mut Workspace) {
 
 pub(super) fn dismiss(l: &mut crate::live::Live, overlay: Option<Screen>) {
     match overlay {
-        Some(Screen::Shells) => l.shell_panel = None,
         Some(Screen::Fork) => l.app.cancel_rewind_confirmation(),
         Some(Screen::Timeline) => l.app.dismiss_fork(),
         Some(Screen::Worktrees) => crate::worktree::cancel(l),
@@ -251,7 +249,6 @@ impl Overlay {
                 StandardOverlay::Settings => "Settings",
                 StandardOverlay::VmSetup => live(s).remote.setup.title(),
                 StandardOverlay::Worktrees => "Worktrees",
-                StandardOverlay::Shells => "Background commands",
                 StandardOverlay::Subagents => "Subagents",
                 StandardOverlay::Runner => "Run checkout command",
                 StandardOverlay::Timeline => crate::commands::timeline_title(live(s)),
@@ -288,7 +285,6 @@ impl Overlay {
                 StandardOverlay::Settings => crate::settings::view(s, k, menus),
                 StandardOverlay::VmSetup => crate::remote::setup_page(s, k),
                 StandardOverlay::Worktrees => crate::overview::worktrees::scoped(s, k, menus),
-                StandardOverlay::Shells => crate::shells::panel(s, k),
                 StandardOverlay::Subagents => crate::subagents::panel(s, k),
                 StandardOverlay::Runner => crate::runner::panel(s, k),
                 StandardOverlay::Timeline | StandardOverlay::Stats => {

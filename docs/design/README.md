@@ -314,10 +314,10 @@ inline composer choices. Worktree creation provides a selected suggested branch,
 searchable base and automatic location preview. The manager separates current
 activity from branch, PR and cleanup information. The row’s **…** menu and
 right-click menu share split, path, rename and deletion actions.
-Background commands show three visual lines and open a captured-session output
-reader. Hide/Show collapses them to a command-count row, remembered per session
-during the app run. Sessions waiting on
-background commands show a waiting label in the workspace accent until foreground
+Background commands share a compact disclosure above the draft. Expand a command
+to scroll, copy or refresh its output in place. The active log stays with its
+conversation, including when a command finishes or the user changes split panes.
+The sidebar shows a waiting label in the workspace accent until foreground
 work resumes or the last command finishes. Prompts use a left rule and a
 neutral fill. Response actions appear on hover or keyboard focus.
 Statistics pairs the summary metrics at narrow widths. The daily chart supports
@@ -478,7 +478,7 @@ shows the fit-to-width view; expand the diagram to inspect its labels.
 | --- | --- |
 | ![Native PR overview](previews/rune-light-overview.png) | ![Native archive notice](previews/rune-dark-archive-small.png) |
 
-| User messages and attachments | Command output reader |
+| User messages and attachments | Inline command output |
 | --- | --- |
 | ![Short and formatted messages with file and image attachments](previews/rune-light-messages.png) | ![Native command output](previews/rune-dark-shell-output-small.png) |
 
@@ -570,9 +570,13 @@ shows the fit-to-width view; expand the diagram to inspect its labels.
 | --- | --- |
 | ![Expanded Vercel patch](previews/rune-dark-patch-expanded.png) | ![Vercel notifications](previews/rune-light-vercel-notifications-small.png) |
 
-| Hidden background commands | Reopened command previews |
+| Background command count | Expanded command list |
 | --- | --- |
-| ![Native hidden commands](previews/rune-dark-shells-hide-small.png) | ![Native reopened commands](previews/rune-light-shells-reopen-small.png) |
+| ![Collapsed command list](previews/rune-dark-shells-hide-small.png) | ![Background commands with elapsed times](previews/rune-light-shells-reopen-small.png) |
+
+| One log in the command list | Output with Files open |
+| --- | --- |
+| ![Selected command and its latest output](previews/rune-dark-shells-inspect-small.png) | ![Inline log beside the open file tree and source preview](previews/rune-light-shell-output-files-small.png) |
 
 | Sessions across projects | Compact sidebar |
 | --- | --- |

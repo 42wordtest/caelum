@@ -89,7 +89,6 @@ pub enum Screen {
     Changes,
     Recorded,
     Worktrees,
-    Shells,
     Subagents,
     Runner,
     Review,

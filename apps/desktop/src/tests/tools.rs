@@ -3,45 +3,90 @@ use super::*;
 mod shells;
 
 #[test]
-fn background_previews_are_bounded_and_output_actions_keep_their_session() {
-    use caelum_core::application::{Command, Task};
+fn background_commands_share_one_bounded_inline_log() {
+    use caelum_core::application::{Command, Event, Reply, Task, TaskReply};
     for size in [(800.0, 620.0), (1280.0, 1000.0)] {
-        let mut rt = design_runtime("shells-many", size);
-        assert!(element(&rt, "shell-preview").rect[3] <= 50.1);
-        assert!(element(&rt, "background-shells").rect[3] <= 140.1);
-        assert!(element(&rt, "composer-editor").visible[3] >= 46.0);
+        let mut rt = design_runtime("shells-collapsed", size);
+        let collapsed = element(&rt, "background-shells");
+        assert!(collapsed.rect[3] <= 28.1, "{collapsed:?}");
+        assert!(rt.find("toggle-shell-shell_fixture").is_none());
         click(&mut rt, "toggle-background-shells");
         advance(&mut rt, 0.3);
-        let collapsed = element(&rt, "background-shells");
-        assert!(collapsed.rect[3] <= 24.1, "{collapsed:?}");
-        assert!(rt.find("shell-preview").is_none());
-        assert!(rt.find("view-shell-output").is_none());
+        assert!(element(&rt, "composer-context-0").rect[3] <= 180.1);
+        assert!(element(&rt, "composer-editor").visible[3] >= 46.0);
         assert!(element(&rt, "toggle-background-shells").focused);
         key(&mut rt, Key::Text(" ".into()), Mods::default());
         advance(&mut rt, 0.2);
         assert!(element(&rt, "toggle-background-shells").focused);
         assert_eq!(
             element(&rt, "toggle-background-shells").expanded,
-            Some(true)
+            Some(false)
         );
-        click(&mut rt, "view-shell-output");
+        key(&mut rt, Key::Text(" ".into()), Mods::default());
+        advance(&mut rt, 0.2);
+        click(&mut rt, "toggle-shell-shell_fixture");
         advance(&mut rt, 0.3);
         let output = element(&rt, "shell-output-shell_fixture");
-        assert!(output.visible[3] >= 80.0 && output.rect[3] < size.1);
+        assert!(
+            output.visible[3] >= 80.0 && output.rect[3] <= 120.0,
+            "{output:?}"
+        );
         assert!(
             rt.elements()
                 .iter()
                 .filter_map(|e| e.text.as_deref())
                 .all(|text| !text.contains("shell_fixture") && !text.contains("shell-1"))
         );
-        rt.update(|s, _| s.live.as_mut().unwrap().app.select(1));
+        reveal(&mut rt, "toggle-shell-shell-7");
+        click(&mut rt, "toggle-shell-shell-7");
         advance(&mut rt, 0.2);
-        click(&mut rt, "output-stop-shell-shell_fixture");
-        let commands = rt.state.live.as_mut().unwrap().app.commands();
-        assert!(commands.iter().any(
-            |(_, c)| matches!(c, Command::Task(Task::Shell { project, session, id, stop:true })
-            if project == "/projects/caelum" && session == "ses_fixture" && id == "shell_fixture")
-        ));
+        assert!(rt.find("shell-output-shell_fixture").is_none());
+        assert!(element(&rt, "shell-output-shell-7").visible[3] > 0.);
+        assert!(element(&rt, "toggle-background-shells").visible[3] >= 27.);
+        key(&mut rt, Key::Escape, Mods::default());
+        advance(&mut rt, 0.3);
+        assert!(rt.find("shell-output-shell-7").is_none());
+        assert!(element(&rt, "toggle-shell-shell-7").focused);
+        key(&mut rt, Key::Text(" ".into()), Mods::default());
+        advance(&mut rt, 0.3);
+        click(&mut rt, "stop-shell-shell-7");
+        rt.update(|s, _| {
+            let l = crate::live::live_mut(s);
+            let stop = l
+                .app
+                .commands()
+                .into_iter()
+                .find(|(_, c)| {
+                    matches!(c, Command::Task(Task::Shell { project, session, id, stop: true })
+                    if project == "/projects/caelum" && session == "ses_fixture" && id == "shell-7")
+                })
+                .expect("stop belongs to the selected command");
+            l.apply(Event::Completed(
+                stop.0,
+                Ok(Reply::Task(TaskReply::Shell("Shutdown complete".into()))),
+            ));
+            crate::shells::refresh(l, 0);
+            assert!(
+                !l.app
+                    .commands()
+                    .iter()
+                    .any(|(_, c)| matches!(c, Command::Task(Task::Shell { .. })))
+            );
+        });
+        advance(&mut rt, 0.3);
+        assert_eq!(
+            element(&rt, "shell-text-shell-7").text.as_deref(),
+            Some("Shutdown complete")
+        );
+        assert!(rt.find("stop-shell-shell-7").is_none());
+        click(&mut rt, "toggle-background-shells");
+        advance(&mut rt, 0.3);
+        assert!(rt.find("shell-output-shell-7").is_none());
+        assert!(element(&rt, "toggle-background-shells").focused);
+        assert_eq!(
+            element(&rt, "toggle-background-shells").label.as_deref(),
+            Some("7 background commands")
+        );
     }
 }
 
@@ -54,23 +99,16 @@ fn collapsed_background_commands_keep_running_and_remain_session_local() {
         "live-draft-0",
         "Keep this draft while commands run",
     );
+    click(&mut rt, "toggle-shell-shell_fixture");
     click(&mut rt, "toggle-background-shells");
-    let read = Task::Shell {
-        project: "/projects/caelum".into(),
-        session: "ses_fixture".into(),
-        id: "shell_fixture".into(),
-        stop: false,
-    };
     rt.update(|s, _| {
         let l = s.live.as_mut().unwrap();
-        assert!(!l.app.commands().iter().any(|(_, c)| matches!(
+        let commands = l.app.commands();
+        assert!(!commands.iter().any(|(_, c)| matches!(
             c,
             Command::Cancel(_) | Command::Task(Task::Shell { stop: true, .. })
         )));
-        l.app.task(read.clone());
-        let request = l
-            .app
-            .commands()
+        let request = commands
             .into_iter()
             .find(|(_, c)| {
                 matches!(c,
@@ -90,23 +128,28 @@ fn collapsed_background_commands_keep_running_and_remain_session_local() {
         ));
     });
     advance(&mut rt, 0.3);
+    click(&mut rt, "toggle-background-shells");
+    advance(&mut rt, 0.3);
     assert_eq!(
         element(&rt, "toggle-background-shells").expanded,
         Some(true)
     );
-    assert!(rt.find("shell-preview").is_some());
+    assert!(rt.find("toggle-shell-shell_fixture").is_some());
+    assert!(rt.find("shell-output-shell_fixture").is_none());
     rt.update(|s, _| s.live.as_mut().unwrap().app.select(0));
     advance(&mut rt, 0.3);
     assert_eq!(
         element(&rt, "toggle-background-shells").expanded,
         Some(false)
     );
-    assert!(rt.find("shell-preview").is_none());
+    assert!(rt.find("toggle-shell-shell_fixture").is_none());
     assert_eq!(
         rt.state.live.as_ref().unwrap().app.sessions[0].shells.len(),
         8
     );
     click(&mut rt, "toggle-background-shells");
+    advance(&mut rt, 0.2);
+    click(&mut rt, "toggle-shell-shell_fixture");
     assert!(
         rt.elements()
             .iter()
@@ -150,32 +193,21 @@ fn multiline_background_command_renders_single_line_without_clipping_card() {
         command.rect[3]
     );
     let context = element(&rt, "composer-context-0");
-    let card = element(&rt, "background-shells");
-    let summary = element(&rt, "background-shell-summary");
-    assert!(
-        card.rect[1] + card.rect[3] <= context.rect[1] + context.rect[3] + 1.0,
-        "background shells card ({:?}) should not clip past composer context ({:?})",
-        card.rect,
-        context.rect
-    );
+    let summary = element(&rt, "toggle-background-shells");
     assert!(
         summary.rect[1] + summary.rect[3] <= context.rect[1] + context.rect[3] + 1.0,
         "summary row ({:?}) should remain visible inside composer context ({:?})",
         summary.rect,
         context.rect
     );
-    click(&mut rt, "view-shell-output");
-    let panel_command = element(&rt, "output-shell-command-shell_fixture");
-    let panel_shown = panel_command.text.as_deref().unwrap_or_default();
-    assert!(
-        !panel_shown.contains('\n'),
-        "expected single-line panel command: {panel_shown:?}"
-    );
-    assert!(
-        panel_command.rect[3] <= 28.0,
-        "expected single-line panel header height, got {}",
-        panel_command.rect[3]
-    );
+    click(&mut rt, "toggle-shell-shell_fixture");
+    advance(&mut rt, 0.3);
+    let expanded = element(&rt, "shell-command-shell_fixture");
+    assert_eq!(expanded.text, command.text);
+    assert_eq!(expanded.rect[3], command.rect[3]);
+    let stop = element(&rt, "stop-shell-shell_fixture");
+    assert!(expanded.rect[0] + expanded.rect[2] < stop.rect[0]);
+    assert!(stop.visible[2] >= stop.rect[2] - 1.);
 }
 
 #[test]

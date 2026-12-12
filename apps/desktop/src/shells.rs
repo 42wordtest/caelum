@@ -1,448 +1,413 @@
-//! Bounded command previews and a captured-session output reader.
+//! Session-owned background commands in the composer's context scroller.
 use crate::{
-    Workspace,
-    live::{live, live_mut},
-    panels::Screen,
+    Workspace, copy_feedback,
+    live::{Live, live, live_mut},
     quiet_button, ui,
 };
 use caelum_core::application::{
-    Scope, Task, Workspace as Application,
-    presentation::{duration, excerpt, now},
+    Session, SessionKey, Task, Workspace as Application,
+    presentation::{Outcome, duration, excerpt, now, outcome},
 };
-use caelum_protocol::OpenCodeBackgroundShell;
-use rune::{El, col, row, text};
-use rune_kit::{ButtonVariant, Kit, ScrollBar, glyphs};
+use caelum_protocol::OpenCodeBackgroundShell as Shell;
+use rune::{El, Key, ScrollSpec, col, row, text};
+use rune_kit::{ButtonVariant, Kit, ScrollBar};
 
-pub struct Panel {
-    pub index: usize,
-    scope: Scope,
-    remote: String,
-    title: String,
-    commands: Vec<OpenCodeBackgroundShell>,
-    selected: String,
-    output: std::collections::HashMap<String, String>,
-    revision: u64,
+/// Only the inspected command survives removal from the running list. Its last
+/// tail bridges the gap between list retirement and the final transcript event.
+pub(crate) enum Open {
+    List,
+    Output {
+        shell: Shell,
+        position: usize,
+        tail: String,
+    },
 }
-impl Panel {
-    fn running(&self, app: &Application, id: &str) -> bool {
-        app.sessions.get(self.index).is_some_and(|session| {
-            session.scope == self.scope
-                && session.remote_id.as_deref() == Some(&self.remote)
-                && session.shells.iter().any(|command| command.id == id)
-        })
-    }
 
-    pub fn sync(&mut self, app: &Application) {
-        if let Some(session) = app
-            .sessions
-            .get(self.index)
-            .filter(|s| s.scope == self.scope && s.remote_id.as_deref() == Some(&self.remote))
-        {
-            for command in &session.shells {
-                if !self.commands.iter().any(|c| c.id == command.id) {
-                    self.commands.push(command.clone());
-                }
-            }
-        }
-        if self.revision == app.services.revision {
-            return;
-        }
-        self.revision = app.services.revision;
-        for shell in &self.commands {
-            if let Some(output) =
-                output(app, &self.scope.project, &self.remote, &shell.id).filter(|v| !v.is_empty())
-            {
-                self.output.insert(shell.id.clone(), output.into());
-            }
-        }
-    }
-}
-fn output<'a>(app: &'a Application, project: &str, remote: &str, id: &str) -> Option<&'a str> {
-    let key = format!("opencode-shell-{id}");
-    if let Some(entry) = app
-        .sessions
-        .iter()
-        .filter(|session| {
-            session.scope.provider == caelum_core::application::Provider::OpenCode
-                && session.scope.project == project
-                && session.remote_id.as_deref() == Some(remote)
-                && !session.shells.iter().any(|shell| shell.id == id)
-        })
-        .flat_map(|session| session.conversation.entries.iter().rev())
-        .find(|entry| entry.id == key && entry.background() && entry.complete())
-    {
-        return Some(&entry.output);
-    }
-    app.services
-        .checkouts
-        .get(project)?
-        .shell_output
-        .get(&(remote.into(), id.into()))
-        .map(String::as_str)
-}
-fn task(project: &str, remote: &str, id: &str, stop: bool) -> Task {
+fn task(owner: &SessionKey, id: &str, stop: bool) -> Task {
     Task::Shell {
-        project: project.into(),
-        session: remote.into(),
+        project: owner.scope.project.clone(),
+        session: owner.id.clone(),
         id: id.into(),
         stop,
     }
 }
-pub fn open(s: &mut Workspace, index: usize, id: String) {
-    let l = live_mut(s);
+
+fn cached<'a>(app: &'a Application, owner: &SessionKey, id: &str) -> Option<&'a str> {
+    app.services
+        .checkouts
+        .get(&owner.scope.project)?
+        .shell_output
+        .get(&(owner.id.clone(), id.into()))
+        .map(String::as_str)
+        .filter(|value| !value.is_empty())
+}
+
+pub(crate) fn remember_tails(l: &mut Live) {
+    for (owner, open) in &mut l.open_shells {
+        if let Open::Output { shell, tail, .. } = open
+            && let Some(value) = cached(&l.app, owner, &shell.id)
+            && tail != value
+        {
+            value.clone_into(tail);
+        }
+    }
+}
+
+pub(crate) fn refresh(l: &mut Live, index: usize) {
     let session = &l.app.sessions[index];
-    let Some(remote) = session.remote_id.clone() else {
+    if let Some(owner) = session.key()
+        && let Some(Open::Output { shell, .. }) = l.open_shells.get(&owner)
+        && session.shells.iter().any(|c| c.id == shell.id)
+        && !l.app.services.busy(&task(&owner, &shell.id, true))
+    {
+        l.app.task(task(&owner, &shell.id, false));
+    }
+}
+
+pub(crate) fn open(l: &mut Live, index: usize, id: &str) {
+    let session = &l.app.sessions[index];
+    let Some(owner) = session.key() else { return };
+    let Some(position) = session.shells.iter().position(|c| c.id == id) else {
         return;
     };
-    let mut panel = Panel {
-        index,
-        scope: session.scope.clone(),
-        remote,
-        title: session.title.clone(),
-        commands: session.shells.clone(),
-        selected: id,
-        output: Default::default(),
-        revision: u64::MAX,
-    };
-    panel.sync(&l.app);
-    l.app.task(task(
-        &panel.scope.project,
-        &panel.remote,
-        &panel.selected,
-        false,
-    ));
-    l.shell_panel = Some(panel);
-    crate::panels::open_detail(l, Screen::Shells);
+    let shell = session.shells[position].clone();
+    let tail = cached(&l.app, &owner, id).unwrap_or_default().into();
+    l.open_shells.insert(
+        owner,
+        Open::Output {
+            shell,
+            position,
+            tail,
+        },
+    );
+    refresh(l, index);
 }
-fn header(
-    app: &Application,
-    shell: &OpenCodeBackgroundShell,
-    project: &str,
-    remote: &str,
-    running: bool,
-    copy_output: Option<&str>,
-    k: &Kit,
-) -> El {
-    let prefix = if copy_output.is_some() { "output-" } else { "" };
-    let read = task(project, remote, &shell.id, false);
-    let stop = task(project, remote, &shell.id, true);
-    let status = if running {
+
+fn close_output(l: &mut Live, owner: &SessionKey, many: bool) {
+    if many {
+        l.open_shells.insert(owner.clone(), Open::List);
+    } else {
+        l.open_shells.remove(owner);
+    }
+}
+
+fn disclosure(k: &Kit, open: bool) -> El {
+    k.interactive(
         row()
             .center_y()
-            .gap(5.0)
-            .px(6.0)
-            .py(2.0)
-            .radius(5.0)
-            .fill(k.alpha(k.c.text_accent, 0.12))
-            .child(
-                rune::el()
-                    .size(5.0, 5.0)
-                    .radius(2.5)
-                    .fill(k.c.text_accent)
-                    .a11y_hidden(),
-            )
-            .child(ui::busy_text("Running", k.ty.small, k))
-    } else {
-        text("Finished")
-            .font(k.ty.small)
-            .color(k.c.text_muted)
-            .px(6.0)
-            .py(2.0)
-            .radius(5.0)
-            .fill(k.c.layer_02)
-    };
-    row()
+            .min_w(0.)
+            .gap(8.)
+            .px(6.)
+            .h(28.)
+            .radius(k.radius.md)
+            .child(ui::disclosure(open, k).size(18., 18.).mx(-3.)),
+    )
+    .role("button")
+    .expanded(open)
+    .focusable(true)
+    .focus_ring(1.5, -1.5, k.c.border_focus)
+}
+
+fn summary(k: &Kit, owner: &SessionKey, count: usize, open: bool) -> El {
+    let owner = owner.clone();
+    let label = format!("{count} background commands");
+    disclosure(k, open)
+        .key("toggle-background-shells")
         .w_full()
-        .center_y()
-        .gap(8.0)
-        .child(rune::icon(&ui::TERMINAL, 14.0).color(k.c.icon_muted))
+        .label(&label)
+        .child(ui::busy_icon(&ui::TERMINAL, 14., k))
         .child(
-            text(excerpt(&shell.command))
-                .font(k.ty.mono)
+            text(label)
+                .font(k.ty.small_medium)
                 .color(k.c.text_base)
                 .truncate()
-                .min_w(0.0)
-                .grow(1.0)
-                .help(&shell.command)
-                .key(format!("{prefix}shell-command-{}", shell.id)),
+                .min_w(0.),
         )
-        .child(status)
-        .children(
-            running.then(|| ui::metadata(duration(now().saturating_sub(shell.started_at)), k)),
-        )
-        .children(copy_output.map(|value| {
-            let copy = value.to_owned();
-            quiet_button(&glyphs::COPY, "Copy command output")
-                .disabled(value.is_empty())
-                .on_press_tx(move |_: &mut Workspace, tx| tx.copy(copy.clone()))
-                .build(k)
-                .key(format!("{prefix}copy-shell-{}", shell.id))
-        }))
-        .child(
-            quiet_button(&ui::REFRESH, "Refresh command output")
-                .disabled(!running || app.services.busy(&read))
-                .on_press(move |s: &mut Workspace| live_mut(s).app.task(read.clone()))
-                .build(k)
-                .key(format!("{prefix}refresh-shell-{}", shell.id)),
-        )
-        .child(
-            ui::Button::new(if app.services.busy(&stop) {
-                "Stopping…"
+        .on_press_tx(move |s: &mut Workspace, tx| {
+            let l = live_mut(s);
+            if open {
+                l.open_shells.remove(&owner);
             } else {
-                "Stop"
-            })
-            .icon(&crate::STOP)
-            .variant(ButtonVariant::Neutral)
-            .disabled(!running || app.services.busy(&stop))
-            .on_press(move |s: &mut Workspace| live_mut(s).app.task(stop.clone()))
-            .build(k)
-            .h(26.0)
-            .px(8.0)
-            .key(format!("{prefix}stop-shell-{}", shell.id)),
-        )
+                l.open_shells.insert(owner.clone(), Open::List);
+            }
+            tx.scroll_key_to("background-shells", 0.);
+        })
 }
-pub fn view(s: &Workspace, k: &Kit, index: usize) -> El {
+
+pub(crate) fn view(s: &Workspace, k: &Kit, index: usize) -> Option<El> {
     let l = live(s);
-    if l.panels.overlay() == Some(Screen::Shells)
-        && l.shell_panel.as_ref().is_some_and(|p| p.index == index)
-    {
-        return col();
-    }
     let session = &l.app.sessions[index];
-    let (Some(shell), Some(remote)) = (session.shells.first(), session.remote_id.as_ref()) else {
-        return col();
-    };
-    let collapsed = l.collapsed_shells.contains(&index);
-    let title = if session.shells.len() > 1 {
-        format!("{} background commands", session.shells.len())
-    } else {
-        "Background command".into()
-    };
-    let mut summary = row()
-        .key("background-shell-summary")
-        .w_full()
-        .center_y()
-        .gap(4.0);
-    if collapsed || session.shells.len() > 1 {
-        summary = summary
-            .child(rune::icon(&ui::TERMINAL, 13.0).color(k.c.icon_muted))
-            .child(
-                ui::caption(&title, k)
-                    .truncate()
-                    .min_w(0.0)
-                    .grow(1.0)
-                    .help(&title),
-            );
-    } else {
-        summary = summary.child(rune::el().grow(1.0));
+    if session.shells.is_empty() && l.open_shells.is_empty() {
+        return None;
     }
-    if !collapsed {
-        let id = shell.id.clone();
-        summary = summary.child(
-            ui::Button::new(if session.shells.len() > 1 {
-                "View all"
-            } else {
-                "Output"
-            })
-            .variant(ButtonVariant::GhostMuted)
-            .on_press(move |s: &mut Workspace| open(s, index, id.clone()))
-            .build(k)
-            .h(24.0)
-            .px(6.0)
-            .key("view-shell-output")
-            .label("View command output"),
-        );
-    }
-    summary = summary.child(
-        ui::Button::new(if collapsed { "Show" } else { "Hide" })
-            .variant(ButtonVariant::GhostMuted)
-            .on_press(move |s: &mut Workspace| {
-                let hidden = &mut live_mut(s).collapsed_shells;
-                if !hidden.remove(&index) {
-                    hidden.insert(index);
-                }
-            })
-            .build(k)
-            .h(24.0)
-            .px(6.0)
-            .key("toggle-background-shells")
-            .label(if collapsed {
-                "Show background commands"
-            } else {
-                "Hide background commands"
-            })
-            .expanded(!collapsed),
-    );
+    let owner = session.key()?;
+    let open = l.open_shells.get(&owner);
     let body = col()
         .key("background-shells")
         .w_full()
-        .gap(4.0)
-        .py(if collapsed { 0.0 } else { 4.0 });
-    if collapsed {
-        return body.child(summary);
+        .role("group")
+        .label("Background commands");
+    let header = |count| {
+        col()
+            .w_full()
+            .child(summary(k, &owner, count, open.is_some()))
+    };
+    if open.is_none() && session.shells.len() > 1 {
+        return Some(body.child(header(session.shells.len())));
     }
-    let mut preview = col()
+    let rows = command_rows(session, open);
+    match rows.as_slice() {
+        [] => return None,
+        [single] => {
+            return Some(
+                body.child(single.view(s, k, index, &owner, false))
+                    .child(ui::divider(k)),
+            );
+        }
+        _ => {}
+    }
+    let list = col()
         .w_full()
-        .gap(1.0)
-        .key("shell-preview")
-        .max_h(50.0)
-        .clip_rounded(0.0);
-    let value = output(&l.app, &session.scope.project, remote, &shell.id)
-        .filter(|v| !v.trim().is_empty())
-        .unwrap_or("Waiting for output…");
-    let lines: Vec<_> = value.lines().rev().take(3).collect();
-    for line in lines.into_iter().rev() {
-        preview = preview.child(
-            text(line)
-                .font(rune::TextStyle {
-                    size: 11.0,
-                    line_height: 16.0,
-                    ..k.ty.mono
-                })
-                .color(k.c.text_muted)
-                .truncate()
-                .w_full()
-                .h(16.0),
+        .children(rows.iter().map(|row| row.view(s, k, index, &owner, true)));
+    Some(ui::composer_list(body, header(rows.len()), list, k).on_key(
+        move |s: &mut Workspace, ev, tx| {
+            if ev.key != Key::Escape {
+                return false;
+            }
+            live_mut(s).open_shells.remove(&owner);
+            tx.focus("toggle-background-shells", true);
+            true
+        },
+    ))
+}
+
+struct CommandRow<'a> {
+    shell: &'a Shell,
+    status: Outcome,
+    output: Option<&'a str>,
+}
+
+fn command_rows<'a>(session: &'a Session, open: Option<&'a Open>) -> Vec<CommandRow<'a>> {
+    let mut rows: Vec<_> = session
+        .shells
+        .iter()
+        .map(|shell| CommandRow {
+            shell,
+            status: Outcome::Running,
+            output: None,
+        })
+        .collect();
+    let Some(Open::Output {
+        shell,
+        position,
+        tail,
+    }) = open
+    else {
+        return rows;
+    };
+    if let Some(row) = rows.iter_mut().find(|row| row.shell.id == shell.id) {
+        row.output = Some(tail);
+    } else {
+        let id = format!("opencode-shell-{}", shell.id);
+        let entry = session
+            .conversation
+            .entries
+            .iter()
+            .rev()
+            .find(|e| e.id == id && e.background() && e.complete());
+        let status = entry.map_or(Outcome::Unknown, |e| outcome(e.status(), true));
+        let output = entry
+            .filter(|e| !e.output.is_empty())
+            .map_or(tail, |e| &e.output);
+        rows.insert(
+            (*position).min(rows.len()),
+            CommandRow {
+                shell,
+                status,
+                output: Some(output),
+            },
         );
     }
-    let mut body = body
-        .child(header(
-            &l.app,
-            shell,
-            &session.scope.project,
-            remote,
-            true,
-            None,
-            k,
-        ))
-        .child(preview)
-        .child(summary);
-    for stop in [true, false] {
-        if let Some(error) =
-            l.app
+    rows
+}
+
+impl CommandRow<'_> {
+    fn toggle(&self, k: &Kit, index: usize, owner: &SessionKey, many: bool) -> El {
+        let owner = owner.clone();
+        let shell = self.shell;
+        let id = shell.id.clone();
+        let expanded = self.output.is_some();
+        let running = self.status == Outcome::Running;
+        let label = excerpt(&shell.command);
+        let detail = match self.status {
+            Outcome::Running => duration(now().saturating_sub(shell.started_at)),
+            Outcome::Failure => "Failed".into(),
+            Outcome::Interrupted => "Stopped".into(),
+            _ => "Finished".into(),
+        };
+        disclosure(k, expanded)
+            .key(format!("toggle-shell-{id}"))
+            .grow(1.)
+            .label(&label)
+            .description(format!(
+                "{} command output · {detail}",
+                if expanded { "Hide" } else { "Show" }
+            ))
+            .children((!many).then(|| {
+                if running {
+                    ui::busy_icon(&ui::TERMINAL, 14., k)
+                } else {
+                    rune::icon(&ui::TERMINAL, 14.).color(k.c.icon_muted)
+                }
+            }))
+            .child(
+                text(label)
+                    .key(format!("shell-command-{id}"))
+                    .font(crate::activity::output_font(k))
+                    .color(k.c.text_base)
+                    .truncate()
+                    .min_w(0.)
+                    .grow(1.)
+                    .help(&shell.command),
+            )
+            .child(if self.status == Outcome::Failure {
+                ui::caption(detail, k).color(k.c.danger.fg)
+            } else {
+                ui::metadata(detail, k)
+            })
+            .on_press_tx(move |s: &mut Workspace, tx| {
+                let l = live_mut(s);
+                if !expanded {
+                    open(l, index, &id);
+                    tx.scroll_key_to(format!("shell-row-{id}"), if many { 28. } else { 0. });
+                } else {
+                    close_output(l, &owner, many);
+                    if !running {
+                        tx.focus(format!("live-draft-{index}"), false);
+                    }
+                }
+            })
+    }
+
+    fn view(&self, s: &Workspace, k: &Kit, index: usize, owner: &SessionKey, many: bool) -> El {
+        let app = &live(s).app;
+        let id = &self.shell.id;
+        let running = self.status == Outcome::Running;
+        let mut header = row()
+            .w_full()
+            .center_y()
+            .gap(2.)
+            .child(self.toggle(k, index, owner, many));
+        let mut body =
+            col()
+                .key(format!("shell-row-{id}"))
+                .w_full()
+                .pl(if many { 18. } else { 0. });
+        if let Some(value) = self.output {
+            let key = format!("copy-shell-{index}-{id}");
+            let copy_key = key.clone();
+            let copy = value.to_owned();
+            header = header.child(
+                copy_feedback::button(s, &key, "Copy command output")
+                    .disabled(value.is_empty())
+                    .on_press_tx(move |s, tx| {
+                        copy_feedback::text(s, tx, copy_key.clone(), copy.clone())
+                    })
+                    .build(k)
+                    .key(key),
+            );
+        }
+        let mut error = None;
+        if running && (!many || self.output.is_some()) {
+            let read = task(owner, id, false);
+            let stop = task(owner, id, true);
+            let stopping = app.services.busy(&stop);
+            error = app
                 .services
-                .error(&task(&session.scope.project, remote, &shell.id, stop))
-        {
+                .error(&stop)
+                .or_else(|| app.services.error(&read));
+            if self.output.is_some() {
+                header = header.child(
+                    quiet_button(&ui::REFRESH, "Refresh command output")
+                        .disabled(stopping || app.services.busy(&read))
+                        .on_press(move |s: &mut Workspace| live_mut(s).app.task(read.clone()))
+                        .build(k)
+                        .key(format!("refresh-shell-{id}")),
+                );
+            }
+            header = header.child(
+                ui::Button::new(if stopping { "Stopping…" } else { "Stop" })
+                    .variant(ButtonVariant::GhostMuted)
+                    .disabled(stopping)
+                    .on_press(move |s: &mut Workspace| live_mut(s).app.task(stop.clone()))
+                    .build(k)
+                    .h(24.)
+                    .px(8.)
+                    .label("Stop background command")
+                    .key(format!("stop-shell-{id}")),
+            );
+        }
+        body = body.child(header);
+        if let Some(error) = error {
             body = body.child(
                 ui::caption(excerpt(error), k)
                     .truncate()
                     .color(k.c.danger.fg)
                     .help(error),
             );
-            break;
         }
+        let Some(value) = self.output else {
+            return body;
+        };
+        let owner = owner.clone();
+        let focus = if running {
+            format!("toggle-shell-{id}")
+        } else {
+            format!("live-draft-{index}")
+        };
+        let key = format!("shell-output-{id}");
+        body.child(log(k, id, value, running, many))
+            .on_key(move |s: &mut Workspace, ev, tx| {
+                match ev.key {
+                    Key::Escape => {
+                        close_output(live_mut(s), &owner, many);
+                        tx.focus(&focus, true);
+                    }
+                    Key::PageUp => tx.scroll_page(&key, -1),
+                    Key::PageDown => tx.scroll_page(&key, 1),
+                    _ => return false,
+                }
+                true
+            })
     }
-    body.child(ui::divider(k))
 }
-pub fn panel(s: &Workspace, k: &Kit) -> El {
-    let l = live(s);
-    let Some(panel) = &l.shell_panel else {
-        return col();
-    };
-    let mut body = col()
+
+fn log(k: &Kit, id: &str, value: &str, running: bool, many: bool) -> El {
+    let log = col()
+        .key(format!("shell-output-{id}"))
+        .role("region")
+        .label("Command output")
         .w_full()
-        .h_full()
-        .min_h(0.0)
-        .gap(10.0)
-        .child(ui::caption(&panel.title, k).truncate().help(&panel.title));
-    if panel.commands.len() > 1 {
-        let mut list = col().w_full().gap(2.0).focus_group();
-        for command in &panel.commands {
-            let id = command.id.clone();
-            let route = l.panels.route_id();
-            list = list.child(
-                ui::choice(&excerpt(&command.command), "", panel.selected == id, k)
-                    .help(&command.command)
-                    .on_press(move |s: &mut Workspace| {
-                        let l = live_mut(s);
-                        let Some(panel) = l
-                            .shell_panel
-                            .as_mut()
-                            .filter(|_| l.panels.route_id() == route)
-                        else {
-                            return;
-                        };
-                        panel.selected.clone_from(&id);
-                        if panel.running(&l.app, &id) {
-                            l.app
-                                .task(task(&panel.scope.project, &panel.remote, &id, false));
-                        }
-                    }),
-            );
-        }
-        body = body.child(
-            col()
-                .w_full()
-                .max_h(110.0)
-                .scroll(rune::ScrollSpec {
-                    stick_bottom: false,
-                })
-                .child(list)
-                .scroll_bar(k),
-        );
-    }
-    let Some(command) = panel.commands.iter().find(|c| c.id == panel.selected) else {
-        return body;
-    };
-    let running = panel.running(&l.app, &command.id);
-    let output = output(&l.app, &panel.scope.project, &panel.remote, &command.id)
-        .filter(|value| !value.is_empty())
-        .or_else(|| panel.output.get(&command.id).map(String::as_str))
-        .unwrap_or_default();
-    body = body.child(header(
-        &l.app,
-        command,
-        &panel.scope.project,
-        &panel.remote,
-        running,
-        Some(output),
-        k,
-    ));
-    if let Some(error) = l
-        .app
-        .services
-        .error(&task(
-            &panel.scope.project,
-            &panel.remote,
-            &command.id,
-            false,
-        ))
-        .or_else(|| {
-            l.app.services.error(&task(
-                &panel.scope.project,
-                &panel.remote,
-                &command.id,
-                true,
-            ))
-        })
-    {
-        body = body.child(ui::caption(error, k).color(k.c.danger.fg));
-    }
-    body.child(
-        col()
-            .key(format!("shell-output-{}", command.id))
-            .w_full()
-            .grow(1.0)
-            .min_h(0.0)
-            .radius(8.0)
-            .fill(k.c.bg_base)
-            .border(1.0, k.c.border_base)
-            .clip_rounded(8.0)
-            .scroll(rune::ScrollSpec { stick_bottom: true })
-            .child(
-                text(if !output.is_empty() {
-                    output
-                } else if running {
-                    "Waiting for output…"
-                } else {
-                    "(no output)"
-                })
-                .font(k.ty.mono)
-                .color(k.c.text_base)
-                .wrap_anywhere()
-                .selectable(true)
-                .padding(12.0),
-            )
-            .scroll_bar(k),
-    )
+        .max_h(if many { 100. } else { 140. })
+        .scroll(ScrollSpec { stick_bottom: true })
+        .child(
+            text(if !value.is_empty() {
+                value
+            } else if running {
+                "Waiting for output…"
+            } else {
+                "(no output)"
+            })
+            .key(format!("shell-text-{id}"))
+            .font(crate::activity::output_font(k))
+            .color(k.c.text_muted)
+            .selectable(true)
+            .wrap_anywhere()
+            .pr(12.)
+            .w_full(),
+        )
+        .scroll_bar(k);
+    crate::activity::output_rail(log, k.c.border_base)
+        .pl(11.)
+        .mb(6.)
 }

@@ -194,15 +194,18 @@ Choose **Add patch** to attach the snapshot to the original draft. Select line
 numbers in the diff to **Add selection** instead. **Back** or Escape returns
 to the same place in the conversation.
 
-Running OpenCode background commands appear above the composer with three truncated
-output lines, elapsed time, refresh and **Stop**. **Hide** reduces them to a command-count
-row; **Show** restores the preview. Each session remembers this choice during the app
-run, including after navigation and output updates. Hidden commands keep running.
-**Output** opens a scrollable reader; **View all** lists multiple commands. The reader
-keeps its original session and retains output after completion. Completed commands
-also appear in the transcript.
+Running OpenCode background commands appear above the draft. Click the command
+or focus it and press **Space** to expand a scrollable log with **Copy**,
+**Refresh** and **Stop**. When several commands are running, expand the count
+and choose a command. Each conversation remembers its open log. With the log
+focused, use **Page Up** and **Page Down** to scroll or **Esc** to collapse
+it and leave the command running. If a command finishes while its log is open,
+the final output stays visible until you collapse it. Completed commands also
+appear in the transcript.
+
 The compact composer activity label shows working, thinking, responding, tools,
-retry, input, background-waiting and stopping states, including between output events.
+retry, input and stopping states, including between output events. When only
+background commands are running, the sidebar shows **Waiting on commands**.
 The same shimmer appears on running background commands, PR checks and update
 checks. These indicators follow reduced-motion preferences.
 

@@ -36,9 +36,14 @@ pub use sidebar::sidebar;
 pub use transcript::transcript;
 pub use transcript::transcript_for;
 
-use std::{cell::Cell, collections::HashSet};
+use std::{
+    cell::Cell,
+    collections::{HashMap, HashSet},
+};
 
-use caelum_core::application::{Event, Runtime, Workspace as Application};
+use caelum_core::application::{
+    Event, Reply, Runtime, SessionKey, TaskReply, Workspace as Application,
+};
 use rune::{FileDialogOptions, TextEdit, Tx, Waker};
 
 use crate::Workspace;
@@ -90,14 +95,13 @@ pub struct Live {
     secondary_visible_entries: HashSet<(usize, String)>,
     pub current_prompt: Option<String>,
     pub(crate) secondary_prompt: Option<(usize, String)>,
-    pub(crate) patches: std::collections::HashMap<(usize, String), crate::code_view::Document>,
+    pub(crate) patches: HashMap<(usize, String), crate::code_view::Document>,
     patch_inputs: patches::Inputs,
     pub(crate) caches: rows_cache::Caches,
     pub attach_menu: Option<usize>,
-    rules_owner: Option<caelum_core::application::SessionKey>,
+    rules_owner: Option<SessionKey>,
     delete_confirmation: Option<usize>,
-    pub shell_panel: Option<crate::shells::Panel>,
-    pub(crate) collapsed_shells: HashSet<usize>,
+    pub(crate) open_shells: HashMap<SessionKey, crate::shells::Open>,
     pub focus_key: Option<String>,
     focus_observation: Cell<Option<(u64, bool)>>,
     pub archive_hovered: bool,
@@ -170,8 +174,7 @@ impl Live {
             attach_menu: None,
             rules_owner: None,
             delete_confirmation: None,
-            shell_panel: None,
-            collapsed_shells: Default::default(),
+            open_shells: Default::default(),
             focus_key: None,
             focus_observation: Cell::new(None),
             archive_hovered: false,
@@ -327,17 +330,13 @@ impl Live {
         crate::commands::rename::apply(self, &event);
         self.forms.apply(&event);
         let questions_changed = matches!(&event, Event::Questions(_));
-        if self.panels.overlay() == Some(crate::panels::Screen::Shells)
-            && let Some(panel) = &mut self.shell_panel
-        {
-            panel.sync(&self.app);
-        }
+        let shell_output = matches!(
+            &event,
+            Event::Completed(_, Ok(Reply::Task(TaskReply::Shell(_))))
+        );
         let selected = self.app.selected;
         let was_archived = selected.is_some_and(|i| self.app.sessions[i].archived());
-        let restoring = matches!(
-            &event,
-            Event::Completed(_, Ok(caelum_core::application::Reply::Snapshot(_)))
-        );
+        let restoring = matches!(&event, Event::Completed(_, Ok(Reply::Snapshot(_))));
 
         let branch = crate::commands::before_history_result(self, &event);
         if !self.panels.has_route(crate::panels::Screen::VmSetup) {
@@ -346,6 +345,9 @@ impl Live {
         crate::worktree::discard_stale(self);
         let worktree = crate::worktree::Completion::capture(self, &event);
         self.app.apply(event);
+        if shell_output {
+            crate::shells::remember_tails(self);
+        }
         self.sync_editors();
         if let Some(worktree) = worktree {
             worktree.reveal(self);

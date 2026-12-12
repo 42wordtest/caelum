@@ -174,41 +174,25 @@ pub fn queue_section(s: &Workspace, k: &Kit, index: usize, activity: Option<El>)
     if !open {
         return section.child(status);
     }
-    // Share the context scroller with attachments, but keep the disclosure
-    // and the edge of the editor in place while the messages pass underneath.
-    section
-        .mb(-6.) // Include the context gap in the sticky divider's background.
-        .child(status.pb(4.).fill(k.c.layer_02).sticky_top(0.))
-        .child(
-            col()
-                .w_full()
-                .key("queued-messages")
-                .role("region")
-                .label("Queued messages")
-                .children(
-                    live(s).app.sessions[index]
-                        .waiting_resume()
-                        .map(|waiting| auto_resume_banner(waiting, index, k)),
-                )
-                .child(queued_messages(s, k, index)),
+    let rows = col()
+        .w_full()
+        .key("queued-messages")
+        .role("region")
+        .label("Queued messages")
+        .children(
+            live(s).app.sessions[index]
+                .waiting_resume()
+                .map(|waiting| auto_resume_banner(waiting, index, k)),
         )
-        .child(
-            col()
-                .w_full()
-                .pt(5.)
-                .pb(6.)
-                .fill(k.c.layer_01)
-                .sticky_bottom(0.)
-                .child(ui::divider(k)),
-        )
-        .on_key(move |s: &mut Workspace, ev, tx| {
-            if ev.key != Key::Escape {
-                return false;
-            }
-            live_mut(s).panels.expanded_queues.remove(&index);
-            tx.focus("toggle-queued-messages", true);
-            true
-        })
+        .child(queued_messages(s, k, index));
+    ui::composer_list(section, status.pb(4.), rows, k).on_key(move |s: &mut Workspace, ev, tx| {
+        if ev.key != Key::Escape {
+            return false;
+        }
+        live_mut(s).panels.expanded_queues.remove(&index);
+        tx.focus("toggle-queued-messages", true);
+        true
+    })
 }
 
 pub fn composer_context(s: &Workspace, k: &Kit, index: usize) -> El {

@@ -93,10 +93,6 @@ pub fn indicator(
         })
 }
 
-pub fn shells(s: &Workspace, k: &Kit, index: usize) -> El {
-    crate::shells::view(s, k, index)
-}
-
 #[allow(clippy::too_many_arguments)]
 pub fn tool(
     s: &Workspace,

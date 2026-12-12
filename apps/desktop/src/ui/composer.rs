@@ -29,6 +29,24 @@ pub(crate) fn composer(input: El, controls: El, context: El, padding: f32, k: &K
     dock(padding).child(composer_card(input, controls, context, k))
 }
 
+/// Share the context scroller with attachments, keeping the disclosure and the
+/// edge above the editor in place as the list scrolls between them.
+pub(crate) fn composer_list(section: El, header: El, rows: El, k: &Kit) -> El {
+    section
+        .mb(-6.) // Cover the context gap with the sticky divider's background.
+        .child(header.fill(k.c.layer_02).sticky_top(0.))
+        .child(rows)
+        .child(
+            col()
+                .w_full()
+                .pt(5.)
+                .pb(6.)
+                .fill(k.c.layer_01)
+                .sticky_bottom(0.)
+                .child(super::divider(k)),
+        )
+}
+
 pub(crate) fn composer_card(input: El, controls: El, context: El, k: &Kit) -> El {
     composer_surface(
         col()

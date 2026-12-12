@@ -290,7 +290,7 @@ fn source_search_navigation_and_refresh_preserve_the_reading_position() {
         "file switching must preserve its pixel offset: {saved:?}, {restored:?}"
     );
     rt.update(|s, _| {
-        crate::panels::open_detail(crate::live::live_mut(s), crate::panels::Screen::Shells);
+        crate::panels::open_detail(crate::live::live_mut(s), crate::panels::Screen::Worktrees);
     });
     advance(&mut rt, 0.3);
     assert!(rt.find("find-in-file").is_none());

@@ -44,16 +44,17 @@ Export follows the message endpoint's opaque cursors to the oldest record.
 
 Waiting activity uses `/api/shell`, filtering running commands by `metadata.sessionID` after validating session ownership. This works with OpenCode 2.2.1 and does not require the newer experimental job endpoint. The selected session and sessions with known running commands refresh on shell/tool/execution events and focus while the app is visible.
 
-The persistent composer strip offers per-command output and Stop. The adapter checks
+Expand a background command above the draft to read its log in place. The adapter checks
 ownership with `GET /api/shell/{id}`, reads a tail of at most 12,000 bytes through
-`GET /api/shell/{id}/output` and stops with `DELETE /api/shell/{id}`. Expanded output
-refreshes every two seconds. Stop uses a control worker and retains cached output if
-its final read fails. Completion/Stop removes live caches; late lists and reads cannot
-restore a finished command. At most 64 output tails are cached per checkout.
+`GET /api/shell/{id}/output` and stops with `DELETE /api/shell/{id}`. Only the open
+log in the active composer refreshes every two seconds. Stop uses a control worker
+and retains cached output if its final read fails. Completion/Stop removes live
+caches; late lists and reads cannot restore a finished command. At most 64 output
+tails are cached per checkout.
 
 Tool-launched background completions arrive as synthetic messages tagged
 `source: shell`. Live events and restored history render these as expandable
-command results with output, Copy, and exit status. An open output reader switches
+command results with output, Copy, and exit status. An open log switches
 to the final transcript output when the running command's cache is retired.
 
 Subagent calls appear as task disclosures. Expand the task name to peek at the

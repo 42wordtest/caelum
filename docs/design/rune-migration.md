@@ -38,7 +38,7 @@ The desktop, CLI, core and protocol use one Cargo workspace and lockfile.
 | --- | --- |
 | Native editing, panes and appearance | Flush surfaces, keyboard editing, navigation, theme modes, Vercel theme with legacy Black backgrounds migration and pane tests |
 | Projects and real sessions | Both Rust providers, list/resume/history/stream/cancel; real OpenCode discovery/history smoke; Codex executable unavailable locally |
-| Conversations | Scoped concurrent activity, paged/virtualized transcript, right-aligned Markdown user bubbles with grouped context/copy, default patch previews, reminder filtering, reasoning/tools/statuses, compaction, session-local hide/show for three-line shell previews and a captured output reader; synthetic six-session stress workload |
+| Conversations | Scoped concurrent activity, paged/virtualized transcript, right-aligned Markdown user bubbles with grouped context/copy, default patch previews, reminder filtering, reasoning/tools/statuses, compaction, session-local inline background command logs; synthetic six-session stress workload |
 | Approvals and questions | Scoped permission replies and native forms with defaults/custom/conditional validation; reducer, broker and native interaction tests |
 | Drafts and queues | Atomic private saves, save-before-dispatch, independent drafts/failed submissions/pending admissions, paused local restore, captured options, edit/reorder/remove/pause/resume; OpenCode inbox identity, retry/removal and reconciliation |
 | Recovery | One automatic reconnect attempt, explicit retry, history reconciliation, cancellation admission guards; race tests; extended real-provider fault testing pending |

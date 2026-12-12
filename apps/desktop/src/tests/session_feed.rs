@@ -409,8 +409,12 @@ fn waiting_sessions_remain_visible_until_their_last_background_command_finishes(
                     .all(|(a, b)| (*a - b).abs() < 1.0)
             );
             assert_eq!(
-                element(&rt, "session-activity").label.as_deref(),
-                Some("Waiting for background commands")
+                element(&rt, "toggle-background-shells").label.as_deref(),
+                Some("2 background commands")
+            );
+            assert!(
+                rt.find("session-activity").is_none(),
+                "duplicate waiting row"
             );
             click(&mut rt, "toggle-background-shells");
             assert!(rt.find("session-waiting-0").is_some());

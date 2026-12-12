@@ -196,7 +196,7 @@ fn page_back_keeps_its_home_vm_or_review_origin() {
 }
 
 #[test]
-fn temporary_reader_keeps_draft_and_open_or_closed_inspector_across_resize() {
+fn temporary_detail_keeps_draft_and_open_or_closed_inspector_across_resize() {
     for previous in [None, Some(Screen::Files), Some(Screen::Changes)] {
         let mut rt = design_runtime("shells", (1280., 900.));
         if let Some(previous) = previous {
@@ -207,7 +207,8 @@ fn temporary_reader_keeps_draft_and_open_or_closed_inspector_across_resize() {
             l.drafts[0].replace_text("Continue drafting");
             l.drafts[0].set_selection(2, 7);
         });
-        click(&mut rt, "view-shell-output");
+        rt.update(|s, _| panels::open_detail(live_mut(s), Screen::Worktrees));
+        advance(&mut rt, 0.2);
         let initial = live(&rt.state).panels.route_id();
         assert!(initial.is_some());
         assert_eq!(element(&rt, "workspace-route").role, "region");
@@ -222,7 +223,7 @@ fn temporary_reader_keeps_draft_and_open_or_closed_inspector_across_resize() {
             element(&rt, "workspace-back").label.as_deref(),
             Some("Back")
         );
-        rt.update(|s, _| crate::shells::open(s, 0, "shell_fixture".into()));
+        rt.update(|s, _| panels::open_detail(live_mut(s), Screen::Worktrees));
         advance(&mut rt, 0.3);
         click(&mut rt, "workspace-back");
         assert!(live(&rt.state).panels.route_id().is_none());
@@ -245,7 +246,7 @@ fn a_page_can_return_to_a_split_owned_detail_and_a_picker_closes_first() {
     rt.update(|s, _| crate::split::open_session(s, 1, SplitOrientation::Horizontal));
     advance(&mut rt, 0.3);
     fill(&mut rt, "live-draft-1", "Secondary draft");
-    rt.update(|s, _| crate::shells::open(s, 0, "shell_fixture".into()));
+    rt.update(|s, _| panels::open_detail(live_mut(s), Screen::Worktrees));
     advance(&mut rt, 0.2);
     let reader = live(&rt.state).panels.route_id();
     assert!(element(&rt, "split-secondary-pane").visible[2] > 0.);

@@ -31,11 +31,6 @@ impl Live {
             .poll(&mut self.app, &self.panels, tx, !self.fixture, focused);
         changed |= crate::overview::sync(self, tx);
         changed |= crate::panels::poll_task_rail(self, tx);
-        if self.panels.overlay() == Some(crate::panels::Screen::Shells)
-            && let Some(panel) = &mut self.shell_panel
-        {
-            panel.sync(&self.app);
-        }
         let now = caelum_core::application::presentation::now();
         changed |= self.tick_archive(now);
         changed |= crate::panels::poll_auto_resume(self, now, tx);
@@ -121,35 +116,19 @@ impl Live {
             changed |= self
                 .checkouts
                 .sync_runtime(&mut self.app, self.runtime.as_mut().unwrap());
-            if let Some(index) = self
-                .shell_panel
-                .as_ref()
-                .filter(|_| self.panels.overlay() == Some(crate::panels::Screen::Shells))
-                .map(|p| p.index)
-                .or_else(|| crate::split::composer_target(self))
+            if let Some(index) = crate::split::composer_target(self)
                 && connected
+                && !self.app.conversation_hidden
                 && !self.app.sessions[index].shells.is_empty()
+                && !self.commands.side_editors.contains_key(&index)
+                && crate::questions::active(self, index).is_none()
                 && self
                     .shell_refresh
                     .is_none_or(|at| at.elapsed().as_secs() >= 2)
             {
                 self.shell_refresh = Some(std::time::Instant::now());
-                let session = &self.app.sessions[index];
-                let tasks: Vec<_> = session
-                    .shells
-                    .iter()
-                    .filter_map(|shell| {
-                        Some(caelum_core::application::Task::Shell {
-                            project: session.scope.project.clone(),
-                            session: session.remote_id.clone()?,
-                            id: shell.id.clone(),
-                            stop: false,
-                        })
-                    })
-                    .collect();
-                for task in tasks {
-                    self.app.task(task);
-                }
+                crate::shells::refresh(self, index);
+                changed = true;
             }
             if self.review_visible()
                 && connected

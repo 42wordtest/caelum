@@ -184,6 +184,10 @@ pub(crate) const SCENES: &[Scene] = &[
     ("merge-auto-error", |s| scene(s, "merge-auto-error")),
     ("worktree-create", |s| scene(s, "worktree-create")),
     ("shell-output", |s| scene(s, "shell-output")),
+    ("shells-with-files", |s| {
+        scene(s, "shells");
+        scene(s, "files-tree");
+    }),
     ("checkout-output", |s| {
         crate::runner::open(s);
         let l = crate::live::live_mut(s);
@@ -591,8 +595,10 @@ fn completed_shell(state: &mut Workspace, output: bool) {
             "text": "<shell id=\"shell_fixture\" state=\"completed\" command=\"cargo test --workspace\">\nCompiling workspace…\nFinished test profile\ntest application::queue_recovery ... ok\ntest application::draft_café ... ok\n\ntest result: ok. 162 passed; 0 failed\n</shell>"
         }),
     }));
-    l.expanded
-        .insert((0, "opencode-shell-shell_fixture".into()));
+    if !output {
+        l.expanded
+            .insert((0, "opencode-shell-shell_fixture".into()));
+    }
 }
 
 fn provider_failure(s: &mut Workspace, rejected: bool) {

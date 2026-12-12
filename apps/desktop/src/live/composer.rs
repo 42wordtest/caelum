@@ -1,3 +1,4 @@
+use caelum_core::application::presentation::{ActivityKind, activity};
 use rune::{El, TextStyle, col, row, text_input};
 use rune_kit::{ButtonVariant, Kit};
 
@@ -135,10 +136,13 @@ pub fn composer(s: &Workspace, k: &Kit, padding: f32, wide: bool, layers: &mut V
             .help("Stop generation and pause the queue · Escape")
         }))
         .child(submit);
-    let activity =
-        caelum_core::application::presentation::activity(session, live.app.needs_input(session))
-            .filter(|a| a.kind != caelum_core::application::presentation::ActivityKind::Input)
-            .map(|a| crate::activity::indicator(&a, session.options.agent.as_deref(), k));
+    let shells = crate::shells::view(s, k, index);
+    let activity = activity(session, live.app.needs_input(session))
+        .filter(|a| {
+            a.kind != ActivityKind::Input
+                && (a.kind != ActivityKind::Background || shells.is_none())
+        })
+        .map(|a| crate::activity::indicator(&a, session.options.agent.as_deref(), k));
     let has_queue = !session.queue.is_empty() || !session.inbox.items.is_empty();
     let status = if has_queue {
         Some(crate::panels::queue_section(s, k, index, activity))
@@ -155,12 +159,16 @@ pub fn composer(s: &Workspace, k: &Kit, padding: f32, wide: bool, layers: &mut V
         .key(format!("composer-context-{index}"))
         .w_full()
         .max_h((280.0 - strip_space).clamp(0.0, 180.0))
-        .scroll_margin(if has_queue { 28. } else { 0. })
+        .scroll_margin(if has_queue || session.shells.len() > 1 {
+            28.
+        } else {
+            0.
+        })
         .gap(6.0)
         .children(crate::split::composer_target_bar(s, k))
         .children(crate::worktree::setup_banner(s, k, &session.scope.project))
         .children(status)
-        .children((!session.shells.is_empty()).then(|| crate::activity::shells(s, k, index)))
+        .children(shells)
         .child(crate::panels::composer_context(s, k, index));
     let pinned = crate::remote::pinned_for_project(s, k, &session.scope.project);
     let meter = crate::panels::context_pill(s, k, index, wide);
