@@ -88,7 +88,8 @@ In [full-screen programs such as `btop`](previews/rune-dark-terminal-btop.png),
 backgrounds fill each cell and borders meet across rows. The program's colours
 also carry over to the [light workspace](previews/rune-light-terminal-btop.png).
 
-Recorded edits and **Review** stay visible above the reply actions and timing.
+Recorded edits and **Review** stay visible above the [reply details](previews/rune-dark-thread-catchup.png).
+The recorded time, agent and duration stay in place as the action icons appear.
 Hover over the reply or tab through its actions to reveal **Undo** when available.
 Three or more files fold into one row. A file opens in the adjacent inspector, or as a page below 1100
 points. **Review all** carries the selected lines into a full-window review.

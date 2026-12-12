@@ -76,22 +76,37 @@ pub fn footer(
     entry: &Entry,
 ) -> Option<El> {
     let summary = summary(s, k, index, position, row_id);
-    let mut actions = actions(s, k, index, position, row_id, entry)?;
-    let footer = col().w_full().gap(4.0).children(summary);
-    if let Some((trigger, detail)) = latency(s, k, index, position, row_id, entry) {
-        if presentation::completed_at(entry).is_some() {
-            actions = actions.child(
+    let actions = actions(s, k, index, position, row_id, entry)?;
+    let mut bar = row().w_full().flex_wrap().center_y().gap(4.0);
+    let completed = presentation::completed_at(entry);
+    if let Some(at) = completed {
+        bar = bar.child(
+            ui::metadata(presentation::relative(at, live(s).feed.displayed_at()), k)
+                .key(format!("response-time-{index}-{row_id}")),
+        );
+    }
+    let detail = if let Some((trigger, detail)) = latency(s, k, index, position, row_id, entry) {
+        if completed.is_some() {
+            bar = bar.child(
                 text("·")
                     .font(k.ty.small)
                     .color(k.c.text_faint)
                     .a11y_hidden(),
             );
         }
-        actions = actions.child(trigger);
-        Some(footer.child(actions).children(detail))
+        bar = bar.child(trigger);
+        detail
     } else {
-        Some(footer.child(actions))
-    }
+        None
+    };
+    Some(
+        col()
+            .w_full()
+            .gap(4.0)
+            .children(summary)
+            .child(bar.child(actions))
+            .children(detail),
+    )
 }
 
 fn actions(
@@ -105,7 +120,9 @@ fn actions(
     let session = live(s).app.sessions.get(index)?;
     let copy_key = format!("copy-response-{index}-{row_id}");
     let feedback_key = copy_key.clone();
-    let reveal = s.copy_feedback.is_active(&copy_key, s.clock)
+    let bookmarked = session.is_bookmarked(&entry.id);
+    let reveal = bookmarked
+        || s.copy_feedback.is_active(&copy_key, s.clock)
         || live(s).focus_key.as_ref().is_some_and(|key| {
             [
                 "copy-response",
@@ -119,12 +136,9 @@ fn actions(
         || live(s)
             .panels
             .expanded_timings
-            .contains(&(index, row_id.to_owned()))
-        || session.is_bookmarked(&entry.id);
+            .contains(&(index, row_id.to_owned()));
     let body = presentation::entry_text(entry);
     let mut bar = row()
-        .w_full()
-        .flex_wrap()
         .center_y()
         .gap(2.0)
         .group_opacity(if reveal { 1.0 } else { 0.0 }, 1.0)
@@ -157,7 +171,6 @@ fn actions(
         }
         bar = bar.child(fork);
     }
-    let bookmarked = session.is_bookmarked(&entry.id);
     let bookmark_id = entry.id.clone();
     bar = bar.child(
         quiet_button(
@@ -179,14 +192,6 @@ fn actions(
         })
         .key(format!("bookmark-response-{index}-{row_id}")),
     );
-    if let Some(at) = presentation::completed_at(entry) {
-        bar = bar.child(
-            ui::metadata(presentation::relative(at, live(s).feed.displayed_at()), k)
-                .color(k.c.text_faint)
-                .pl(6.0)
-                .key(format!("response-time-{index}-{row_id}")),
-        );
-    }
     Some(bar)
 }
 

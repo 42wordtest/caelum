@@ -770,7 +770,9 @@ pub(super) fn timed_turn(s: &mut Workspace) {
     use caelum_core::application::{Entry, EntryKind};
     use serde_json::json;
     scene(s, "composer-options");
-    let c = &mut s.live.as_mut().unwrap().app.sessions[0].conversation;
+    let l = crate::live::live_mut(s);
+    let start = l.feed.displayed_at().saturating_sub(134_000);
+    let c = &mut l.app.sessions[0].conversation;
     c.entries.clear();
     c.entries.push(Entry::new(
         "prompt".into(),
@@ -781,8 +783,8 @@ pub(super) fn timed_turn(s: &mut Workspace) {
     let mut tool = Entry::new("tool".into(), EntryKind::Tool, String::new(), true);
     tool.name = "cargo".into();
     tool.input = "cargo test".into();
-    tool.started_at = Some(2_000);
-    tool.metadata = json!({"ended":12_000});
+    tool.started_at = Some(start + 1_000);
+    tool.metadata = json!({"ended":start + 11_000});
     c.entries.push(tool);
     let mut response = Entry::new(
         "reply".into(),
@@ -790,7 +792,8 @@ pub(super) fn timed_turn(s: &mut Workspace) {
         "All checks passed.".into(),
         true,
     );
-    response.started_at = Some(12_000);
-    response.metadata = json!({"outputStartedAt":1_000,"outputDurationMs":14_000,"ended":15_000});
+    response.started_at = Some(start + 11_000);
+    response.metadata =
+        json!({"outputStartedAt":start,"outputDurationMs":14_000,"ended":start + 14_000});
     c.entries.push(response);
 }

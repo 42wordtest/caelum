@@ -266,7 +266,10 @@ interactions = {
         {"t": 0.25, "key": "toggle-queued-messages"},
         {"t": 0.7, "type": "scroll", "key": "composer-context-0", "dy": -240, "dur": 0.15},
     ]),
-    "turn-timing-expanded": ("turn-timing", [{"t": 0.25, "key": "output-details-0-reply"}]),
+    "turn-timing-expanded": ("turn-timing", [
+        {"t": 0.25, "key": "output-details-0-reply"},
+        {"t": 0.45, "type": "move", "x": 0, "y": 0},
+    ]),
     "turn-summary-files": ("turn-summary", [{"t": 0.25, "key": "turn-summary-toggle-0-reply"}]),
     "turn-summary-diff": ("turn-summary", [
         {"t": 0.25, "key": "turn-summary-toggle-0-reply"},
@@ -441,7 +444,7 @@ EXPECTATIONS = {
     ),
     "home-projects": Expect((("dialog", "Choose a destination"), ("button", "Use project caelum for this draft"))),
     "thread-tabs": Expect(texts=("All projects", "work/session-4")),
-    "thread-catchup": Expect(texts=("New since 19:42", "Review")),
+    "thread-catchup": Expect(texts=("New since 19:42", "Review", "2m ago", "Build · 14.0s")),
     "thread-switcher": Expect((("menu", "Open threads"), ("menuitemcheckbox", "Keep keyboard focus in the editor"))),
     "thread-preview": Expect((("tooltip", "Ship the refreshed landing page"),), texts=("Thinking…",)),
     "split-switcher": Expect((("menu", "Split panes"), ("menuitemcheckbox", "Review keyboard navigation"), ("menuitemcheckbox", "Keep keyboard focus in the editor"))),

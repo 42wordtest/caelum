@@ -227,6 +227,7 @@ pub(super) fn finish_patch(l: &mut crate::live::Live, multi: bool, checks: bool,
     let mut response = Entry::new("reply".into(), EntryKind::Assistant, reply.into(), true);
     response.started_at = Some(now.saturating_sub(134_000));
     response.metadata = json!({
+        "agent": "build",
         "outputStartedAt": now.saturating_sub(134_000),
         "outputDurationMs": 14_000,
         "outputEndedAt": now.saturating_sub(120_000),
@@ -271,12 +272,11 @@ pub(super) fn finish_patch(l: &mut crate::live::Live, multi: bool, checks: bool,
 }
 
 pub(super) fn message_actions(s: &mut Workspace) {
-    use caelum_core::application::presentation::now;
     use caelum_core::application::{Entry, EntryKind, Provider};
     use serde_json::json;
     scene(s, "messages");
-    let now = now();
     let l = s.live.as_mut().unwrap();
+    let now = l.feed.displayed_at();
     let session = &mut l.app.sessions[0];
     session.scope.provider = Provider::OpenCode;
     session.remote_id = Some("ses_messages".into());
@@ -295,6 +295,8 @@ pub(super) fn message_actions(s: &mut Workspace) {
     );
     answer.started_at = Some(now.saturating_sub(129_000));
     answer.metadata = json!({
+        "agent": "build",
+        "outputDurationMs": 10_000,
         "outputStartedAt": now.saturating_sub(130_000),
         "outputEndedAt": now.saturating_sub(120_000),
         "ended": now.saturating_sub(120_000)

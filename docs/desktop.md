@@ -223,6 +223,10 @@ Context compaction has its own transcript divider, including when the provider
 supplies no summary. It shows running, completed, failed and interrupted states;
 click a summary-bearing divider to read and copy its formatted context summary.
 
+Completed replies show the [time, agent and duration](design/previews/rune-light-thread-catchup-small.png)
+when available. Select the duration to see how the turn spent its time.
+Hover over a reply or tab to its actions to copy, fork or bookmark it.
+
 After a turn, open a file under the reply to inspect its [recorded change](design/previews/rune-dark-turn-summary-diff.png).
 Three or more files fold into one row. Hover over the reply or tab through its actions
 to reveal **Undo** when a checkpoint is available. **Review** opens the whole turn;
