@@ -20,14 +20,10 @@ pub(super) const SINGLE_ROW_WIDTH: f32 = 520.0;
 
 pub(super) fn view(s: &Workspace, pane_width: f32, compact: bool, k: &Kit) -> El {
     let narrow_card = pane_width < 900.0;
-    let activity = k
-        .interactive(section_card("Activity", activity_card(s, compact, k), k))
+    let activity = ui::inline_action(section_card("Activity", activity_card(s, compact, k), k), k)
         .key("overview-statistics")
-        .role("button")
         .label("Session statistics")
         .help("Open statistics")
-        .focusable(true)
-        .focus_ring(1.5, 0.0, k.c.border_focus)
         .on_press(crate::commands::open_stats);
     let machines = section_card("Machines", machines_card(s, pane_width, k), k);
     let usage = section_card("Allowances", usage::card(s, narrow_card, k), k);
@@ -55,7 +51,12 @@ fn section_card(title: &str, body: El, k: &Kit) -> El {
         .px(8.0)
         .py(8.0)
         .radius(8.0)
-        .child(text(title).font(k.ty.small_medium).color(k.c.text_muted))
+        .child(
+            text(title)
+                .font(k.ty.small_medium)
+                .color(k.c.text_muted)
+                .group_color(k.c.text_base),
+        )
         .child(body)
 }
 
@@ -198,7 +199,7 @@ fn machines_card(s: &Workspace, width: f32, k: &Kit) -> El {
         .collect();
     if remote_rows.is_empty() {
         rows = rows.child(
-            k.interactive(
+            ui::inline_action(
                 row()
                     .w_full()
                     .center_y()
@@ -210,13 +211,12 @@ fn machines_card(s: &Workspace, width: f32, k: &Kit) -> El {
                         text("Add remote VM…")
                             .font(k.ty.small)
                             .color(k.c.text_muted)
+                            .group_color(k.c.text_base)
                             .grow(1.0),
                     ),
+                k,
             )
-            .role("button")
             .label("Add remote VM")
-            .focusable(true)
-            .focus_ring(1.5, 0.0, k.c.border_focus)
             .on_press(crate::remote::open_create),
         );
     } else if remote_rows.len() <= 2 {
@@ -358,14 +358,11 @@ fn remote_button(
     k: &Kit,
     press: impl Fn(&mut Workspace) + 'static,
 ) -> El {
-    k.interactive(row.radius(6.0).py(2.0))
+    ui::inline_action(row.radius(6.0).py(2.0), k)
         .key(key)
-        .role("button")
         .label(label)
         .description(&help)
         .help(help)
-        .focusable(true)
-        .focus_ring(1.5, 0.0, k.c.border_focus)
         .on_press(press)
 }
 
@@ -381,7 +378,12 @@ fn machine_row(
         .w_full()
         .center_y()
         .gap(6.0)
-        .child(icon(glyph, 13.0).color(k.c.icon_muted).a11y_hidden())
+        .child(
+            icon(glyph, 13.0)
+                .color(k.c.icon_muted)
+                .group_color(k.c.icon_base)
+                .a11y_hidden(),
+        )
         .child(
             text(name)
                 .font(k.ty.ui)

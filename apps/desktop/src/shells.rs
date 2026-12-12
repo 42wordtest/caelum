@@ -113,7 +113,7 @@ fn close_output(l: &mut Live, owner: &SessionKey, many: bool) {
 }
 
 fn disclosure(k: &Kit, open: bool) -> El {
-    k.interactive(
+    ui::inline_action(
         row()
             .center_y()
             .min_w(0.)
@@ -122,10 +122,9 @@ fn disclosure(k: &Kit, open: bool) -> El {
             .h(28.)
             .radius(k.radius.md)
             .child(ui::disclosure(open, k).size(18., 18.).mx(-3.)),
+        k,
     )
-    .role("button")
     .expanded(open)
-    .focusable(true)
     .focus_ring(1.5, -1.5, k.c.border_focus)
 }
 
@@ -266,6 +265,14 @@ impl CommandRow<'_> {
             Outcome::Unknown => "Exit unknown".into(),
             _ => "Finished".into(),
         };
+        let command = text(&label)
+            .key(format!("shell-command-{id}"))
+            .font(crate::activity::output_font(k))
+            .color(k.c.text_base)
+            .help_above()
+            .truncate()
+            .min_w(0.)
+            .grow(1.);
         disclosure(k, expanded)
             .key(format!("toggle-shell-{id}"))
             .grow(1.)
@@ -281,16 +288,11 @@ impl CommandRow<'_> {
                     rune::icon(&ui::TERMINAL, 14.).color(k.c.icon_muted)
                 }
             }))
-            .child(
-                text(label)
-                    .key(format!("shell-command-{id}"))
-                    .font(crate::activity::output_font(k))
-                    .color(k.c.text_base)
-                    .truncate()
-                    .min_w(0.)
-                    .grow(1.)
-                    .help(&shell.command),
-            )
+            .child(if label == shell.command {
+                command.help_when_truncated(&shell.command)
+            } else {
+                command.help(&shell.command)
+            })
             .child(if self.status == Outcome::Failure {
                 ui::caption(detail, k).color(k.c.danger.fg)
             } else {

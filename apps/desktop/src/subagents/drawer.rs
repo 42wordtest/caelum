@@ -575,53 +575,50 @@ fn render_row(s: &Workspace, k: &Kit, item: &RowItem, selected: bool) -> El {
     let hint = (!compact)
         .then(|| super::detail::row_live_hint(s, item))
         .flatten();
-    let mut text_col = col().min_w(0.0).grow(1.0).gap(2.0);
-    if compact {
-        text_col = text_col.child(
+    let text_col = col()
+        .min_w(0.0)
+        .grow(1.0)
+        .gap(2.0)
+        .child(
             row()
                 .w_full()
                 .center_y()
                 .gap(8.0)
                 .child(
                     text(&item.description)
-                        .font(k.ty.small)
-                        .color(k.c.text_muted)
-                        .help(&item.description)
+                        .font(if compact {
+                            k.ty.small
+                        } else {
+                            k.ty.small_medium
+                        })
+                        .color(if compact {
+                            k.c.text_muted
+                        } else {
+                            k.c.text_base
+                        })
+                        .group_color(k.c.text_base)
+                        .help_when_truncated(&item.description)
                         .truncate()
                         .min_w(0.0)
                         .grow(1.0),
                 )
-                .child(ui::caption(meta, k).truncate()),
-        );
-    } else {
-        text_col = text_col
-            .child(
-                row()
-                    .w_full()
-                    .center_y()
-                    .gap(8.0)
-                    .child(
-                        text(&item.description)
-                            .font(k.ty.small_medium)
-                            .color(k.c.text_base)
-                            .help(&item.description)
-                            .truncate()
-                            .min_w(0.0)
-                            .grow(1.0),
-                    )
-                    .child(ui::caption(meta, k).truncate()),
-            )
-            .children(hint.map(|(line, warning)| {
-                let color = if !item.error.is_empty() {
-                    k.c.danger.fg
-                } else if warning {
-                    k.c.warning.fg
-                } else {
-                    k.c.text_muted
-                };
-                ui::caption(line, k).color(color).truncate()
-            }));
-    }
+                .child(
+                    ui::caption(&meta, k)
+                        .group_color(k.c.text_base)
+                        .help_when_truncated(meta)
+                        .truncate(),
+                ),
+        )
+        .children(hint.map(|(line, warning)| {
+            let color = if !item.error.is_empty() {
+                k.c.danger.fg
+            } else if warning {
+                k.c.warning.fg
+            } else {
+                k.c.text_muted
+            };
+            ui::caption(line, k).color(color).truncate()
+        }));
 
     let summary_inner = row()
         .min_w(0.0)
@@ -642,13 +639,9 @@ fn render_row(s: &Workspace, k: &Kit, item: &RowItem, selected: bool) -> El {
 
     let summary = if item.session_id.is_some() {
         let peek_id = item.entry_id.clone();
-        k.interactive(summary_inner)
-            .role("button")
+        ui::inline_action(summary_inner, k)
             .label(format!("Inspect subagent {}", item.description))
-            .help("Inspect live activity")
             .expanded(selected)
-            .focusable(true)
-            .focus_ring(1.5, 0.0, k.c.border_focus)
             .key(format!("subagent-drawer-peek-{parent}-{}", item.entry_id))
             .on_press(move |s: &mut Workspace| {
                 let l = live_mut(s);

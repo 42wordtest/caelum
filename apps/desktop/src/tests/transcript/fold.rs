@@ -65,6 +65,44 @@ fn completed_work_collapses_and_toggles_in_both_directions() {
 }
 
 #[test]
+fn hovering_the_whole_disclosure_highlights_only_its_own_controls() {
+    let mut rt = design_runtime("work-fold-expanded", (1280., 1000.));
+    let group = fold_button(&rt);
+    let counts = |rt: &Runtime<Workspace>| {
+        rt.elements()
+            .into_iter()
+            .find(|e| e.path.starts_with(&group.path) && e.text == group.label)
+            .unwrap()
+            .text_color
+    };
+    let icon = "tool-icon-0-opencode-tool-read";
+    let muted = counts(&rt);
+    let idle = element(&rt, icon).text_color;
+
+    // Aim at the space between the counts and duration, well past the chevron.
+    let [x, y, w, h] = group.rect;
+    rt.pointer_move(x + w * 0.75, y + h / 2.);
+    advance(&mut rt, 1.);
+    let highlighted = counts(&rt);
+    assert_ne!(highlighted, muted);
+    assert_eq!(element(&rt, icon).text_color, idle);
+    assert!(rt.help_tooltip().is_none());
+
+    let (x, y) = rt.find("tool-0-opencode-tool-read").unwrap();
+    rt.pointer_move(x, y);
+    advance(&mut rt, 1.);
+    assert_eq!(counts(&rt), muted);
+    assert_ne!(element(&rt, icon).text_color, idle);
+    assert!(rt.help_tooltip().is_none());
+
+    rt.pointer_move(0., 0.);
+    rt.update(|_, tx| tx.focus(group.key.as_ref().unwrap(), true));
+    advance(&mut rt, 0.3);
+    assert!(fold_button(&rt).focus_visible);
+    assert_eq!(counts(&rt), highlighted);
+}
+
+#[test]
 fn opening_a_step_keeps_the_disclosure_and_collapsing_it_hides_details() {
     let mut rt = design_runtime("work-fold", (1280.0, 1000.0));
     let key = fold_button(&rt).key.unwrap();
@@ -192,6 +230,13 @@ fn long_running_commands_yield_to_counts_and_elapsed_time_in_a_narrow_pane() {
     );
     assert!(action.rect[2] > 72. && action.rect[0] + action.rect[2] <= time.rect[0]);
     assert!(time.rect[0] + time.rect[2] <= group.rect[0] + group.rect[2]);
+    let (x, y) = rt.find("running-step").unwrap();
+    rt.pointer_move(x, y);
+    advance(&mut rt, 1.);
+    assert_eq!(
+        rt.help_tooltip().map(|(text, _)| text),
+        action.text.as_deref()
+    );
 }
 
 #[test]

@@ -87,41 +87,44 @@ pub fn composer_strip(s: &Workspace, k: &Kit, index: usize) -> Option<El> {
         format!("{heading} · {summary}")
     };
 
-    let toggle = k
-        .interactive(
-            row()
-                .min_w(0.0)
-                .grow(1.0)
-                .center_y()
-                .gap(7.0)
-                .px(4.0)
-                .py(2.0)
-                .radius(5.0)
-                .child(ui::disclosure(expanded, k))
-                .child(
-                    text(&heading)
-                        .font(k.ty.small_medium)
-                        .color(accent)
-                        .truncate()
-                        .min_w(0.0),
-                )
-                .children(
-                    (!summary.is_empty()).then(|| ui::caption(&summary, k).truncate().shrink()),
-                ),
-        )
-        .role("button")
-        .label(&label)
-        .help(&label)
-        .expanded(expanded)
-        .focusable(true)
-        .focus_ring(1.5, 0.0, k.c.border_focus)
-        .key("subagents-composer-toggle")
-        .on_press(move |s: &mut Workspace| {
-            let expanded = &mut live_mut(s).subagents.composer_expanded;
-            if !expanded.remove(&index) {
-                expanded.insert(index);
-            }
-        });
+    let toggle = ui::inline_action(
+        row()
+            .min_w(0.0)
+            .grow(1.0)
+            .center_y()
+            .gap(7.0)
+            .px(4.0)
+            .py(2.0)
+            .radius(5.0)
+            .child(ui::disclosure(expanded, k))
+            .child(
+                text(&heading)
+                    .font(k.ty.small_medium)
+                    .color(accent)
+                    .help_when_truncated(&label)
+                    .help_above()
+                    .truncate()
+                    .min_w(0.0),
+            )
+            .children((!summary.is_empty()).then(|| {
+                ui::caption(&summary, k)
+                    .group_color(k.c.text_base)
+                    .help_when_truncated(&label)
+                    .help_above()
+                    .truncate()
+                    .shrink()
+            })),
+        k,
+    )
+    .label(&label)
+    .expanded(expanded)
+    .key("subagents-composer-toggle")
+    .on_press(move |s: &mut Workspace| {
+        let expanded = &mut live_mut(s).subagents.composer_expanded;
+        if !expanded.remove(&index) {
+            expanded.insert(index);
+        }
+    });
 
     let hidden = items.len().saturating_sub(INLINE_PREVIEW_LIMIT);
     let inspect = if expanded && hidden > 0 {
@@ -234,7 +237,8 @@ fn single_strip(k: &Kit, index: usize, item: RowItem) -> El {
                     text(&item.description)
                         .font(k.ty.small_medium)
                         .color(k.c.text_base)
-                        .help(&item.description)
+                        .help_when_truncated(&item.description)
+                        .help_above()
                         .truncate()
                         .min_w(0.0)
                         .grow(1.0),
@@ -299,7 +303,13 @@ pub fn batch_view(s: &Workspace, k: &Kit, index: usize, entries: &[Entry]) -> El
     let summary = summary_text(&items);
     let header = super::disclosure_row(k)
         .child(text(&title).font(k.ty.small_medium).color(k.c.text_base))
-        .child(ui::caption(&summary, k).truncate().min_w(0.0).grow(1.0))
+        .child(
+            ui::caption(&summary, k)
+                .help_when_truncated(&summary)
+                .truncate()
+                .min_w(0.0)
+                .grow(1.0),
+        )
         .child(ui::disclosure(expanded, k))
         .label(title)
         .description(&summary);
@@ -396,7 +406,10 @@ fn compact_row(k: &Kit, index: usize, item: RowItem) -> El {
         (None, true) => item.agent.clone(),
     };
     let status = status_label(&item);
-    let detail = ui::caption(&meta, k).help(&meta).truncate().max_w(160.0);
+    let detail = ui::caption(&meta, k)
+        .help_when_truncated(&meta)
+        .truncate()
+        .max_w(160.0);
     task_row(k, index, item, detail)
         .description(status)
         .help(status)
@@ -425,19 +438,17 @@ fn task_row(k: &Kit, index: usize, item: RowItem, detail: El) -> El {
         .child(
             text(&item.description)
                 .font(k.ty.small_medium)
-                .color(k.c.text_base)
-                .help(&item.description)
+                .color(k.c.text_muted)
+                .group_color(k.c.text_base)
+                .help_when_truncated(&item.description)
                 .truncate()
                 .min_w(0.0)
                 .grow(1.0),
         )
         .child(detail);
     if item.session_id.is_some() {
-        k.interactive(inner)
-            .role("button")
+        ui::inline_action(inner, k)
             .label(format!("Open subagent {}", item.description))
-            .focusable(true)
-            .focus_ring(1.5, 0.0, k.c.border_focus)
             .on_press_tx(move |s: &mut Workspace, tx| {
                 super::open_child(s, index, parent, &open_id, tx)
             })

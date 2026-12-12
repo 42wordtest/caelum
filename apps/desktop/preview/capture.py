@@ -11,6 +11,7 @@ import time
 from typing import NamedTuple
 
 root = Path(__file__).resolve().parents[3]
+WORK_GROUP = "live-work-fold-opencode-work-reasoning-0"
 scenes = ("", "inspector", "compact", "settings", "providers", "provider-error", "notifications", "storage", "about", "models", "models-empty", "launcher", "session", "timeline", "timeline-empty", "usage", "usage-loading", "stats", "stats-empty", "stats-loading", "stats-error", "commands", "shells", "working", "thinking", "retrying", "stopping", "empty", "error", "review-loading", "review-error", "review-threads", "discussion", "tools", "review", "checks", "mentions", "images", "image-preview", "files", "files-tree", "files-loading", "changes-empty", "changes-statuses", "approval", "questions", "crowded", "worktrees", "worktrees-loading", "worktrees-error")
 interactions = {
     "window-chrome": ("inspector", []),
@@ -354,6 +355,19 @@ interactions = {
     "patch-expanded": ("vercel-patch-long", [{"t": 0.8, "key": "expand-patch-0-opencode-tool-patch"}]),
     "compaction-summary": ("compaction", [{"t": 0.25, "key": "compaction-0-opencode-compact"}]),
     "tool-error-expanded": ("tool-failure", [{"t": 0.25, "key": "tool-0-opencode-tool-run"}, {"t": 0.5, "type": "move", "x": 0, "y": 0}]),
+    "work-fold-collapsed-hover": ("work-fold", [{"t": 0.7, "type": "move", "key": WORK_GROUP}]),
+    "work-fold-hover": ("work-fold-expanded", [
+        {"t": 0.15, "type": "scroll", "key": "live-transcript-0", "dy": 180, "dur": 0.15},
+        {"t": 0.7, "type": "move", "key": WORK_GROUP},
+    ]),
+    "work-fold-live-hover": ("work-fold-live", [
+        {"t": 0.25, "key": WORK_GROUP},
+        {"t": 0.7, "type": "move", "key": WORK_GROUP},
+    ]),
+    "work-step-hover": ("work-fold-expanded", [
+        {"t": 0.15, "type": "scroll", "key": "live-transcript-0", "dy": 180, "dur": 0.15},
+        {"t": 0.7, "type": "move", "key": "tool-0-opencode-tool-read"},
+    ]),
     "work-fold-exit-peaceful": ("work-fold-exit", [{"t": 0.25, "key": "peaceful-mode-toggle"}, {"t": 0.5, "type": "move", "x": 0, "y": 0}]),
     "work-fold-off": ("work-fold-live", [
         {"t": 0.15, "key": "nav-settings"}, {"t": 0.35, "key": "settings-search"},
@@ -600,7 +614,8 @@ EXPECTATIONS = {
     "markdown-preview": Expect(MERMAID),
     "work-fold": Expect((("button", "1 thought · 1 read · 2 tool calls"),), texts=("1m 13s",)),
     "work-fold-expanded": Expect((("button", "1 thought · 1 read · 2 tool calls"), ("button", "Read src/retry.rs"))),
-    "work-fold-live": Expect((("button", "1 thought · 2 reads · 3 tool calls"),), texts=("Running cargo test --workspace",), collapsed="live-work-fold-opencode-work-reasoning-0"),
+    "work-fold-live": Expect((("button", "1 thought · 2 reads · 3 tool calls"),), texts=("Running cargo test --workspace",), collapsed=WORK_GROUP),
+    "work-fold-live-hover": Expect((("button", "1 thought · 2 reads · 3 tool calls"), ("button", "Read src/retry.rs")), texts=("Running cargo test --workspace",)),
     "work-fold-failed": Expect((("button", "Run cargo test retry"),), texts=("crates/caelum-core/src/application", "Failed · exit 101")),
     "work-fold-off": Expect((("button", "Run cargo test --workspace"),), texts=("Running retry tests",)),
     "settings-search-grouping": Expect((("switch", "Group tool calls and thoughts"),)),

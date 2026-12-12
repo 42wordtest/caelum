@@ -78,18 +78,19 @@ pub(crate) fn file_label(path: &str, k: &rune_kit::Kit) -> rune::El {
         .min_w(0.0)
         .center_y()
         .gap(7.0)
-        .help(path)
         .child(
             rune::text(file)
                 .font(k.ty.ui_medium)
                 .color(k.c.text_base)
                 .truncate_middle()
+                .help_when_truncated(path)
                 .shrink()
                 .min_w(0.0),
         )
         .children((!directory.is_empty()).then(|| {
             crate::ui::caption(directory, k)
                 .truncate_middle()
+                .help_when_truncated(path)
                 .min_w(0.0)
                 .grow(1.0)
         }))

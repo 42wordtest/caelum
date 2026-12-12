@@ -135,11 +135,28 @@ pub fn tool(
             .patches
             .get(&(index, id.clone()))
             .map_or(presentation.paths.len().max(1), |p| p.diff.files().len());
-        format!("{count} file{}", if count == 1 { "" } else { "s" })
+        // Only the file count needs a path tooltip, not the gap before the timing.
+        row().child(
+            ui::caption(
+                format!("{count} file{}", if count == 1 { "" } else { "s" }),
+                k,
+            )
+            .truncate()
+            .min_w(0.)
+            .help(&presentation.summary),
+        )
     } else if reasoning && expanded {
-        String::new()
+        rune::el()
     } else {
-        presentation.summary.clone()
+        text(&presentation.summary)
+            .font(if presentation.name == "Run" {
+                k.ty.mono
+            } else {
+                k.ty.small
+            })
+            .color(k.c.text_muted)
+            .help_when_truncated(&presentation.summary)
+            .truncate()
     };
     let glyph = match presentation.name.as_str() {
         "Run" => &ui::TERMINAL,
@@ -156,6 +173,7 @@ pub fn tool(
         .child(
             icon(glyph, 15.0)
                 .color(k.c.icon_muted)
+                .group_color(k.c.icon_base)
                 .key(format!("tool-icon-{index}-{row_id}")),
         )
         .child(if running {
@@ -175,19 +193,7 @@ pub fn tool(
                 .font(k.ty.small_medium)
                 .color(k.c.text_base)
         })
-        .child(
-            text(summary)
-                .font(if presentation.name == "Run" {
-                    k.ty.mono
-                } else {
-                    k.ty.small
-                })
-                .color(k.c.text_muted)
-                .help(&presentation.summary)
-                .truncate()
-                .grow(1.0)
-                .min_w(0.0),
-        );
+        .child(summary.grow(1.0).min_w(0.0));
     header = detail::status(header, &presentation, k);
     if can_expand {
         header = header.child(ui::disclosure(open, k));
@@ -201,11 +207,8 @@ pub fn tool(
         .label(format!("{} {}", presentation.name, presentation.summary))
         .key(format!("tool-{index}-{row_id}"));
     let header = if can_expand {
-        k.interactive(header)
-            .role("button")
+        ui::inline_action(header, k)
             .expanded(open)
-            .focusable(true)
-            .focus_ring(1.5, 0.0, k.c.border_focus)
             .on_press_tx(move |s: &mut Workspace, tx| {
                 tx.keep_on_screen(format!("tool-{index}-{id}"));
                 let set = if patch {
@@ -656,7 +659,10 @@ pub fn compaction(
         .child(if outcome == Outcome::Running {
             ui::busy_text(title, k.ty.small_medium, k)
         } else {
-            text(title).font(k.ty.small_medium).color(k.c.text_muted)
+            text(title)
+                .font(k.ty.small_medium)
+                .color(k.c.text_muted)
+                .group_color(k.c.text_base)
         });
     if outcome != Outcome::Running {
         label = label.child(ui::outcome(outcome, k));
@@ -665,13 +671,10 @@ pub fn compaction(
         label = label.child(ui::disclosure(expanded, k));
     }
     let label = if has_summary {
-        k.interactive(label.px(8.0).py(6.0).radius(6.0))
-            .role("button")
+        ui::inline_action(label.px(8.0).py(6.0).radius(6.0), k)
             .label(title)
             .description("Compaction summary")
-            .focusable(true)
             .expanded(expanded)
-            .focus_ring(1.0, 0.0, k.c.border_focus)
             .on_press_tx(move |s: &mut Workspace, tx| {
                 tx.keep_on_screen(format!("compaction-{index}-{id}"));
                 let set = &mut live_mut(s).expanded;

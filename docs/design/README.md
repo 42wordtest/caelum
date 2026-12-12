@@ -105,8 +105,12 @@ Three or more consecutive steps share a disclosure. Thoughts, reads and other
 tool calls count when they start. The row names the latest active step and
 shows elapsed time when available. Once the work finishes, the time covers
 the entire group. A guide connects expanded steps. Failures stay visible
-outside the group. Turn off **Group tool calls
-and thoughts** in **Settings → Appearance** to see individual rows.
+outside the group. Turn off **Group tool calls and thoughts** in
+**Settings → Appearance** to see individual rows.
+
+[Hovering over a group](previews/rune-dark-work-fold-live-hover.png) highlights
+only its chevron and step counts. Individual steps highlight their icon and
+chevron. The full row is clickable and gets an outline on keyboard focus.
 
 | While a command runs | Expanded steps |
 | --- | --- |

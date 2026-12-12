@@ -431,7 +431,8 @@ pub(super) fn header(
                 .child(
                     text(time.title())
                         .font(k.ty.small_medium)
-                        .color(k.c.text_muted),
+                        .color(k.c.text_muted)
+                        .group_color(k.c.text_base),
                 )
                 .children(marker)
                 .child(el().grow(1.))
@@ -460,6 +461,7 @@ pub(super) fn header(
                         } else {
                             k.c.text_muted
                         })
+                        .group_color(k.c.text_base)
                         .truncate_middle()
                         .min_w(0.)
                         .shrink(),
@@ -507,8 +509,7 @@ pub(super) fn header(
     }
     let key = group.key();
     let group = group.clone();
-    k.interactive(title)
-        .role("button")
+    ui::inline_action(title, k)
         .label(format!("{name} threads"))
         .description(description)
         .help(help)

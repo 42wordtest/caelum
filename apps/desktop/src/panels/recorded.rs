@@ -272,7 +272,6 @@ impl Edits {
                 k.interactive(ui::selected_row(label, selected, k))
                     .role("button")
                     .label(file.path())
-                    .help(file.path())
                     .key(format!("recorded-file-{i}"))
                     .focusable(true)
                     .focus_selected(selected)

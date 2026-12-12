@@ -45,7 +45,7 @@ pub fn view(s: &Workspace, k: &Kit, index: usize, entry: &Entry, task: &Subagent
             text(&task.description)
                 .font(k.ty.small_medium)
                 .color(k.c.text_base)
-                .help(&task.description)
+                .help_when_truncated(&task.description)
                 .truncate()
                 .min_w(0.0)
                 .grow(1.0),
@@ -56,7 +56,7 @@ pub fn view(s: &Workspace, k: &Kit, index: usize, entry: &Entry, task: &Subagent
                 None => agent.to_owned(),
             };
             ui::caption(&meta, k)
-                .help(&meta)
+                .help_when_truncated(&meta)
                 .truncate()
                 .max_w(140.0)
                 .min_w(0.0)
@@ -114,6 +114,7 @@ fn disclosure_row(k: &Kit) -> El {
         .child(
             icon(&ui::SUBAGENTS, 14.0)
                 .color(k.c.icon_muted)
+                .group_color(k.c.icon_base)
                 .a11y_hidden(),
         )
 }
@@ -129,11 +130,8 @@ fn disclosure_button(
     let key = format!("subagent-{index}-{disclosure}");
     let escape = disclosure.clone();
     let anchor = key.clone();
-    k.interactive(header)
-        .role("button")
+    ui::inline_action(header, k)
         .expanded(expanded)
-        .focusable(true)
-        .focus_ring(1.5, 0.0, k.c.border_focus)
         .key(&key)
         .on_key(move |s: &mut Workspace, ev, tx| {
             if ev.key == rune::Key::Escape && live_mut(s).expanded.remove(&(index, escape.clone()))

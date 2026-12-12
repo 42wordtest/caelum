@@ -170,7 +170,7 @@ pub(super) fn timeline_row(
                         continue;
                     }
                     attachments = attachments.child(
-                        k.interactive(
+                        ui::inline_action(
                             row()
                                 .w_full()
                                 .center_y()
@@ -186,16 +186,15 @@ pub(super) fn timeline_row(
                                     ))
                                     .font(k.ty.small)
                                     .color(k.c.text_muted)
+                                    .group_color(k.c.text_base)
                                     .truncate_middle()
                                     .help_when_truncated(file.label())
                                     .min_w(0.0),
                                 ),
+                            k,
                         )
-                        .role("button")
                         .key(key.clone())
                         .label(file.label())
-                        .focusable(true)
-                        .focus_ring(1.0, 0.0, k.c.border_focus)
                         .on_press(move |s: &mut Workspace| {
                             crate::composer::open_snapshot(
                                 crate::live::live_mut(s),

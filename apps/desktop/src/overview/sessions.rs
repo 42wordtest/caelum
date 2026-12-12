@@ -215,7 +215,7 @@ fn group_header(bucket: SessionBucket, count: usize, collapsed: bool, k: &Kit) -
         .pb(4.0)
         .gap(4.0)
         .child(
-            k.interactive(
+            ui::inline_action(
                 row()
                     .w_full()
                     .h(HEADER_HEIGHT)
@@ -230,13 +230,11 @@ fn group_header(bucket: SessionBucket, count: usize, collapsed: bool, k: &Kit) -
                             .font(crate::theme::section_title())
                             .color(k.c.text_base),
                     )
-                    .child(ui::metadata(count.to_string(), k)),
+                    .child(ui::metadata(count.to_string(), k).group_color(k.c.text_base)),
+                k,
             )
-            .role("button")
             .label(format!("{title} {count}"))
             .expanded(!collapsed)
-            .focusable(true)
-            .focus_ring(1.5, 0.0, k.c.border_focus)
             .on_press(move |s: &mut Workspace| {
                 live_mut(s).overview.set_collapsed(bucket, !collapsed)
             }),

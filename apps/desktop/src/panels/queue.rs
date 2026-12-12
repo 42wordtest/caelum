@@ -94,7 +94,8 @@ fn queue_summary(s: &Workspace, k: &Kit, index: usize, open: bool, activity: Opt
                     .font(k.ty.small_medium)
                     .color(ink)
                     .truncate()
-                    .help_when_truncated(&status),
+                    .help_when_truncated(&status)
+                    .help_above(),
             )
     });
     let header = row()
@@ -109,40 +110,36 @@ fn queue_summary(s: &Workspace, k: &Kit, index: usize, open: bool, activity: Opt
     } else {
         k.c.text_muted
     };
-    let toggle = k
-        .interactive(
-            row()
-                .center_y()
-                .gap(4.0)
-                .h(24.0)
-                .px(8.0)
-                .radius(k.radius.md)
-                .child(
-                    text(if inline { &title } else { &count })
-                        .font(k.ty.small_medium)
-                        .color(fg)
-                        .truncate()
-                        .min_w(0.0),
-                )
-                .child(ui::disclosure(open, k)),
-        )
-        .key("toggle-queued-messages")
-        .role("button")
-        .label(&title)
-        .help(if open {
-            "Hide queued messages"
-        } else {
-            "Show queued messages"
-        })
-        .expanded(open)
-        .focusable(true)
-        .focus_ring(1.5, -1.5, k.c.border_focus)
-        .on_press(move |s: &mut Workspace| {
-            let expanded = &mut live_mut(s).panels.expanded_queues;
-            if !expanded.remove(&index) {
-                expanded.insert(index);
-            }
-        });
+    let toggle = ui::inline_action(
+        row()
+            .center_y()
+            .gap(4.0)
+            .h(24.0)
+            .px(8.0)
+            .radius(k.radius.md)
+            .child(
+                text(if inline { &title } else { &count })
+                    .font(k.ty.small_medium)
+                    .color(fg)
+                    .group_color(if inline { ink } else { k.c.text_base })
+                    .help_when_truncated(&title)
+                    .help_above()
+                    .truncate()
+                    .min_w(0.0),
+            )
+            .child(ui::disclosure(open, k)),
+        k,
+    )
+    .key("toggle-queued-messages")
+    .label(&title)
+    .expanded(open)
+    .focus_ring(1.5, -1.5, k.c.border_focus)
+    .on_press(move |s: &mut Workspace| {
+        let expanded = &mut live_mut(s).panels.expanded_queues;
+        if !expanded.remove(&index) {
+            expanded.insert(index);
+        }
+    });
     if !open || waiting.is_some() || session.queue.is_empty() {
         return header.child(toggle);
     }
@@ -221,9 +218,7 @@ fn message_row(prompt: &str, number: usize, total: usize, k: &Kit) -> El {
         .center_y()
         .role("listitem")
         .position_in_set(number, total)
-        .radius(k.radius.md)
         .hover_group()
-        .hover_fill(k.c.hover)
         .hover_motion(k.motion.control, k.motion.control)
         .child(
             ui::metadata(number.to_string(), k)
@@ -238,6 +233,7 @@ fn message_row(prompt: &str, number: usize, total: usize, k: &Kit) -> El {
                 .color(k.c.text_base)
                 .truncate()
                 .help_when_truncated(preview)
+                .help_above()
                 .grow(1.)
                 .min_w(0.),
         )

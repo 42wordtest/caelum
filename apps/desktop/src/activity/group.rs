@@ -144,46 +144,41 @@ impl Disclosure {
                 format!("Worked for {time} · {help}"),
             )
         } else {
-            (None, help.clone())
+            (None, help)
         };
         let counts = text(&label)
             .font(k.ty.small_medium)
-            .color(if open { k.c.text_base } else { k.c.text_muted })
+            .color(k.c.text_muted)
             .group_color(k.c.text_base)
             .min_w(0.)
             .truncate()
             .help_when_truncated(&label);
         let group = self.clone();
-        let button = k
-            .interactive(
-                row()
-                    .w_full()
-                    .center_y()
-                    .gap(8.)
-                    .px(6.)
-                    .h(28.)
-                    .radius(k.radius.md)
-                    .hover_group()
-                    .child(ui::disclosure(open, k).size(18., 18.).mx(-3.))
-                    .child(if active {
-                        counts.shrink()
-                    } else {
-                        counts.grow(1.)
-                    })
-                    .children(status),
-            )
-            .role("button")
-            .key(&anchor)
-            .label(label)
-            .description(description)
-            .help(help)
-            .expanded(open)
-            .focusable(true)
-            .focus_ring(1.5, 0., k.c.border_focus)
-            .on_press_tx(move |s: &mut Workspace, tx| {
-                tx.keep_on_screen(&anchor);
-                toggle(s, &group);
-            });
+        let button = ui::inline_action(
+            row()
+                .w_full()
+                .center_y()
+                .gap(8.)
+                .px(6.)
+                .h(28.)
+                .radius(k.radius.md)
+                .child(ui::disclosure(open, k).size(18., 18.).mx(-3.))
+                .child(if active {
+                    counts.shrink()
+                } else {
+                    counts.grow(1.)
+                })
+                .children(status),
+            k,
+        )
+        .key(&anchor)
+        .label(label)
+        .description(description)
+        .expanded(open)
+        .on_press_tx(move |s: &mut Workspace, tx| {
+            tx.keep_on_screen(&anchor);
+            toggle(s, &group);
+        });
         col()
             .w_full()
             .px(padding)

@@ -273,7 +273,7 @@ fn summary(s: &Workspace, k: &Kit, index: usize, position: usize, row_id: &str) 
     if summary.files.len() >= 3 {
         let toggle = format!("turn-summary-toggle-{index}-{row_id}");
         let open = live.expanded.contains(&(index, toggle.clone()));
-        let mut toggle_row = row()
+        let toggle_row = row()
             .center_y()
             .min_h(28.0)
             .flex_wrap()
@@ -289,19 +289,10 @@ fn summary(s: &Workspace, k: &Kit, index: usize, position: usize, row_id: &str) 
             )
             .children(counts(&summary).map(|(a, d)| diff_counts(a, d, k)))
             .children(checks);
-        toggle_row = k
-            .interactive(toggle_row)
+        let toggle_row = ui::inline_action(toggle_row, k)
             .key(toggle.clone())
-            .role("button")
             .label(format!("{} changed files", summary.files.len()))
-            .help(if open {
-                "Hide changed files"
-            } else {
-                "Show changed files"
-            })
             .expanded(open)
-            .focusable(true)
-            .focus_ring(1.5, 0.0, k.c.border_focus)
             .on_press(move |s: &mut Workspace| {
                 let expanded = &mut live_mut(s).expanded;
                 if !expanded.remove(&(index, toggle.clone())) {
@@ -465,18 +456,24 @@ fn file_row(
     let key = format!("turn-summary-file-{index}-{row_id}-{ordinal}");
     let active = super::recorded::inspecting(s, &key);
     let patch = !file.patch.trim().is_empty();
+    let glyph = icon(&ui::FILE, 13.0).color(k.c.icon_muted).a11y_hidden();
     let mut line = row()
         .w_full()
         .min_w(0.0)
         .center_y()
         .gap(7.0)
         .min_h(28.0)
-        .child(icon(&ui::FILE, 13.0).color(k.c.icon_muted).a11y_hidden())
+        .child(if patch {
+            glyph.group_color(k.c.icon_base)
+        } else {
+            glyph
+        })
         .child(crate::code_view::file_label(&file.path, k).grow(1.0))
         .children(file.counts().map(|(a, d)| diff_counts(a, d, k)))
         .children(patch.then(|| {
             icon(&rune_kit::glyphs::CARET_RIGHT, 12.)
                 .color(k.c.icon_muted)
+                .group_color(k.c.icon_base)
                 .a11y_hidden()
         }));
     if summary.files.len() >= 3 {
@@ -487,14 +484,9 @@ fn file_row(
         return line;
     }
     let summary = Rc::clone(summary);
-    k.interactive(ui::selected_row(line, active, k))
-        .key(key.clone())
-        .role("button")
+    ui::inline_action(ui::selected_row(line, active, k), k)
         .label(format!("Open recorded diff for {}", file.path))
-        .help(&file.path)
         .focus_selected(active)
-        .focusable(true)
-        .focus_ring(1.5, 0.0, k.c.border_focus)
         .on_press_tx(move |s: &mut Workspace, tx| {
             if super::recorded::inspecting(s, &key) {
                 super::back(s, tx);

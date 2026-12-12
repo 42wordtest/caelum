@@ -180,25 +180,23 @@ pub fn view(s: &Workspace, k: &Kit, layers: &mut Vec<El>) -> El {
 }
 
 fn summary_toggle(open: bool, narrow: bool, k: &Kit) -> El {
-    k.interactive(
+    ui::inline_action(
         row()
             .center_y()
             .h(26.0)
             .px(7.0)
             .gap(5.0)
             .radius(6.0)
-            .child(ui::caption(
-                if narrow { "Usage" } else { "Activity & usage" },
-                k,
-            ))
+            .child(
+                ui::caption(if narrow { "Usage" } else { "Activity & usage" }, k)
+                    .group_color(k.c.text_base),
+            )
             .child(ui::disclosure(open, k)),
+        k,
     )
     .key("overview-summary-toggle")
-    .role("button")
     .label("Activity & usage")
     .expanded(open)
-    .focusable(true)
-    .focus_ring(1.5, 0.0, k.c.border_focus)
     .on_press(|s: &mut Workspace| {
         let open = &mut live_mut(s).overview.summary_open;
         *open = !*open;

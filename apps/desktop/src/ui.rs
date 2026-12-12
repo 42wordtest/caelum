@@ -433,9 +433,22 @@ pub(crate) fn status_dot(ink: rune::Color) -> El {
     rune::el().size(6., 6.).radius(3.).fill(ink).a11y_hidden()
 }
 
+/// Keep the whole row clickable. Only the glyph or label with `group_color`
+/// responds to the pointer; keyboard focus still outlines the full target.
+pub(crate) fn inline_action(element: El, k: &Kit) -> El {
+    element
+        .role("button")
+        .hover_group()
+        .hover_motion(k.motion.control, k.motion.control)
+        .cursor(rune::Cursor::Pointer)
+        .focusable(true)
+        .focus_ring(1.5, 0., k.c.border_focus)
+}
+
 pub fn disclosure(open: bool, k: &Kit) -> El {
     icon(&rune_kit::glyphs::CHEVRON_DOWN, 12.0)
         .color(k.c.icon_muted)
+        .group_color(k.c.icon_base)
         .rotate(if open {
             0.0
         } else {

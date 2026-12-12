@@ -388,20 +388,14 @@ pub(super) fn card(s: &Workspace, compact: bool, k: &Kit) -> El {
         .w_full()
         .gap(if compact { 4.0 } else { 6.0 });
     for entry in entries {
-        let fill = if entry.limited || entry.percent >= 90.0 {
-            k.c.danger.fg
+        let alert = if entry.limited || entry.percent >= 90.0 {
+            Some(k.c.danger.fg)
         } else if entry.percent >= 75.0 {
-            k.c.warning.fg
+            Some(k.c.warning.fg)
         } else {
-            k.alpha(k.c.text_base, 0.85)
+            None
         };
-        let pct_tone = if entry.limited || entry.percent >= 90.0 {
-            k.c.danger.fg
-        } else if entry.percent >= 75.0 {
-            k.c.warning.fg
-        } else {
-            k.c.text_muted
-        };
+        let fill = alert.unwrap_or_else(|| k.alpha(k.c.text_base, 0.85));
         let frac = (entry.percent / 100.0).clamp(0.0, 1.0) as f32;
         let scope = entry.scope.clone();
         let aria = if entry.sublabel.is_empty() {
@@ -414,7 +408,7 @@ pub(super) fn card(s: &Workspace, compact: bool, k: &Kit) -> El {
         };
         rows =
             rows.child(
-                k.interactive(
+                ui::inline_action(
                     row()
                         .w_full()
                         .center_y()
@@ -445,6 +439,7 @@ pub(super) fn card(s: &Workspace, compact: bool, k: &Kit) -> El {
                                     text(&entry.sublabel)
                                         .font(k.ty.small)
                                         .color(k.c.text_faint)
+                                        .group_color(k.c.text_muted)
                                         .truncate()
                                 })),
                         )
@@ -479,9 +474,11 @@ pub(super) fn card(s: &Workspace, compact: bool, k: &Kit) -> El {
                                 .child(
                                     text(format!("{:.0}%", entry.percent))
                                         .font(k.ty.small_medium)
-                                        .color(pct_tone),
+                                        .color(alert.unwrap_or(k.c.text_muted))
+                                        .group_color(alert.unwrap_or(k.c.text_base)),
                                 ),
                         ),
+                    k,
                 )
                 .key(format!(
                     "overview-allowance-{}-{}-{}",
@@ -489,11 +486,8 @@ pub(super) fn card(s: &Workspace, compact: bool, k: &Kit) -> El {
                     entry.label,
                     entry.sublabel
                 ))
-                .role("button")
                 .label(aria)
                 .help(entry.tooltip)
-                .focusable(true)
-                .focus_ring(1.5, 0.0, k.c.border_focus)
                 .on_press(move |s: &mut Workspace| {
                     crate::commands::open_usage(s, scope.clone());
                 }),

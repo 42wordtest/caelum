@@ -139,23 +139,24 @@ fn checks(
         .child(ui::caption(&summary.detail, k).grow(1.).min_w(0.))
         .child(ui::disclosure(open, k));
     body = body.child(
-        k.interactive(col().w_full().radius(5.).child(summary_row).children(
-            summary.first_failure.filter(|_| !open).map(|name| {
-                ui::caption(name, k)
-                    .pl(22.)
-                    .pb(4.)
-                    .color(k.c.text_base)
-                    .max_lines(2)
-                    .wrap_anywhere()
-                    .help_when_truncated(name)
-            }),
-        ))
+        ui::inline_action(
+            col().w_full().radius(5.).child(summary_row).children(
+                summary.first_failure.filter(|_| !open).map(|name| {
+                    ui::caption(name, k)
+                        .pl(22.)
+                        .pb(4.)
+                        .color(k.c.text_base)
+                        .max_lines(2)
+                        .wrap_anywhere()
+                        .help_when_truncated(name)
+                }),
+            ),
+            k,
+        )
         .key("review-checks-toggle")
-        .role("button")
         .label(format!("{}: {}", summary.title, summary.detail))
         .description(summary.first_failure.unwrap_or_default())
         .expanded(open)
-        .focusable(true)
         .focus_ring(1.5, -1.5, k.c.border_focus)
         .on_press(move |s: &mut Workspace| {
             let expanded = &mut live_mut(s).panels.expanded_checks;
@@ -234,13 +235,19 @@ fn check_row(check: &Check<'_>, i: usize, k: &Kit) -> El {
     let Some(link) = check.url.map(str::to_owned) else {
         return line;
     };
-    k.interactive(line.child(rune::icon(&ui::EXTERNAL, 12.).color(k.c.icon_muted)))
-        .role("link")
-        .focusable(true)
-        .focus_ring(1., -1., k.c.border_focus)
-        .on_press_tx(move |_: &mut Workspace, tx| {
-            let _ = tx.open_url(&link);
-        })
+    ui::inline_action(
+        line.child(
+            rune::icon(&ui::EXTERNAL, 12.)
+                .color(k.c.icon_muted)
+                .group_color(k.c.icon_base),
+        ),
+        k,
+    )
+    .role("link")
+    .focus_ring(1., -1., k.c.border_focus)
+    .on_press_tx(move |_: &mut Workspace, tx| {
+        let _ = tx.open_url(&link);
+    })
 }
 
 fn failure(

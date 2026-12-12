@@ -189,10 +189,11 @@ When a third consecutive step starts, the transcript groups the steps in one row
 [**1 thought · 2 reads · 3 tool calls**](design/previews/rune-dark-work-fold-live-small.png).
 New calls count as soon as they start. The row shows the current action, such
 as **Running cargo test --workspace**, and elapsed time when available.
-Click the row or focus it and press Space
-to [see each step](design/previews/rune-light-work-fold-expanded.png), including
-live output. Failed and interrupted calls, background commands and subagents stay
-separate.
+If the action doesn’t fit, hover over it to read the rest.
+Click anywhere on the [group row](design/previews/rune-dark-work-fold-live-hover.png)
+or focus it and press Space to [see each step](design/previews/rune-light-work-fold-expanded.png),
+including live output. Failed and interrupted calls, background commands and
+subagents stay separate.
 
 To [show every step inline](design/previews/rune-light-work-fold-off.png), turn
 off **Group tool calls and thoughts** in [Settings → Appearance](design/previews/rune-dark-settings.png).
