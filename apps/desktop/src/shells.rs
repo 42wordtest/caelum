@@ -6,7 +6,7 @@ use crate::{
 };
 use caelum_core::application::{
     Session, SessionKey, Task, Workspace as Application,
-    presentation::{Outcome, duration, excerpt, now, outcome},
+    presentation::{Outcome, duration, entry_outcome, excerpt, now},
 };
 use caelum_protocol::OpenCodeBackgroundShell as Shell;
 use rune::{El, Key, ScrollSpec, col, row, text};
@@ -53,14 +53,35 @@ pub(crate) fn remember_tails(l: &mut Live) {
     }
 }
 
+fn available(l: &Live, index: usize) -> bool {
+    let session = &l.app.sessions[index];
+    session.shell_controls_available()
+        && crate::remote::native::git_ready(l, &session.scope.project)
+}
+
 pub(crate) fn refresh(l: &mut Live, index: usize) {
     let session = &l.app.sessions[index];
-    if let Some(owner) = session.key()
+    if available(l, index)
+        && let Some(owner) = session.key()
         && let Some(Open::Output { shell, .. }) = l.open_shells.get(&owner)
         && session.shells.iter().any(|c| c.id == shell.id)
+        && session.conversation.shell_result(&shell.id).is_none()
         && !l.app.services.busy(&task(&owner, &shell.id, true))
+        && l.app
+            .services
+            .error(&task(&owner, &shell.id, false))
+            .is_none()
     {
         l.app.task(task(&owner, &shell.id, false));
+    }
+}
+
+/// Reconcile collapsed and off-screen commands too, without fetching their logs.
+pub(crate) fn poll_lists(l: &mut Live) {
+    for index in 0..l.app.sessions.len() {
+        if !l.app.sessions[index].shells.is_empty() && available(l, index) {
+            l.app.poll_shells(index);
+        }
     }
 }
 
@@ -152,10 +173,10 @@ pub(crate) fn view(s: &Workspace, k: &Kit, index: usize) -> Option<El> {
             .w_full()
             .child(summary(k, &owner, count, open.is_some()))
     };
-    if open.is_none() && session.shells.len() > 1 {
-        return Some(body.child(header(session.shells.len())));
+    let rows = command_rows(session, open, available(l, index));
+    if open.is_none() && rows.len() > 1 {
+        return Some(body.child(header(rows.len())));
     }
-    let rows = command_rows(session, open);
     match rows.as_slice() {
         [] => return None,
         [single] => {
@@ -187,10 +208,15 @@ struct CommandRow<'a> {
     output: Option<&'a str>,
 }
 
-fn command_rows<'a>(session: &'a Session, open: Option<&'a Open>) -> Vec<CommandRow<'a>> {
+fn command_rows<'a>(
+    session: &'a Session,
+    open: Option<&'a Open>,
+    available: bool,
+) -> Vec<CommandRow<'a>> {
     let mut rows: Vec<_> = session
         .shells
         .iter()
+        .filter(|shell| available && session.conversation.shell_result(&shell.id).is_none())
         .map(|shell| CommandRow {
             shell,
             status: Outcome::Running,
@@ -208,14 +234,8 @@ fn command_rows<'a>(session: &'a Session, open: Option<&'a Open>) -> Vec<Command
     if let Some(row) = rows.iter_mut().find(|row| row.shell.id == shell.id) {
         row.output = Some(tail);
     } else {
-        let id = format!("opencode-shell-{}", shell.id);
-        let entry = session
-            .conversation
-            .entries
-            .iter()
-            .rev()
-            .find(|e| e.id == id && e.background() && e.complete());
-        let status = entry.map_or(Outcome::Unknown, |e| outcome(e.status(), true));
+        let entry = session.conversation.shell_result(&shell.id);
+        let status = entry.map_or(Outcome::Unknown, entry_outcome);
         let output = entry
             .filter(|e| !e.output.is_empty())
             .map_or(tail, |e| &e.output);
@@ -243,6 +263,7 @@ impl CommandRow<'_> {
             Outcome::Running => duration(now().saturating_sub(shell.started_at)),
             Outcome::Failure => "Failed".into(),
             Outcome::Interrupted => "Stopped".into(),
+            Outcome::Unknown => "Exit unknown".into(),
             _ => "Finished".into(),
         };
         disclosure(k, expanded)

@@ -49,6 +49,7 @@ impl State {
 
 impl Workspace {
     pub fn commands(&mut self) -> Vec<(u64, Command)> {
+        self.drop_retired_shell_actions();
         if matches!(self.persistence, State::Disabled | State::Unavailable(_)) {
             return std::mem::take(&mut self.outgoing);
         }

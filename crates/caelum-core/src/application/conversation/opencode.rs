@@ -103,15 +103,23 @@ impl Conversation {
             return;
         }
         if matches!(method, "session.shell.started" | "session.shell.ended") {
-            if let Some(entry) = shells::entry(&data["shell"], &data["output"]) {
-                if !self
-                    .entries
-                    .iter()
-                    .any(|old| old.id == entry.id && old.complete() && !entry.complete())
-                {
+            if let Some(mut entry) = shells::entry(&data["shell"], &data["output"]) {
+                if method == "session.shell.started" {
+                    entry.set_progress(false, "running");
+                }
+                if !self.entries.iter().any(|old| {
+                    old.previous_thread.is_none()
+                        && old.id == entry.id
+                        && old.complete()
+                        && !entry.complete()
+                }) {
                     self.put(entry);
                 }
             }
+            return;
+        }
+        if method == "session.inbox.enqueued" {
+            self.inbox_shell(&data["item"], data["_created"].as_u64());
             return;
         }
         if method == "session.synthetic" {

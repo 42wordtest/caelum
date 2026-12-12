@@ -116,6 +116,7 @@ fn runner_owner(command: &Command) -> Option<&str> {
         }
         Command::Approve(p, _) if p.provider == "opencode" => Some(&p.project_path),
         Command::Answer(p, _) if p.provider == "opencode" => Some(&p.project_path),
+        Command::Task(Task::Shell { project, .. }) => Some(project),
         Command::Open(path) => Some(path),
         Command::Task(
             t @ (Task::Directory { .. }

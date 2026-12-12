@@ -206,6 +206,7 @@ pub(crate) const SCENES: &[Scene] = &[
     }),
     ("shell-completed", |s| completed_shell(s, false)),
     ("shell-output-completed", |s| completed_shell(s, true)),
+    ("shell-output-expired", super::work::expired_shell),
     ("shells-many", |s| scene(s, "shells-many")),
     ("shells-collapsed", |s| scene(s, "shells-collapsed")),
     ("vercel", |s| scene(s, "vercel")),

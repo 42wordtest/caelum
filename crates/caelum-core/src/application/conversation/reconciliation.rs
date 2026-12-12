@@ -460,7 +460,10 @@ fn merge_entry(mut snapshot: Entry, mut current: Entry) -> Entry {
             snapshot_entry(snapshot)
         };
     }
-    if snapshot.background() && snapshot.complete() && !current.complete() {
+    if snapshot.background() && snapshot.complete() && snapshot.id.starts_with("opencode-shell-") {
+        super::shells::merge_result(&mut snapshot, &current);
+        merge_missing_metadata(&mut snapshot.metadata, &current.metadata);
+    } else if snapshot.background() && snapshot.complete() && !current.complete() {
         merge_missing_metadata(&mut snapshot.metadata, &current.metadata);
     } else {
         overlay_metadata(&mut snapshot.metadata, &current.metadata);

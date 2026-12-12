@@ -34,6 +34,9 @@ impl Access {
                         .map_err(|e| e.to_string()),
                 );
             }
+            // The admitted runner's OpenCode adapter checks the session and
+            // shell owner through its forwarded API.
+            Command::Task(Task::Shell { .. }) => return None,
             Command::Task(t) => t,
             _ => return None,
         };

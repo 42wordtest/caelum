@@ -205,10 +205,8 @@ impl Workspace {
             self.complete_history(index, request, page);
         }
         if key.scope.provider == Provider::OpenCode {
-            self.request(
-                Command::Shells(key.clone()),
-                Pending::Shells(index, self.sessions[index].shell_revision),
-            );
+            self.sessions[index].shell_poll_failed = false;
+            self.request_shells(index);
             self.refresh_inbox(index);
         }
         if needs_page {
@@ -242,8 +240,14 @@ impl Workspace {
             .conversation
             .history(session.scope.provider, &page.data, older || !loaded);
         if session.scope.provider == Provider::OpenCode {
+            session.reconcile_shell_history(&mut self.services);
             for message in &page.data {
-                if message["type"] == "user" {
+                if message["type"] == "shell"
+                    && message["status"] == "running"
+                    && message["shellID"].is_string()
+                {
+                    session.shell_started(message);
+                } else if message["type"] == "user" {
                     if let Some(id) = message["id"].as_str() {
                         session.inbox.settle(id);
                     }

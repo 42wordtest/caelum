@@ -118,8 +118,17 @@ impl Live {
             changed |= self
                 .checkouts
                 .sync_runtime(&mut self.app, self.runtime.as_mut().unwrap());
+            if !self.app.window_background
+                && self
+                    .shell_list_refresh
+                    .is_none_or(|at| at.elapsed().as_secs() >= 10)
+            {
+                self.shell_list_refresh = Some(std::time::Instant::now());
+                crate::shells::poll_lists(self);
+            }
             if let Some(index) = crate::split::composer_target(self)
                 && connected
+                && !self.app.window_background
                 && !self.app.conversation_hidden
                 && !self.app.sessions[index].shells.is_empty()
                 && !self.commands.side_editors.contains_key(&index)
@@ -260,7 +269,7 @@ impl Live {
                 .app
                 .sessions
                 .iter()
-                .any(|s| s.working() || !s.shells.is_empty())
+                .any(|s| s.working() || (!s.shells.is_empty() && s.shell_controls_available()))
         {
             tx.wake_after(std::time::Duration::from_secs(1));
         }

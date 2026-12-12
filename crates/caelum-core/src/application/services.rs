@@ -181,10 +181,14 @@ impl Task {
                 session,
                 id,
                 stop,
-            } => reply!(
-                runtime.opencode.shell_action(project, session, id, *stop),
-                Shell
-            ),
+            } => runtime
+                .opencode
+                .shell_update(project, session, id, *stop)
+                .map(|(output, ended)| match ended {
+                    Some(end) => TaskReply::ShellEnded(end, output),
+                    None => TaskReply::Shell(output),
+                })
+                .map_err(|e| e.to_string()),
             Self::Reveal { project, path } => {
                 let path = if std::path::Path::new(path).is_absolute() {
                     if crate::remote::native::checkout_id(project).is_some() {
@@ -668,7 +672,10 @@ impl Services {
         }
         self.start_slot(task, id);
         let checkout = self.checkouts.entry(task.project().into()).or_default();
-        if !matches!(task, Task::Image { .. } | Task::File { .. }) {
+        if !matches!(
+            task,
+            Task::Image { .. } | Task::File { .. } | Task::Shell { .. }
+        ) {
             checkout.error = None;
         }
     }

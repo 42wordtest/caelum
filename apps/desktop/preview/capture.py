@@ -374,7 +374,7 @@ scenes += ("turn-summary", "turn-summary-compact", "message-actions", "steering"
 scenes += ("work-fold", "work-fold-expanded", "work-fold-live", "work-fold-failed", "work-fold-exit")
 scenes += ("composer-skills",)
 scenes += ("shells-collapsed", "vercel", "vercel-settings", "sidebar-projects")
-scenes += ("shell-completed", "shell-output-completed")
+scenes += ("shell-completed", "shell-output-completed", "shell-output-expired")
 scenes += ("checkout-output",)
 scenes += ("subagent-running", "subagent-completed", "subagent-failed", "subagent-peek", "subagents-mixed")
 scenes += ("session-feed", "session-feed-details", "session-feed-child", "session-feed-current", "session-feed-empty", "session-feed-many", "session-feed-colours", "session-review-feedback")
@@ -434,6 +434,10 @@ EXPECTATIONS = {
     "shell-output": Expect((("region", "Command output"), ("button", "Stop background command"), ("textbox", "Message"))),
     "shell-output-files": Expect((("region", "Command output"), ("textbox", "Message")), texts=("main.rs",)),
     "shell-output-completed": Expect((("region", "Command output"), ("textbox", "Message")), texts=("Finished", "162 passed")),
+    "shell-output-expired": Expect(
+        (("region", "Command output"), ("button", "Copy command output")),
+        texts=("nova run", "Exit unknown", "test workspace::background_output ... ok"),
+    ),
     # Let Home's background decode during real frames, as it does at launch.
     "home": Expect((("image", "Caelum"), ("form", "Start a new session"))),
     "home-all-projects": Expect((("form", "Start a new session"), ("button", "General threads"), ("button", "rune threads"))),

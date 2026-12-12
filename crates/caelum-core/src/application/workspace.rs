@@ -22,6 +22,7 @@ mod remote;
 mod review;
 mod scratch;
 mod sessions;
+mod shells;
 mod side_question;
 mod skills;
 mod subagents;
@@ -106,6 +107,7 @@ pub struct Session {
     pub checkpoints: Vec<crate::checkpoints::TurnCheckpoint>,
     pub shells: Vec<caelum_protocol::OpenCodeBackgroundShell>,
     shell_revision: u64,
+    shell_poll_failed: bool,
     pub details: Option<caelum_protocol::SessionDetails>,
     side_question: side_question::State,
     pub side_draft: String,
@@ -186,6 +188,7 @@ impl Session {
             checkpoints: Vec::new(),
             shells: Vec::new(),
             shell_revision: 0,
+            shell_poll_failed: false,
             details: None,
             side_question: Default::default(),
             side_draft: String::new(),
@@ -326,7 +329,8 @@ enum Pending {
     Task(Task),
     Commands(Scope),
     Skills(Scope),
-    Shells(usize, u64),
+    Shells(usize, shells::Read),
+    ShellHistory(usize, SessionKey),
     ListArchived(Scope),
     Archive(usize),
     DeleteSession(usize),

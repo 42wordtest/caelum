@@ -62,6 +62,122 @@ impl Drop for Service {
 }
 
 #[test]
+fn released_shell_is_terminal_only_for_the_exact_command_after_session_validation() {
+    let service = Service::new();
+    let update = |stop| {
+        service.provider.shell_update(
+            service.path().to_str().unwrap(),
+            "ses_read",
+            "sh_read",
+            stop,
+        )
+    };
+    let missing = json!({"_tag":"ShellNotFoundError", "id":"sh_read", "message":"Shell command not found: sh_read"});
+    for failure in [
+        json!({"message":"Shell command not found: sh_read"}),
+        json!({"error":"Shell command not found: sh_read"}),
+    ] {
+        service.configure(json!({"fail_request":"GET /api/shell/sh_read", "failure":failure}));
+        assert!(matches!(update(false).unwrap().1, Some(ShellEnd::Released)));
+        assert_eq!(
+            service.requests(),
+            ["GET /api/session/ses_read", "GET /api/shell/sh_read"]
+        );
+    }
+    for (endpoint, output) in [
+        ("GET /api/shell/sh_read", ""),
+        ("GET /api/shell/sh_read/output", ""),
+        ("DELETE /api/shell/sh_read", "tool output"),
+    ] {
+        service.configure(json!({"fail_request": endpoint, "failure": missing}));
+        let (tail, end) = update(true).unwrap();
+        assert!(matches!(end, Some(ShellEnd::Released)));
+        assert_eq!(tail, output);
+        let requests = service.requests();
+        assert_eq!(requests[0], "GET /api/session/ses_read");
+        assert_eq!(requests.last().unwrap(), endpoint);
+    }
+    for (endpoint, failure, status) in [
+        ("GET /api/session/ses_read", missing.clone(), 404),
+        (
+            "GET /api/shell/sh_read",
+            json!({"message":"Route not found"}),
+            404,
+        ),
+        (
+            "GET /api/shell/sh_read",
+            json!({"message":"Shell command not found: sh_read_other"}),
+            404,
+        ),
+        (
+            "GET /api/shell/sh_read",
+            json!({"_tag":"ShellNotFoundError", "id":"sh_other", "message":"Shell command not found: sh_read"}),
+            404,
+        ),
+        ("GET /api/shell/sh_read/output", missing, 503),
+    ] {
+        service.configure(
+            json!({"fail_request": endpoint, "failure": failure, "failure_status": status}),
+        );
+        assert!(update(false).is_err());
+        assert_eq!(service.requests().last().unwrap(), endpoint);
+    }
+}
+
+#[test]
+fn shell_stop_checks_identity_and_reads_an_already_exited_command_without_deleting_it() {
+    let service = Service::new();
+    let stop = || {
+        service.provider.shell_update(
+            service.path().to_str().unwrap(),
+            "ses_read",
+            "sh_read",
+            true,
+        )
+    };
+    for shell in [
+        json!({"id": "sh_other"}),
+        json!({"metadata":{"sessionID":"ses_other"}}),
+        json!({"status":"invalid"}),
+    ] {
+        service.configure(json!({"shell": shell}));
+        assert!(stop().is_err());
+        assert_eq!(
+            service.requests(),
+            ["GET /api/session/ses_read", "GET /api/shell/sh_read"]
+        );
+    }
+    service.configure(json!({"shell": {"status":"exited", "exit":101, "time":{"completed":2500}}}));
+    let (tail, end) = stop().unwrap();
+    assert_eq!(tail, "tool output");
+    assert!(matches!(
+        end,
+        Some(ShellEnd::Finished {
+            exit: Some(101),
+            completed: Some(2500),
+            ..
+        })
+    ));
+    assert_eq!(
+        service.requests().last().unwrap(),
+        "GET /api/shell/sh_read/output"
+    );
+    service.configure(json!({"fail_request": "GET /api/shell/sh_read/output",
+        "failure":{"_tag":"ShellNotFoundError", "id":"sh_read", "message":"Shell command not found: sh_read"}}));
+    assert!(matches!(
+        stop().unwrap().1,
+        Some(ShellEnd::Finished {
+            exit: Some(101),
+            ..
+        })
+    ));
+    assert_eq!(
+        service.requests().last().unwrap(),
+        "GET /api/shell/sh_read/output"
+    );
+}
+
+#[test]
 fn fork_respects_the_exact_message_boundary_and_rejects_a_changed_tip() {
     let service = Service::new();
     let fork = |message: &str, before| {

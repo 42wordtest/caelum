@@ -1,5 +1,5 @@
 use super::{Pending, Session, Workspace};
-use crate::application::{Attachment, Command, Provider, Reply, Scope, TaskReply};
+use crate::application::{Attachment, Provider, Reply, Scope, TaskReply};
 
 impl Workspace {
     pub(super) fn complete(
@@ -197,7 +197,8 @@ impl Workspace {
                     Pending::Skills(scope) => {
                         self.skills.insert(scope, Err(error));
                     }
-                    Pending::Shells(index, _) => self.sessions[index].error = Some(error),
+                    Pending::Shells(index, read) => self.complete_shells(index, read, Err(error)),
+                    Pending::ShellHistory(..) => {}
                     Pending::Archive(index) => self.complete_archive(index, request, Err(error)),
                     Pending::DeleteSession(index) => {
                         self.complete_delete(index, request, Err(error))
@@ -244,7 +245,19 @@ impl Workspace {
         };
         match (pending, reply) {
             (Pending::Inbox(index, revision), Reply::Inbox(items)) => {
-                self.sessions[index].inbox.snapshot(revision, &items)
+                let session = &mut self.sessions[index];
+                if session.shell_controls_available() && session.inbox.revision == revision {
+                    for item in &items {
+                        if item["sessionID"]
+                            .as_str()
+                            .is_none_or(|id| session.remote_id.as_deref() == Some(id))
+                        {
+                            session.conversation.inbox_shell(item, None);
+                        }
+                    }
+                    session.reconcile_shell_history(&mut self.services);
+                }
+                session.inbox.snapshot(revision, &items)
             }
             (Pending::Enqueue(index, id) | Pending::RemoveQueued(index, id), reply) => {
                 self.sessions[index]
@@ -406,31 +419,13 @@ impl Workspace {
             (Pending::Skills(scope), Reply::Skills(skills)) => {
                 self.skills.insert(scope, Ok(skills));
             }
-            (Pending::Shells(index, revision), Reply::Shells(shells)) => {
+            (Pending::Shells(index, read), Reply::Shells(shells)) => {
+                self.complete_shells(index, read, Ok(shells));
+            }
+            (Pending::ShellHistory(index, owner), Reply::History(page)) => {
                 let session = &mut self.sessions[index];
-                if revision != session.shell_revision {
-                    if let Some(key) = session.key() {
-                        let revision = session.shell_revision;
-                        self.request(Command::Shells(key), Pending::Shells(index, revision));
-                    }
-                    return;
-                }
-                session.shells =
-                    shells
-                        .into_iter()
-                        .filter(|shell| {
-                            !session.conversation.entries.iter().any(|e| {
-                                e.id == format!("opencode-shell-{}", shell.id) && e.complete()
-                            })
-                        })
-                        .collect();
-                if let (Some(remote), Some(checkout)) = (
-                    &session.remote_id,
-                    self.services.checkouts.get_mut(&session.scope.project),
-                ) {
-                    checkout.shell_output.retain(|(owner, id), _| {
-                        owner != remote || session.shells.iter().any(|shell| &shell.id == id)
-                    });
+                if session.shell_controls_available() && session.key().as_ref() == Some(&owner) {
+                    session.conversation.recover_shell_results(&page.data);
                 }
             }
             (Pending::Archive(index), reply) => self.complete_archive(index, request, done(reply)),

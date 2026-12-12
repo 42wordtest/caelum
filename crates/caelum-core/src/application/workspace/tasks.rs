@@ -10,6 +10,17 @@ pub enum WorktreeDestination {
 
 impl Workspace {
     pub fn task(&mut self, task: Task) {
+        if let Task::Shell {
+            project,
+            session,
+            id,
+            ..
+        } = &task
+        {
+            if self.shell_owner(project, session, id).is_none() {
+                return;
+            }
+        }
         if matches!(task, Task::Updates) && !self.services.updater.can_check() {
             return;
         }
@@ -311,40 +322,9 @@ impl Workspace {
         if let Ok(TaskReply::Preferences(settings)) = &result {
             self.preferences = settings.as_ref().clone();
         }
-        if let (
-            Task::Shell {
-                project,
-                session,
-                id,
-                stop: true,
-            },
-            Ok(TaskReply::Shell(output)),
-        ) = (&task, &result)
-        {
-            let output = if output.is_empty() {
-                self.services
-                    .checkouts
-                    .get(project)
-                    .and_then(|c| c.shell_output.get(&(session.clone(), id.clone())))
-                    .unwrap_or(output)
-            } else {
-                output
-            };
-            for owner in self.sessions.iter_mut().filter(|s| {
-                s.scope.provider == Provider::OpenCode
-                    && s.scope.project == *project
-                    && s.remote_id.as_deref() == Some(session)
-            }) {
-                if let Some(shell) = owner.shells.iter().find(|s| s.id == *id) {
-                    owner.conversation.apply(Provider::OpenCode, "session.shell.ended", &serde_json::json!({
-                        "shell": {"id":id,"command":shell.command,"status":"killed","time":{"started":shell.started_at,"completed":crate::application::presentation::now()}},
-                        "output":{"output":output}
-                    }));
-                }
-                owner.shells.retain(|s| s.id != *id);
-                owner.shell_revision += 1;
-                owner.revision += 1;
-            }
+        if matches!(task, Task::Shell { .. }) {
+            self.complete_shell(request, &task, result);
+            return;
         }
         if let Ok(TaskReply::Git(_, updates)) = &result {
             for update in updates {
@@ -483,25 +463,6 @@ impl Workspace {
                 }
             }
             self.task(next);
-        }
-        if let Task::Shell {
-            project,
-            session,
-            id,
-            stop: false,
-        } = &task
-        {
-            let running = self.sessions.iter().any(|owner| {
-                owner.scope.provider == Provider::OpenCode
-                    && owner.scope.project == *project
-                    && owner.remote_id.as_ref() == Some(session)
-                    && owner.shells.iter().any(|shell| shell.id == *id)
-            });
-            if !running {
-                if let Some(checkout) = self.services.checkouts.get_mut(project) {
-                    checkout.shell_output.remove(&(session.clone(), id.clone()));
-                }
-            }
         }
         if let Some(next) = refresh {
             self.task(next);

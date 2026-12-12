@@ -46,6 +46,34 @@ impl Pin {
 }
 
 impl Services {
+    pub(in crate::application) fn invalidate_shell(
+        &mut self,
+        owner: &crate::application::SessionKey,
+        id: &str,
+    ) {
+        for stop in [false, true] {
+            let task = Task::Shell {
+                project: owner.scope.project.clone(),
+                session: owner.id.clone(),
+                id: id.into(),
+                stop,
+            };
+            self.requests.remove(&task.slot());
+        }
+    }
+
+    pub(in crate::application) fn release_shell(
+        &mut self,
+        owner: &crate::application::SessionKey,
+        id: &str,
+    ) -> Option<String> {
+        self.invalidate_shell(owner, id);
+        self.checkouts
+            .get_mut(&owner.scope.project)?
+            .shell_output
+            .remove(&(owner.id.clone(), id.into()))
+    }
+
     pub(in crate::application) fn current(&self, id: u64, task: &Task) -> bool {
         let Some(Slot::Running(request)) = self.requests.get(&task.slot()) else {
             return false;

@@ -204,7 +204,17 @@ impl Workspace {
             })
     }
 
-    fn provider_event(&mut self, path: &str, provider: Provider, method: &str, data: &Value) {
+    pub(super) fn provider_event(
+        &mut self,
+        path: &str,
+        provider: Provider,
+        method: &str,
+        data: &Value,
+    ) {
+        if provider == Provider::OpenCode && matches!(method, "shell.exited" | "shell.deleted") {
+            self.shell_event(path, method, data);
+            return;
+        }
         if provider == Provider::OpenCode && method == "agent.updated" {
             self.agents_updated(Scope {
                 project: path.into(),
@@ -274,6 +284,14 @@ impl Workspace {
                     first_disconnect && (session.working() || self.selected == Some(index));
                 if first_disconnect {
                     session.cancel_history_read();
+                    if provider == Provider::OpenCode {
+                        session.shell_revision += 1;
+                        if let Some(owner) = session.key() {
+                            for shell in &session.shells {
+                                self.services.invalidate_shell(&owner, &shell.id);
+                            }
+                        }
+                    }
                 }
                 session.revision += 1;
                 session.conversation.set_working(false);
@@ -317,34 +335,11 @@ impl Workspace {
                 }
             }
             if method == "session.shell.started" {
-                session.shell_revision += 1;
-                if let (Some(id), Some(command), Some(started_at)) = (
-                    data["shell"]["id"].as_str(),
-                    data["shell"]["command"].as_str(),
-                    data["shell"]["time"]["started"].as_u64(),
-                ) {
-                    let shell_id = format!("opencode-shell-{id}");
-                    if !session.shells.iter().any(|s| s.id == id)
-                        && !session
-                            .conversation
-                            .entries
-                            .iter()
-                            .any(|e| e.id == shell_id && e.complete())
-                    {
-                        session
-                            .shells
-                            .push(caelum_protocol::OpenCodeBackgroundShell {
-                                id: id.into(),
-                                command: command.into(),
-                                started_at,
-                            });
-                    }
-                }
+                session.shell_started(&data["shell"]);
             }
-            if let Some(shell) =
-                crate::application::conversation::shells::completed_id(method, data)
-            {
-                session.shell_revision += 1;
+            let finished_shell =
+                crate::application::conversation::shells::completed_id(method, data);
+            if let Some(shell) = finished_shell {
                 let entry_id = format!("opencode-shell-{shell}");
                 if session
                     .conversation
@@ -354,15 +349,6 @@ impl Workspace {
                     || session.shells.iter().any(|s| s.id == shell)
                 {
                     shells_completed.push(index);
-                }
-                session.shells.retain(|s| s.id != shell);
-                if let (Some(checkout), Some(remote)) = (
-                    self.services.checkouts.get_mut(&session.scope.project),
-                    &session.remote_id,
-                ) {
-                    checkout
-                        .shell_output
-                        .remove(&(remote.clone(), shell.to_owned()));
                 }
             }
             session.revision += 1;
@@ -380,6 +366,14 @@ impl Workspace {
                 );
             }
             session.conversation.apply(provider, method, data);
+            if let Some(id) = finished_shell {
+                session.retire_shell(
+                    &mut self.services,
+                    id,
+                    &crate::opencode::ShellEnd::Released,
+                    "",
+                );
+            }
             let model = match method {
                 "turn/started" | "antigravity/turnStarted" | "session.execution.started" => session
                     .pending_prompt()

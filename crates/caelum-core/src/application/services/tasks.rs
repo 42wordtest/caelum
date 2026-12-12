@@ -210,6 +210,7 @@ pub enum TaskReply {
     Templates(Vec<crate::templates::Template>),
     ProjectConfig(Option<crate::project_config::ProjectConfig>),
     Shell(String),
+    ShellEnded(crate::opencode::ShellEnd, String),
     #[serde(skip)]
     Updates(UpdateCheck),
     #[serde(skip)]

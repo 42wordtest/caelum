@@ -93,6 +93,48 @@ fn move_check(app: &mut Workspace, path: &str) -> (u64, OpenCodeMove) {
 }
 
 #[test]
+fn moving_a_session_discards_old_shell_handles_and_in_flight_reads() {
+    let (mut app, index) = fixture();
+    app.sessions[index]
+        .shells
+        .push(caelum_protocol::OpenCodeBackgroundShell {
+            id: "sh_old".into(),
+            command: "cargo test".into(),
+            started_at: 1000,
+        });
+    let task = Task::Shell {
+        project: "/old".into(),
+        session: "ses_moved".into(),
+        id: "sh_old".into(),
+        stop: false,
+    };
+    app.task(task.clone());
+    let read = app.commands().pop().unwrap().0;
+    let (resume, key) = refresh(&mut app, index);
+    moved(&mut app, resume, key, "/new");
+    app.apply(Event::Completed(
+        read,
+        Ok(Reply::Task(TaskReply::ShellEnded(
+            crate::opencode::ShellEnd::Released,
+            "stale".into(),
+        ))),
+    ));
+    app.task(task.clone());
+    assert!(!app.services.busy(&task));
+    assert_eq!(app.sessions[index].scope.project, "/new");
+    assert!(app.sessions[index].shells.is_empty());
+    assert!(app.sessions[index]
+        .conversation
+        .shell_result("sh_old")
+        .is_none());
+    assert!(app.services.checkouts["/old"].shell_output.is_empty());
+    assert!(!app
+        .commands()
+        .iter()
+        .any(|(_, c)| matches!(c, Command::Task(Task::Shell { .. }))));
+}
+
+#[test]
 fn moved_session_preserves_its_local_slot_and_reconnects_in_the_verified_checkout() {
     let (mut app, index) = fixture();
     app.sessions[index].queue.push(QueuedPrompt {

@@ -42,7 +42,11 @@ verified staged boundary. If a revert is already staged, or commit is
 interrupted, inspect it in OpenCode and commit or clear it before retrying.
 Export follows the message endpoint's opaque cursors to the oldest record.
 
-Waiting activity uses `/api/shell`, filtering running commands by `metadata.sessionID` after validating session ownership. This works with OpenCode 2.2.1 and does not require the newer experimental job endpoint. The selected session and sessions with known running commands refresh on shell/tool/execution events and focus while the app is visible.
+Waiting activity uses `/api/shell`, filtering running commands by
+`metadata.sessionID` after validating session ownership. This works with
+OpenCode 2.2.1 without the experimental job endpoint. While the window is
+active, Caelum checks sessions with running commands every ten seconds to
+catch missed completions, even when their logs are collapsed.
 
 Expand a background command above the draft to read its log in place. The adapter checks
 ownership with `GET /api/shell/{id}`, reads a tail of at most 12,000 bytes through
@@ -54,8 +58,11 @@ tails are cached per checkout.
 
 Tool-launched background completions arrive as synthetic messages tagged
 `source: shell`. Live events and restored history render these as expandable
-command results with output, Copy, and exit status. An open log switches
-to the final transcript output when the running command's cache is retired.
+command results with output, Copy, and exit status. If a command disappears
+from the running list or OpenCode returns a matching shell-not-found error,
+Caelum stops polling it, keeps the last output and checks the latest page of
+session history once. The log shows **Exit unknown** until a result confirms
+the outcome. Final output replaces the cached text when available.
 
 Subagent calls appear as task disclosures. Expand the task name to peek at the
 child's latest exchange or pending question without leaving the parent. Its

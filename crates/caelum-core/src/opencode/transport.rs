@@ -96,8 +96,9 @@ pub(super) fn decode_json_response(
         return Err(OpenCodeError::AuthenticationRequired);
     }
     if !status.is_success() {
-        let message = serde_json::from_slice::<Value>(body)
-            .ok()
+        let error = serde_json::from_slice::<Value>(body).ok();
+        let message = error
+            .as_ref()
             .and_then(|value| {
                 value
                     .get("message")
@@ -105,13 +106,20 @@ pub(super) fn decode_json_response(
                     .and_then(Value::as_str)
                     .map(str::to_owned)
             })
-            .unwrap_or_else(|| String::from_utf8_lossy(body).trim().to_owned())
-            .chars()
-            .take(600)
-            .collect();
+            .unwrap_or_else(|| String::from_utf8_lossy(body).trim().to_owned());
+        if status == StatusCode::NOT_FOUND {
+            let missing = match &error {
+                Some(value) if value["_tag"] == "ShellNotFoundError" => value["id"].as_str(),
+                Some(value) if !value["_tag"].is_null() => None,
+                _ => message.strip_prefix("Shell command not found: "),
+            };
+            if let Some(id) = missing {
+                return Err(OpenCodeError::ShellNotFound(id.into()));
+            }
+        }
         return Err(OpenCodeError::HttpStatus {
             status: status.as_u16(),
-            message,
+            message: message.chars().take(600).collect(),
         });
     }
     if body.is_empty() {

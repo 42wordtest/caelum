@@ -1,6 +1,30 @@
 //! Work grouped before and after the reply arrives.
 use crate::Workspace;
 
+pub(super) fn expired_shell(s: &mut Workspace) {
+    use caelum_core::application::{Command, Event, Reply, Task, TaskReply};
+    use caelum_core::opencode::ShellEnd;
+
+    super::scene(s, "shells");
+    let l = crate::live::live_mut(s);
+    l.app.sessions[0].shells[0].command =
+        "nova run --no-artifacts -- nix develop -c cargo test --locked --workspace".into();
+    crate::shells::open(l, 0, "shell_fixture");
+    let (request, _) = l
+        .app
+        .commands()
+        .into_iter()
+        .find(|(_, cmd)| matches!(cmd, Command::Task(Task::Shell { stop: false, .. })))
+        .unwrap();
+    l.apply(Event::Completed(
+        request,
+        Ok(Reply::Task(TaskReply::ShellEnded(
+            ShellEnd::Released,
+            String::new(),
+        ))),
+    ));
+}
+
 pub(super) fn fold(s: &mut Workspace, name: &str) {
     use caelum_core::application::Provider;
     use serde_json::json;

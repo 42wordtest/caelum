@@ -35,6 +35,7 @@ mod tests;
 mod transport;
 
 pub use config::ORCHESTRATOR_AGENT_ID;
+pub use shells::ShellEnd;
 pub use skills::Skill;
 
 use permissions::deny_pending_approvals;
@@ -727,6 +728,8 @@ pub enum OpenCodeError {
     Request(String),
     #[error("OpenCode server returned HTTP {status}: {message}")]
     HttpStatus { status: u16, message: String },
+    #[error("Shell command not found: {0}")]
+    ShellNotFound(String),
     #[error("OpenCode returned an invalid response: {0}")]
     Protocol(String),
     #[error("OpenCode session ID is invalid")]

@@ -78,7 +78,7 @@ impl Services {
                     ..
                 },
                 TaskReply::Shell(output),
-            ) => {
+            ) if !output.is_empty() => {
                 if checkout.shell_output.len() >= 64
                     && !checkout
                         .shell_output
@@ -89,17 +89,6 @@ impl Services {
                 checkout
                     .shell_output
                     .insert((session.clone(), id.clone()), output);
-            }
-            (
-                Task::Shell {
-                    session,
-                    id,
-                    stop: true,
-                    ..
-                },
-                TaskReply::Shell(_),
-            ) => {
-                checkout.shell_output.remove(&(session.clone(), id.clone()));
             }
             (Task::Image { project, source }, TaskReply::Image(data)) => {
                 let key = (project.clone(), source.clone());

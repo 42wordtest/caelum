@@ -180,6 +180,135 @@ fn refreshing_an_inline_command_keeps_its_latest_tail_until_final_output_arrives
 }
 
 #[test]
+fn expired_shell_retires_its_controls_and_keeps_output_until_the_real_result() {
+    for stop in [false, true] {
+        let mut rt = design_runtime("shells", (800., 620.));
+        click(&mut rt, "toggle-shell-shell_fixture");
+        advance(&mut rt, 0.3);
+        let tail = element(&rt, "shell-text-shell_fixture").text.unwrap();
+        if stop {
+            click(&mut rt, "stop-shell-shell_fixture");
+        }
+        rt.update(|s, _| {
+            let l = live_mut(s);
+            let pending = l.app.commands();
+            let request = pending
+                .iter()
+                .find(|(_, c)| {
+                    matches!(c,
+                        Command::Task(Task::Shell {stop: stopping, ..}) if *stopping == stop
+                    )
+                })
+                .unwrap()
+                .0;
+            l.apply(Event::Completed(
+                request,
+                Ok(Reply::Task(TaskReply::ShellEnded(
+                    caelum_core::opencode::ShellEnd::Released,
+                    String::new(),
+                ))),
+            ));
+            for (id, command) in pending {
+                if id != request && matches!(command, Command::Task(Task::Shell { .. })) {
+                    l.apply(Event::Completed(id, Err("stale HTTP 404".into())));
+                }
+            }
+            crate::shells::refresh(l, 0);
+            crate::shells::poll_lists(l);
+            assert!(
+                !l.app.commands().iter().any(|(_, c)| matches!(
+                    c,
+                    Command::Task(Task::Shell { .. }) | Command::Shells(_)
+                ))
+            );
+        });
+        advance(&mut rt, 0.3);
+        assert_eq!(element(&rt, "shell-text-shell_fixture").text, Some(tail));
+        assert!(rt.find("stop-shell-shell_fixture").is_none());
+        assert!(rt.find("refresh-shell-shell_fixture").is_none());
+        assert!(
+            rt.elements()
+                .iter()
+                .any(|e| !e.exiting && e.text.as_deref() == Some("Exit unknown"))
+        );
+        assert!(
+            !rt.elements()
+                .iter()
+                .any(|e| !e.exiting && e.text.as_deref().is_some_and(|s| s.contains("404")))
+        );
+        rt.update(|s, _| {
+            live_mut(s).apply(Event::OpenCode(caelum_protocol::OpenCodeEvent {
+                project_path: "/projects/caelum".into(), event_type: "session.synthetic".into(),
+                id: Some("evt_real_result".into()), created: Some(2000), location: None,
+                data: json!({
+                    "sessionID":"ses_fixture", "description":"cargo test --workspace",
+                    "metadata":{"source":"shell", "shellID":"shell_fixture", "jobID":"job_test", "state":"completed", "exit":101},
+                    "text":"<background-result kind=\"shell\" id=\"job_test\" state=\"completed\" command=\"cargo test --workspace\">\nBuild failed\n</background-result>"
+                }),
+            }));
+        });
+        advance(&mut rt, 0.3);
+        assert_eq!(
+            element(&rt, "shell-text-shell_fixture").text.as_deref(),
+            Some("Build failed")
+        );
+        assert!(
+            rt.elements()
+                .iter()
+                .any(|e| !e.exiting && e.text.as_deref() == Some("Failed"))
+        );
+        assert!(rt.find("stop-shell-shell_fixture").is_none());
+    }
+}
+
+#[test]
+fn shell_output_errors_pause_automatic_reads_but_allow_manual_retry_and_list_recovery() {
+    let mut rt = design_runtime("shells", (800., 620.));
+    click(&mut rt, "toggle-shell-shell_fixture");
+    rt.update(|s, _| {
+        let l = live_mut(s);
+        let read = l
+            .app
+            .commands()
+            .into_iter()
+            .find(|(_, c)| matches!(c, Command::Task(Task::Shell { .. })))
+            .unwrap()
+            .0;
+        l.apply(Event::Completed(read, Err("Output unavailable".into())));
+        crate::shells::refresh(l, 0);
+        assert!(l.app.commands().is_empty());
+    });
+    advance(&mut rt, 0.3);
+    assert!(
+        rt.elements()
+            .iter()
+            .any(|e| !e.exiting && e.text.as_deref() == Some("Output unavailable"))
+    );
+    click(&mut rt, "refresh-shell-shell_fixture");
+    rt.update(|s, _| {
+        let l = live_mut(s);
+        assert!(
+            l.app
+                .commands()
+                .iter()
+                .any(|(_, c)| matches!(c, Command::Task(Task::Shell { stop: false, .. })))
+        );
+        crate::shells::poll_lists(l);
+        let list = l
+            .app
+            .commands()
+            .into_iter()
+            .find(|(_, c)| matches!(c, Command::Shells(_)))
+            .unwrap()
+            .0;
+        l.apply(Event::Completed(list, Ok(Reply::Shells(vec![]))));
+    });
+    advance(&mut rt, 0.3);
+    assert!(rt.find("stop-shell-shell_fixture").is_none());
+    assert!(rt.find("refresh-shell-shell_fixture").is_none());
+}
+
+#[test]
 fn background_completion_output_is_expandable_and_copyable_live_and_restored() {
     let families = spec().families;
     let _fonts = rune::text::with_families(families.0, families.1);

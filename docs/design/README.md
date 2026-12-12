@@ -360,6 +360,9 @@ right-click menu share split, path, rename and deletion actions.
 Background commands share a compact disclosure above the draft. Expand a command
 to scroll, copy or refresh its output in place. The active log stays with its
 conversation, including when a command finishes or the user changes split panes.
+If the provider releases the command before reporting its result, show
+[Exit unknown](previews/rune-light-shell-output-expired-small.png) and keep
+the last output available to copy.
 The sidebar shows a waiting label in the workspace accent until foreground
 work resumes or the last command finishes. Prompts use a left rule and a
 neutral fill. Response actions appear on hover or keyboard focus.

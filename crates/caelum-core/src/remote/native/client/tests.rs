@@ -60,6 +60,40 @@ fn only_the_owning_personal_connection_accepts_git_changes() {
 }
 
 #[test]
+fn shell_reads_and_stops_require_the_exact_opencode_runner_lane() {
+    let target = NativeTarget {
+        machine: MachineId {
+            host: Host::Boat,
+            account: "account".into(),
+            id: "vm".into(),
+        },
+        repository: "example/project".into(),
+        checkout_root: "/vm/project".into(),
+    };
+    let runner = Binding::new("one/opencode", &target).unwrap();
+    let other = Binding::new("two/opencode", &target).unwrap();
+    let codex = Binding::new("one", &target).unwrap();
+    for stop in [false, true] {
+        let command = |binding: &Binding| {
+            Command::Task(crate::application::Task::Shell {
+                project: binding.project.clone(),
+                session: "ses_remote".into(),
+                id: "sh_remote".into(),
+                stop,
+            })
+        };
+        let mut forwarded = runner.outgoing(command(&runner)).unwrap();
+        assert_eq!(
+            Binding::owner(&mut forwarded).unwrap(),
+            &target.checkout_root
+        );
+        assert!(runner.outgoing(command(&other)).is_err());
+        assert!(codex.outgoing(command(&codex)).is_err());
+        assert!(codex.outgoing(command(&runner)).is_err());
+    }
+}
+
+#[test]
 fn runner_dispatch_requires_the_owning_opencode_checkout() {
     let target = NativeTarget {
         machine: MachineId {

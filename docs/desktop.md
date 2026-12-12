@@ -245,7 +245,9 @@ and choose a command. Each conversation remembers its open log. With the log
 focused, use **Page Up** and **Page Down** to scroll or **Esc** to collapse
 it and leave the command running. If a command finishes while its log is open,
 the final output stays visible until you collapse it. Completed commands also
-appear in the transcript.
+appear in the transcript. If OpenCode drops the command before reporting its
+result, **Exit unknown** replaces the timer. The log keeps **Copy** and hides
+**Stop** and **Refresh**.
 
 The compact composer activity label shows working, thinking, responding, tools,
 retry, input and stopping states, including between output events. When only
