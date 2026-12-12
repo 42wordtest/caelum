@@ -125,6 +125,12 @@ interactions = {
         {"t": 0.5, "key": "sidebar-toggle"},
         {"t": 0.75, "type": "move", "x": 0, "y": 0},
     ]),
+    "overview-sidebar-folded": ("conversation-overview", [
+        {"t": 0.15, "key": "sidebar-toggle"},
+        {"t": 0.45, "key": "thread-group-project-/projects/rune"},
+        {"t": 0.75, "key": "thread-group-project-/projects/website"},
+        {"t": 0.9, "type": "move", "x": 0, "y": 0},
+    ]),
     "session-feed-hover": ("session-feed", [{"t": 0.7, "type": "move", "key": "live-session-4"}]),
     "session-feed-child-hover": ("session-feed-child", [{"t": 0.2, "type": "move", "key": "session-child-6"}]),
     "session-feed-search": ("session-feed", [
@@ -133,9 +139,10 @@ interactions = {
         {"t": 0.5, "type": "move", "x": 0, "y": 0},
     ]),
     "session-feed-group-collapsed": ("session-feed", [
-        {"t": 0.2, "key": "live-session-3"},
-        {"t": 0.35, "type": "key", "name": "Left"},
-        {"t": 0.5, "type": "move", "x": 0, "y": 0},
+        {"t": 0.2, "key": "thread-group-project-/projects/website"},
+        {"t": 0.45, "key": "live-session-3"},
+        {"t": 0.6, "type": "key", "name": "Left"},
+        {"t": 0.8, "type": "move", "x": 0, "y": 0},
     ]),
     "session-feed-drag": ("session-feed-colours", [
         {"t": 0.2, "type": "down", "key": "thread-group-project-"},
@@ -211,7 +218,7 @@ interactions = {
         {"t": 0.35, "paste": "/srv/caelum"},
         {"t": 0.5, "type": "move", "x": 0, "y": 0},
     ]),
-    "ssh-session-hover": ("ssh-worktree", [{"t": 0.7, "type": "move", "key": "live-session-3"}]),
+    "ssh-session-hover": ("ssh-worktree", [{"t": 0.2, "type": "move", "key": "session-machine"}]),
     "ssh-active-target": ("ssh-worktree", [{"t": 0.25, "key": "composer-target"}]),
     "ssh-folder-search": ("ssh-folders", [
         {"t": 0.2, "key": "ssh-browse-search"},
@@ -506,6 +513,10 @@ EXPECTATIONS = {
     "overview-sidebar": Expect(
         (("navigation", "Workspace navigation"), ("separator", "Resize sidebar"), ("region", "Overview")),
         texts=("Machines", "Allowances"),
+    ),
+    "overview-sidebar-folded": Expect(
+        (("button", "rune threads"), ("button", "website threads")),
+        collapsed="thread-group-project-/projects/website",
     ),
     "overview-search": Expect((("button", "Clear search"),), texts=("build-box · /srv/caelum · main",)),
     "overview-archive": Expect((("button", "Show active sessions"),), texts=("Archived", "build-box · /srv/caelum")),

@@ -12,6 +12,7 @@ pub(super) fn view(
     position: usize,
     count: usize,
     projects: bool,
+    switcher: Option<&str>,
 ) -> El {
     let l = live(s);
     if let Some(editor) =
@@ -80,13 +81,7 @@ pub(super) fn view(
     let mark = if busy {
         Some(ui::busy_icon(&ui::MATRIX, 12.0, k))
     } else if !status.is_empty() {
-        Some(
-            rune::el()
-                .size(6.0, 6.0)
-                .radius(3.0)
-                .fill(ink)
-                .a11y_hidden(),
-        )
+        Some(ui::status_dot(ink))
     } else {
         None
     };
@@ -153,7 +148,7 @@ pub(super) fn view(
             .then_some("Draft")
     });
     let child_source = session.child_source();
-    let narrow = s.sidebar.width() < 248.;
+    let narrow = s.sidebar.width() < super::row::BRANCH_WIDTH;
     // Pins, archives and search results can mix projects without headings.
     let mixed = session.pinned || session.archived() || !super::search_query(&l.panels).is_empty();
     let crowded_pr = narrow
@@ -254,7 +249,8 @@ pub(super) fn view(
         };
         (Some(name), detail, location)
     } else {
-        let project = crate::checkouts::project_name(app, app.group_path(path));
+        let root = app.group_path(path);
+        let project = crate::checkouts::project_name(app, root);
         let branch = app.session_branch(session).unwrap_or("No branch");
         let detail = if (narrow && !projects && badge.is_some())
             || (pull_request.is_some() && (narrow || review.is_none_or(|(_, head)| head != branch)))
@@ -263,8 +259,15 @@ pub(super) fn view(
         } else {
             branch
         };
+        // In a time group the switcher already names the project. Give the
+        // branch that space, keeping the project when the branch has to yield.
+        let show_project = if projects || (child_source.is_some() && !mixed) {
+            false
+        } else {
+            mixed || (narrow && detail.is_empty()) || switcher != Some(root)
+        };
         (
-            (!projects && (child_source.is_none() || mixed)).then_some(project),
+            show_project.then_some(project),
             detail,
             format!("{project}, {branch}"),
         )
@@ -328,7 +331,7 @@ pub(super) fn view(
         pull_request,
         status: badge,
         detail,
-        ssh: personal.map(|_| location.as_str()),
+        machine: personal.map(|_| location.as_str()),
         title: &session.title,
         age: &age,
         mark,
@@ -345,6 +348,17 @@ pub(super) fn view(
         index,
         crate::commands::rename::Place::Row,
     )
+}
+
+fn pr_number(number: u64, ink: rune::Color, k: &Kit) -> El {
+    row()
+        .h(16.)
+        .px(3.)
+        .gap(2.)
+        .center_y()
+        .radius(4.)
+        .child(icon(&ui::PULL_REQUEST, 12.).color(ink).a11y_hidden())
+        .child(ui::metadata(format!("#{number}"), k).color(ink))
 }
 
 fn pull_request_button(
@@ -367,39 +381,24 @@ fn pull_request_button(
         }
         _ => ("Open", "pull request", k.c.success.fg),
     };
-    let number = format!("#{}", pr.number);
-    let label = format!("{prefix} {kind} {number}: {}", pr.title);
+    let label = format!("{prefix} {kind} #{}: {}", pr.number, pr.title);
     let project = project.to_owned();
     let url = pr.url.clone();
-    k.interactive(
-        row()
-            .h(16.0)
-            .px(3.0)
-            .gap(2.0)
-            .center_y()
-            .radius(4.0)
-            .child(icon(&ui::PULL_REQUEST, 11.0).color(ink).a11y_hidden())
-            .child(ui::metadata(number, k).color(ink)),
-    )
-    .role("button")
-    .label(&label)
-    .help(format!("{label}\n{branch}"))
-    .focusable(true)
-    .focus_ring(1.0, 0.0, k.c.border_focus)
-    .on_press(move |s: &mut Workspace| crate::panels::open_review(s, project.clone(), url.clone()))
+    k.interactive(pr_number(pr.number, ink, k))
+        .role("button")
+        .label(&label)
+        .help(format!("{label}\n{branch}"))
+        .focusable(true)
+        .focus_ring(1.0, 0.0, k.c.border_focus)
+        .on_press(move |s: &mut Workspace| {
+            crate::panels::open_review(s, project.clone(), url.clone())
+        })
 }
 
 fn merged_badge(number: u64, k: &Kit) -> El {
     let ink = crate::theme::merged_pull_request(k);
     let label = format!("Merged pull request #{number}");
-    row()
-        .h(16.0)
-        .px(3.0)
-        .gap(2.0)
-        .center_y()
-        .radius(4.0)
-        .child(icon(&ui::PULL_REQUEST, 11.0).color(ink).a11y_hidden())
-        .child(ui::metadata(format!("#{number}"), k).color(ink))
+    pr_number(number, ink, k)
         .role("status")
         .label(label.clone())
         .help(label)

@@ -1,6 +1,8 @@
 use super::{Feed, live, live_mut, row as thread_row};
 use crate::{Workspace, live::Live, ui};
-use caelum_core::application::{FeedSession, SessionScope, Workspace as Application};
+use caelum_core::application::{
+    FeedSession, SessionBucket, SessionScope, Workspace as Application,
+};
 use rune::{El, Key, KeyEvent, TextStyle, Tx, el, icon, row, text};
 use rune_kit::Kit;
 use std::collections::{HashMap, HashSet};
@@ -135,9 +137,78 @@ pub(super) enum Item {
     Header {
         group: Group,
         count: usize,
-        resume: Option<FeedSession>,
+        folded: Option<Folded>,
     },
     Thread(FeedSession),
+}
+
+#[derive(Clone, Hash, PartialEq, Eq)]
+pub(super) struct Folded {
+    resume: FeedSession,
+    waiting: usize,
+    running: usize,
+    unread: usize,
+}
+
+impl Folded {
+    fn new(
+        app: &Application,
+        sessions: &[FeedSession],
+        selected: Option<&FeedSession>,
+        archived: bool,
+    ) -> Self {
+        let mut folded = Self {
+            resume: selected
+                .filter(|id| sessions.contains(id))
+                .unwrap_or(&sessions[0])
+                .clone(),
+            waiting: 0,
+            running: 0,
+            unread: 0,
+        };
+        if archived {
+            return folded;
+        }
+        for id in sessions {
+            match app.session_bucket(id) {
+                SessionBucket::Waiting => folded.waiting += 1,
+                SessionBucket::Running => folded.running += 1,
+                SessionBucket::Settled => {
+                    if let FeedSession::Local(i) = id
+                        && app.sessions[*i].unread
+                    {
+                        folded.unread += 1;
+                    }
+                }
+            }
+        }
+        folded
+    }
+
+    fn marker(&self, k: &Kit) -> Option<El> {
+        if self.waiting > 0 {
+            Some(ui::status_dot(k.c.warning.fg))
+        } else if self.running > 0 {
+            Some(ui::busy_icon(&ui::MATRIX, 12., k).a11y_hidden())
+        } else if self.unread > 0 {
+            Some(ui::status_dot(k.c.text_accent))
+        } else {
+            None
+        }
+    }
+
+    fn summary(&self) -> String {
+        [
+            (self.waiting, "waiting"),
+            (self.running, "running"),
+            (self.unread, "unread"),
+        ]
+        .into_iter()
+        .filter(|(count, _)| *count > 0)
+        .map(|(count, label)| format!("{count} {label}"))
+        .collect::<Vec<_>>()
+        .join(" · ")
+    }
 }
 
 impl Item {
@@ -238,16 +309,10 @@ pub(super) fn build(
             continue;
         }
         let open = !collapsed.contains(&group);
-        let resume = (!open).then(|| {
-            selected
-                .filter(|id| sessions.contains(id))
-                .unwrap_or(&sessions[0])
-                .clone()
-        });
         items.push(Item::Header {
             group,
             count: sessions.len(),
-            resume,
+            folded: (!open).then(|| Folded::new(app, &sessions, selected, archived)),
         });
         if open {
             items.extend(sessions.into_iter().map(Item::Thread));
@@ -304,17 +369,17 @@ pub(super) fn on_key(
             Key::Right | Key::Enter,
             Item::Header {
                 group,
-                resume: Some(target),
+                folded: Some(folded),
                 ..
             },
         ) => {
             live_mut(s).feed.set_group(group.clone(), false);
-            tx.scroll_into_view(thread_row::key(target));
-            tx.focus_when_shown(thread_row::key(target), true);
+            tx.scroll_into_view(thread_row::key(&folded.resume));
+            tx.focus_when_shown(thread_row::key(&folded.resume), true);
         }
         (Key::Up | Key::Down, _) => {
             let available = |item: &&Item| match item {
-                Item::Header { resume, .. } => resume.is_some(),
+                Item::Header { folded, .. } => folded.is_some(),
                 Item::Thread(id) => id.can_open(&l.app),
             };
             let next = if ev.key == Key::Down {
@@ -343,11 +408,14 @@ pub(super) fn header(
     l: &Live,
     group: &Group,
     count: usize,
-    collapsed: bool,
+    folded: Option<&Folded>,
     current: Option<&str>,
     k: &Kit,
 ) -> El {
     let active = group.current(current);
+    let collapsed = folded.is_some();
+    // Keep the activity marker by the name: the trailing count is the total.
+    let marker = folded.and_then(|f| f.marker(k));
     let count_label = (collapsed || matches!(group, Group::Time(Temporal::Archived)))
         .then(|| ui::metadata(count.to_string(), k));
     let disclosure = ui::disclosure(!collapsed, k);
@@ -357,15 +425,16 @@ pub(super) fn header(
             time.title(),
             title
                 .h(28.)
-                .px(8.)
-                .gap(5.)
+                .px(9.)
+                .gap(9.)
                 .child(disclosure)
                 .child(
                     text(time.title())
                         .font(k.ty.small_medium)
-                        .color(k.c.text_muted)
-                        .grow(1.),
+                        .color(k.c.text_muted),
                 )
+                .children(marker)
+                .child(el().grow(1.))
                 .children(count_label),
         ),
         Group::Project(path) => {
@@ -374,7 +443,7 @@ pub(super) fn header(
             let title = title
                 .h(PROJECT_HEIGHT)
                 .px(6.)
-                .gap(7.)
+                .gap(6.)
                 .child(l.feed.project_badge(&l.app, project, k))
                 .child(
                     text(name)
@@ -401,30 +470,42 @@ pub(super) fn header(
                         .color(k.c.icon_base)
                         .a11y_hidden()
                 }))
+                .children(marker)
                 .child(el().grow(1.))
                 .children(count_label)
                 .child(disclosure);
             (name, title)
         }
     };
+    let mut description = format!(
+        "{}{count} {}",
+        if active { "Current project, " } else { "" },
+        if count == 1 { "thread" } else { "threads" }
+    );
+    let mut help = match group {
+        Group::Project(path) if !path.is_empty() => {
+            l.app.native_checkout(path).map_or(path.as_str(), |c| {
+                c.root.as_deref().unwrap_or(&c.source.repository)
+            })
+        }
+        _ if collapsed => "Expand group · →",
+        _ => "Collapse group · ←",
+    }
+    .to_owned();
+    if let Some(summary) = folded.map(Folded::summary).filter(|s| !s.is_empty()) {
+        description.push_str(", ");
+        description.push_str(&summary);
+        help.push('\n');
+        help.push_str(&summary);
+    }
     let key = group.key();
     let group = group.clone();
     k.interactive(title)
         .role("button")
         .label(format!("{name} threads"))
-        .description(if active {
-            format!("Current project, {count} threads")
-        } else {
-            format!("{count} threads")
-        })
-        .help(match &group {
-            Group::Project(path) if !path.is_empty() => {
-                l.app.native_checkout(path).map_or(path.as_str(), |c| {
-                    c.root.as_deref().unwrap_or(&c.source.repository)
-                })
-            }
-            _ => "Click to toggle · Left/Right toggles the selected thread's group",
-        })
+        .description(description)
+        .help(help)
+        .help_side(rune::Side::Right)
         .expanded(!collapsed)
         .focusable(collapsed)
         .focus_ring(1.5, -1.5, k.c.border_focus)

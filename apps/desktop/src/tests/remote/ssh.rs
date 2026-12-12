@@ -374,7 +374,8 @@ fn sidebar_shows_the_host_but_keeps_the_login_and_checkout_on_hover() {
     let [x, y, w, h] = label.rect;
     rt.pointer_move(x + w / 2., y + h / 2.);
     advance(&mut rt, 1.);
-    let (help, _) = rt.help_tooltip().unwrap();
+    let (help, bounds) = rt.help_tooltip().unwrap();
+    assert!(bounds[0] >= row.rect[0] + row.rect[2]);
     assert!(
         help.contains("dev@builder:2222") && help.contains("/srv/caelum") && help.contains("main")
     );

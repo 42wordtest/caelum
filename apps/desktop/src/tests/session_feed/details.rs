@@ -12,6 +12,7 @@ fn narrow_rows_keep_the_project_and_queue_and_move_the_branch_to_hover() {
     let mut rt = design_runtime("sidebar-worktrees", (800., 620.));
     rt.update(|s, _| s.sidebar.set_width(200.));
     advance(&mut rt, 0.3);
+    assert!(!element(&rt, "sidebar-project-name").text_cut);
     let app = &crate::live::live(&rt.state).app;
     let index = app
         .sessions
@@ -37,9 +38,11 @@ fn pr_branch_yields_to_status_and_never_borrows_a_different_checkout_branch() {
     let pr = element(&rt, "session-pull-request-3");
     let label = row_text(&rt, 3, branch);
     let actions = element(&rt, "session-actions-3");
+    let title = row_text(&rt, 3, "Keep keyboard focus in the editor");
+    assert!((row_text(&rt, 3, "#42").rect[0] - title.rect[0]).abs() < 1.);
     assert!(pr.rect[0] + pr.rect[2] <= label.rect[0]);
     assert!(label.rect[0] + label.rect[2] <= actions.rect[0]);
-    assert!(label.visible[2] > 64.);
+    assert!(!label.text_cut);
     assert!(!row_has(&rt, 4, "feat/homepage"));
     assert!(!row_text(&rt, 4, "Unread").text_cut);
 
@@ -79,6 +82,62 @@ fn pr_branch_yields_to_status_and_never_borrows_a_different_checkout_branch() {
 }
 
 #[test]
+fn folded_groups_surface_hidden_activity_and_resume_the_selected_session() {
+    for (scene, heading) in [
+        ("session-feed", "thread-group-project-/projects/caelum"),
+        ("session-feed-current", "thread-group-recent"),
+    ] {
+        let mut rt = design_runtime(scene, (800., 620.));
+        rt.update(|s, _| s.sidebar.set_width(200.));
+        advance(&mut rt, 0.3);
+        click_row(&mut rt, "live-session-0");
+        key(&mut rt, Key::Left, Mods::default());
+        advance(&mut rt, 0.3);
+        assert_eq!(element(&rt, heading).expanded, Some(false));
+        rt.update(|s, _| {
+            let sessions = &mut live_mut(s).app.sessions;
+            sessions[0].error = Some("Private failure details".into());
+            sessions[1].conversation.set_working(true);
+            sessions[2].unread = true;
+        });
+        advance(&mut rt, 0.3);
+        let (x, y) = rt.find(heading).unwrap();
+        rt.pointer_move(x, y);
+        advance(&mut rt, 1.);
+        let summary = "1 waiting · 1 running · 1 unread";
+        let (help, _) = rt.help_tooltip().unwrap();
+        assert!(
+            help.contains(summary) && !help.contains("Private"),
+            "{help}"
+        );
+        let group = element(&rt, heading);
+        assert!(group.description.unwrap().contains(summary));
+        let marker = |rt: &Runtime<Workspace>| {
+            rt.elements()
+                .into_iter()
+                .filter(|e| !e.exiting && e.path.starts_with(&group.path))
+                .filter(|e| e.rect[2..] == [6., 6.] || e.key.as_deref() == Some("status-running"))
+                .collect::<Vec<_>>()
+        };
+        let k = crate::theme::kit(true);
+        assert_eq!(marker(&rt).len(), 1);
+        assert_eq!(marker(&rt)[0].fill, k.c.warning.fg);
+        rt.update(|s, _| live_mut(s).app.sessions[0].error = None);
+        advance(&mut rt, 0.2);
+        assert_eq!(marker(&rt)[0].key.as_deref(), Some("status-running"));
+        rt.update(|s, _| live_mut(s).app.sessions[1].conversation.set_working(false));
+        advance(&mut rt, 0.6);
+        assert_eq!(marker(&rt)[0].fill, k.c.text_accent);
+        assert!(rt.find("live-session-2").is_none());
+        key(&mut rt, Key::Right, Mods::default());
+        advance(&mut rt, 0.3);
+        assert!(marker(&rt).is_empty());
+        assert!(element(&rt, "live-session-0").focused);
+        assert!(!row_text(&rt, 2, "Unread").text_cut);
+    }
+}
+
+#[test]
 fn background_queue_counts_both_lanes_and_keeps_activity_on_the_indicator() {
     let mut rt = design_runtime("session-feed-details", (800., 620.));
     assert!(!row_text(&rt, 4, "Reading…").text_cut);
@@ -106,7 +165,8 @@ fn background_queue_counts_both_lanes_and_keeps_activity_on_the_indicator() {
     let row = element(&rt, "live-session-1");
     rt.pointer_move(row.rect[0] + 14., row.rect[1] + 14.);
     advance(&mut rt, 1.);
-    let (help, _) = rt.help_tooltip().unwrap();
+    let (help, bounds) = rt.help_tooltip().unwrap();
+    assert!(bounds[1] + bounds[3] <= row.rect[1]);
     for detail in ["Codex", "GPT-5.4", "Patch…", "3 queued"] {
         assert!(help.contains(detail), "missing {detail}: {help}");
         assert!(row.description.as_ref().unwrap().contains(detail));

@@ -42,17 +42,22 @@ follow activity until you [drag a heading](previews/rune-dark-session-feed-drag-
 or use the [project menu](previews/rune-light-session-feed-reorder-small.png).
 Threads stay in activity order within each group. Pinned threads stay above
 the groups and show the project name, as do search results.
+[Folded groups](previews/rune-light-overview-sidebar-folded-small.png) keep one
+indicator beside the name, prioritizing waiting, then running, then unread
+sessions. Hover reveals the counts. The total stays on the right.
+Long lists fade at the edges, below the sticky heading.
 [Search](previews/rune-dark-session-feed-search-small.png)
 looks inside folded groups and combines words from the title, provider,
 project, branch, machine and checkout path. The first available result is
 highlighted. Use ↑/↓ to browse and Enter to switch in the focused pane.
 [Session rows](previews/rune-dark-session-feed-details-small.png) share one
-line for activity, drafts and queued messages. A matching branch fits beside
-the PR number when the line is free. The provider and model appear on hover
-over the leading icon.
-[Remote sessions](previews/rune-dark-ssh-session-hover-small.png) show a machine
-icon and name beneath the title. Hover over either for the SSH address,
-checkout path and branch.
+line for activity, drafts and queued messages. The PR glyph shares the leading
+icon column so a matching branch fits beside the number. Long branch names
+keep both ends visible. Hover over the leading icon for the provider and model.
+[SSH](previews/rune-dark-ssh-session-hover-small.png) and
+[VM](previews/rune-light-vm-session-sidebar-small.png) sessions show the machine
+name beneath the title. Hover for the project and branch, plus the address
+and checkout path on SSH.
 [Session actions](previews/rune-light-session-feed-hover.png)
 replace the timestamp on hover or keyboard focus, keeping the title and status
 in place. Hovering a truncated title shows the full text beside the row.

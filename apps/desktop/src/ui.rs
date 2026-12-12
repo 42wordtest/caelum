@@ -426,6 +426,10 @@ pub fn busy_icon(glyph: &'static Icon, size: f32, k: &Kit) -> El {
     .key("status-running")
 }
 
+pub(crate) fn status_dot(ink: rune::Color) -> El {
+    rune::el().size(6., 6.).radius(3.).fill(ink).a11y_hidden()
+}
+
 pub fn disclosure(open: bool, k: &Kit) -> El {
     icon(&rune_kit::glyphs::CHEVRON_DOWN, 12.0)
         .color(k.c.icon_muted)

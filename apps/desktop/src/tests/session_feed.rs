@@ -610,6 +610,11 @@ fn feed_filters_and_scope_keep_session_identity_drafts_and_saved_preferences() {
             Some("rune")
         );
         assert!(rt.find("thread-group-project-/projects/rune").is_none());
+        assert!(find_row_text(&rt, 3, "rune").is_none());
+        assert!(!row_text(&rt, 3, "fix/editor-focus").text_cut);
+        click(&mut rt, "search-sessions");
+        fill(&mut rt, "session-search", "focus");
+        assert!(!row_text(&rt, 3, "rune").text_cut);
     }
 }
 

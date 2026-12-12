@@ -4,6 +4,9 @@ use rune::{Align, Anim, Color, El, Side, col, row, text};
 use rune_kit::Kit;
 
 pub(super) const HEIGHT: f32 = 54.0;
+pub(super) const BRANCH_WIDTH: f32 = 248.;
+const GLYPH: f32 = 14.;
+const GUTTER: f32 = 8.;
 
 pub(super) fn key(session: &FeedSession) -> String {
     match session {
@@ -26,7 +29,7 @@ pub(super) struct Card<'a> {
     pub pull_request: Option<El>,
     pub status: Option<(&'a str, &'a str, Color, Option<String>)>,
     pub detail: &'a str,
-    pub ssh: Option<&'a str>,
+    pub machine: Option<&'a str>,
     pub title: &'a str,
     pub age: &'a str,
     pub mark: Option<El>,
@@ -73,14 +76,14 @@ impl Card<'_> {
         let title = ui::tabs::title_line(self.title);
         let heading = row()
             .w_full()
-            .gap(6.0)
+            .gap(GUTTER)
             .center_y()
             .child(
                 row()
-                    .size(14., 20.)
+                    .size(GLYPH, 20.)
                     .center()
                     .help(self.indicator_help)
-                    .help_side(Side::Right)
+                    .help_above()
                     .children(self.mark.take())
                     .children(self.glyph.take()),
             )
@@ -104,7 +107,7 @@ impl Card<'_> {
         let content = if self.child.is_none()
             && self.owner.is_none()
             && self.detail.is_empty()
-            && self.ssh.is_none()
+            && self.machine.is_none()
             && self.pull_request.is_none()
             && self.status.is_none()
         {
@@ -169,13 +172,21 @@ impl Card<'_> {
         let separate_detail = show_detail && (self.owner.is_some() || status.is_some());
         let separate_status =
             (child || self.owner.is_some()) && self.pull_request.is_none() && status.is_some();
-        let gap = if show_detail || show_parent { 4.0 } else { 2.0 };
-        let mut meta = row()
-            .w_full()
-            .h(16.0)
-            .gap(gap)
-            .center_y()
-            .pl(if self.ssh.is_some() || child { 0. } else { 20. });
+        // Let the PR use the same icon column as the host and child markers.
+        // A PR after one of those labels stays inline.
+        let leading_pr = self.pull_request.is_some() && !child && self.owner.is_none();
+        let gap = if show_detail || show_parent || leading_pr {
+            4.0
+        } else {
+            2.0
+        };
+        let mut meta = row().w_full().h(16.0).gap(gap).center_y().pl(
+            if self.machine.is_some() || child || leading_pr {
+                0.
+            } else {
+                GLYPH + GUTTER
+            },
+        );
         if let Some(child) = self.child {
             let label = text(child.label.as_deref().unwrap_or("Child"))
                 .font(k.ty.small)
@@ -185,21 +196,25 @@ impl Card<'_> {
                 .help(child.help)
                 .help_side(Side::Right)
                 .child(
-                    rune::icon(&ui::REPLY, 14.)
+                    rune::icon(&ui::REPLY, GLYPH)
                         .color(k.c.icon_muted)
-                        .mr(6. - gap)
+                        .mr(GUTTER - gap)
                         .a11y_hidden(),
                 )
                 .child(if show_parent { label.truncate() } else { label })
                 .children(self.owner.is_some().then(separator));
+        } else if let Some(endpoint) = self.machine {
+            // Anchor the whole address beside the row, clear of its actions.
+            meta = meta
+                .key("session-machine")
+                .help(endpoint)
+                .help_side(Side::Right);
         }
         let meta = meta
-            .children(self.ssh.map(|endpoint| {
-                rune::icon(&ui::SERVER, 14.)
+            .children(self.machine.map(|_| {
+                rune::icon(&ui::SERVER, GLYPH)
                     .color(k.c.icon_muted)
-                    .mr(6. - gap)
-                    .help(endpoint)
-                    .help_side(Side::Right)
+                    .mr(GUTTER - gap)
                     .a11y_hidden()
             }))
             .children(self.owner.map(|owner| {
@@ -211,28 +226,36 @@ impl Card<'_> {
                 if show_detail || self.pull_request.is_some() || status.is_some() {
                     label = label.max_w(100.);
                 }
-                if let Some(endpoint) = self.ssh {
-                    label
-                        .truncate_middle()
-                        .help(endpoint)
-                        .help_side(Side::Right)
+                if self.machine.is_some() {
+                    label.truncate_middle()
                 } else {
                     label.truncate().help_when_truncated(owner)
                 }
             }))
             .children(separate_status.then(separator))
-            .children(self.pull_request)
+            .children(self.pull_request.map(|pr| {
+                if leading_pr {
+                    pr.pl(1.).gap(GUTTER + 1.)
+                } else {
+                    pr
+                }
+            }))
             .children(status)
             .children(separate_detail.then(separator));
         let end = trailing(self.age, self.actions, k);
         if show_detail {
-            let detail = ui::metadata(self.detail, k).truncate().min_w(0.0).grow(1.0);
-            if let Some(endpoint) = self.ssh {
-                meta.child(detail.help(endpoint).help_side(Side::Right))
+            let detail = ui::metadata(self.detail, k)
+                .truncate_middle()
+                .min_w(0.0)
+                .grow(1.0);
+            let detail = if self.machine.is_some() {
+                detail
             } else {
-                meta.child(detail.help_when_truncated(self.detail))
-            }
-            .child(end)
+                detail
+                    .help_when_truncated(self.detail)
+                    .help_side(Side::Right)
+            };
+            meta.child(detail).child(end)
         } else {
             meta.child(end.grow(1.0))
         }

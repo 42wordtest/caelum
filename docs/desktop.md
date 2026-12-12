@@ -42,6 +42,10 @@ A check marks the selected project, even when its
 In a split, the selection follows the focused pane. Each project heading stays
 in view as you scroll through its sessions. Click it to toggle the group,
 or press Left from a session to fold the group and Right to reopen it.
+[Folded groups](design/previews/rune-light-overview-sidebar-folded-small.png)
+show an amber dot for work that needs attention, a spinner for running work
+or a dot for unread replies, in that order. Hover over the heading for a
+breakdown. The number on the right counts all sessions in the group.
 Search includes sessions under folded headings.
 
 Change **Settings → Appearance → Sidebar sessions** to **Current project** to
@@ -65,8 +69,9 @@ arrow or label for the [full parent title, PR, check and branch](design/previews
 Search for `child #95` to find child sessions from PR #95, even after a rename.
 
 The sidebar also lists chats on [Boat VMs and SSH machines](remote-machines.md).
-For SSH chats, hover over the [machine icon or name](design/previews/rune-dark-ssh-session-hover-small.png)
-to see the full address, checkout path and branch.
+Hover over the machine name for the project and branch. On
+[SSH](design/previews/rune-dark-ssh-session-hover-small.png), the tooltip
+also shows the full address and checkout path.
 A new VM chat appears before you send its first message. Select a chat to
 return to its transcript and draft. In **Settings → Remote machines**, use
 **Add SSH machine…** for a host you manage or **Create VM…** under **Boat**.

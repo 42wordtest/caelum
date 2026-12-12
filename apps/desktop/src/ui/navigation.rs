@@ -1,6 +1,6 @@
 use crate::{Workspace, live::live_mut, panels::Screen, ui};
 use caelum_core::application::{Provider, Scope};
-use rune::{Color, El, Icon, col, el, icon, row, text};
+use rune::{Color, El, Icon, col, icon, row, text};
 use rune_kit::Kit;
 
 const HOME_ICON: Icon = Icon {
@@ -13,12 +13,6 @@ const OVERVIEW_ICON: Icon = Icon {
     name: "rail-overview",
     view: 16.0,
     body: r#"<rect x="2.2" y="2.2" width="4.8" height="4.8" rx="1.1" fill="none" stroke="currentColor" stroke-width="1.4"/><rect x="9" y="2.2" width="4.8" height="4.8" rx="1.1" fill="none" stroke="currentColor" stroke-width="1.4"/><rect x="2.2" y="9" width="4.8" height="4.8" rx="1.1" fill="none" stroke="currentColor" stroke-width="1.4"/><rect x="9" y="9" width="4.8" height="4.8" rx="1.1" fill="none" stroke="currentColor" stroke-width="1.4"/>"#,
-};
-
-const SETTINGS_ICON: Icon = Icon {
-    name: "rail-settings",
-    view: 16.0,
-    body: r#"<circle cx="8" cy="8" r="2.3" fill="none" stroke="currentColor" stroke-width="1.4"/><path d="M8 1.8v1.4M8 12.8v1.4M1.8 8h1.4M12.8 8h1.4M3.6 3.6l1 1M11.4 11.4l1 1M12.4 3.6l-1 1M4.6 11.4l-1 1" stroke="currentColor" stroke-width="1.4" stroke-linecap="round"/>"#,
 };
 
 fn button(
@@ -54,13 +48,7 @@ fn button(
                     .group_color(k.c.icon_base)
                     .a11y_hidden(),
             )
-            .children(dot.map(|c| {
-                el().size(6.0, 6.0)
-                    .radius(3.0)
-                    .fill(c)
-                    .pin(None, Some(4.0), Some(4.0), None)
-                    .a11y_hidden()
-            })),
+            .children(dot.map(|c| ui::status_dot(c).pin(None, Some(4.0), Some(4.0), None))),
     )
     .role("button")
     .label(label.clone())
@@ -73,7 +61,7 @@ fn button(
 }
 
 fn labelled(button: El, name: &str, k: &Kit) -> El {
-    button.w_full().px(9.0).gap(10.0).child(
+    button.w_full().px(8.0).gap(7.0).child(
         text(name)
             .font(k.ty.ui_medium)
             .color(k.c.text_base)
@@ -160,12 +148,8 @@ pub(super) fn destinations(l: &crate::live::Live, k: &Kit, in_sidebar: bool) -> 
     if in_sidebar {
         [
             labelled(home, "Home", k),
-            labelled(overview, "Overview", k).children(waiting.then(|| {
-                el().size(6., 6.)
-                    .radius(3.)
-                    .fill(k.c.warning.fg)
-                    .a11y_hidden()
-            })),
+            labelled(overview, "Overview", k)
+                .children(waiting.then(|| ui::status_dot(k.c.warning.fg))),
         ]
     } else {
         [home, overview]
@@ -179,8 +163,7 @@ pub(crate) fn sidebar(l: &crate::live::Live, k: &Kit) -> El {
         .label("Workspace navigation")
         .focus_group()
         .w_full()
-        .pt(4.0)
-        .pb(10.0)
+        .py(4.0)
         .gap(2.0)
         .children(destinations(l, k, true))
         .child(labelled(
@@ -213,10 +196,10 @@ pub(crate) fn footer(l: &crate::live::Live, k: &Kit) -> El {
         .w_full()
         .center_y()
         .gap(4.0)
-        .py(10.0)
+        .py(8.0)
         .child(
             labelled(
-                button(&SETTINGS_ICON, "Settings", false, None, 15.0, k, |s, _| {
+                button(&ui::SETTINGS, "Settings", false, None, 15.0, k, |s, _| {
                     crate::settings::open(live_mut(s))
                 })
                 .key("nav-settings"),

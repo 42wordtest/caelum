@@ -378,7 +378,7 @@ fn threads(s: &Workspace, k: &Kit) -> El {
     } else if let Some(order) = &order {
         list::threads(l, k, items, order, project)
     } else {
-        list::flat(k, items, false)
+        list::flat(k, items, false, project)
     };
     root.child(action_bar(s, k, project, &feed))
         .children(
@@ -410,7 +410,7 @@ fn scoped_sidebar(
             if items.is_empty() {
                 empty_state(empty, k)
             } else {
-                list::flat(k, items, true)
+                list::flat(k, items, true, None)
             },
             k,
             None,
@@ -418,6 +418,7 @@ fn scoped_sidebar(
 }
 
 fn scroll(key: &str, body: El, k: &Kit, order: Option<Rc<reorder::Projects>>) -> El {
+    const EDGE: f32 = 12.;
     // Keep the track in the inner half of the 12pt gutter, between the
     // session actions and the sidebar's resize grip.
     let bar = ScrollBarStyle::from_kit(k).webkit_parts(6., 1., 2.);
@@ -431,9 +432,11 @@ fn scroll(key: &str, body: El, k: &Kit, order: Option<Rc<reorder::Projects>>) ->
         .scroll(ScrollSpec {
             stick_bottom: false,
         })
+        .scroll_fade(rune::ScrollFade::strength(EDGE).below_sticky())
+        .scroll_margin(EDGE)
         .child(body);
     if let Some(order) = order {
-        viewport = order.viewport(viewport.scroll_margin(group::PROJECT_HEIGHT));
+        viewport = order.viewport(viewport.scroll_margin(group::PROJECT_HEIGHT + EDGE));
     }
     viewport.scroll_bar_styled(bar)
 }
@@ -449,6 +452,7 @@ fn action_bar(s: &Workspace, k: &Kit, project: Option<&str>, feed: &Feed) -> El 
     let l = live(s);
     let search_open = l.panels.searching_sessions;
     let picker_open = crate::palette::destinations::picker_shown(l);
+    let compact = s.sidebar.width() < 232.;
     let name = project.map_or("General", |path| {
         crate::checkouts::project_name(&l.app, path)
     });
@@ -465,7 +469,7 @@ fn action_bar(s: &Workspace, k: &Kit, project: Option<&str>, feed: &Feed) -> El 
         .key("thread-actions")
         .w_full()
         .h(32.0)
-        .gap(1.0)
+        .gap(if compact { 0. } else { 1. })
         .center_y()
         .child(
             k.interactive(
@@ -482,10 +486,7 @@ fn action_bar(s: &Workspace, k: &Kit, project: Option<&str>, feed: &Feed) -> El 
                     } else {
                         rune::Color::TRANSPARENT
                     })
-                    .children(
-                        (s.sidebar.width() >= 232.)
-                            .then(|| l.feed.project_badge(&l.app, project, k)),
-                    )
+                    .children((!compact).then(|| l.feed.project_badge(&l.app, project, k)))
                     .child(
                         text(name)
                             .key("sidebar-project-name")

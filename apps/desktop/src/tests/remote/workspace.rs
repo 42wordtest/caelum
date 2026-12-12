@@ -31,6 +31,19 @@ fn sessions_sidebar_shows_and_selects_a_new_vm_draft_before_send() {
         element(&rt, "sidebar-project-name").text.as_deref(),
         Some("caelum")
     );
+    rt.update(|s, _| s.sidebar.set_width(200.));
+    advance(&mut rt, 0.3);
+    let row = element(&rt, &original);
+    let host = rt
+        .elements()
+        .into_iter()
+        .find(|e| e.path.starts_with(&row.path) && e.text.as_deref() == Some("dev-01"))
+        .unwrap();
+    assert!(!host.text_cut);
+    rt.pointer_move(host.rect[0] + 4., host.rect[1] + 4.);
+    advance(&mut rt, 1.);
+    let (help, _) = rt.help_tooltip().unwrap();
+    assert!(help.contains("caelum · VM dev-01 · feat/remote-checkout"));
     fill(
         &mut rt,
         &format!("remote-draft-{id}"),

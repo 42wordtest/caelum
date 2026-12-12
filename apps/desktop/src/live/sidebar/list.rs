@@ -59,12 +59,12 @@ fn list() -> El {
         .focus_group()
 }
 
-pub(super) fn flat(k: &Kit, items: Rc<Vec<Item>>, scoped: bool) -> El {
+pub(super) fn flat(k: &Kit, items: Rc<Vec<Item>>, scoped: bool, switcher: Option<&str>) -> El {
     let mut root = list();
     if !scoped && !matches!(items.first(), Some(Item::Header { .. })) {
         root = root.focus_follows();
     }
-    window(root, k, &items, 0..items.len(), None, scoped)
+    window(root, k, &items, 0..items.len(), None, scoped, switcher)
 }
 
 pub(super) fn threads(
@@ -82,13 +82,13 @@ pub(super) fn threads(
     while let Some(Item::Header {
         group,
         count,
-        resume,
+        folded,
     }) = items.get(i)
     {
-        let collapsed = resume.is_some();
+        let collapsed = folded.is_some();
         let rows = items.clone();
         let owner = group.clone();
-        let mut heading = group::header(l, group, *count, collapsed, current, k)
+        let mut heading = group::header(l, group, *count, folded.as_ref(), current, k)
             .on_key_preview(move |s, ev, tx| group::on_key(s, ev, tx, &rows, i));
         let mut tail = None;
         if let group::Group::Project(path) = group {
@@ -131,12 +131,13 @@ pub(super) fn threads(
                 i..end,
                 Some(group.clone()),
                 false,
+                None,
             );
             section = section.child(if let group::Group::Project(_) = group {
                 let active = group.current(current);
                 col()
                     .w_full()
-                    .pl(20.)
+                    .pl(18.)
                     .child(
                         el().w(1.)
                             .fill(if active {
@@ -165,6 +166,7 @@ fn window(
     range: Range<usize>,
     section: Option<group::Group>,
     scoped: bool,
+    switcher: Option<&str>,
 ) -> El {
     let keys = items.clone();
     let builders = items.clone();
@@ -172,6 +174,7 @@ fn window(
     let start = range.start;
     let grouped = matches!(items.first(), Some(Item::Header { .. }));
     let projects = matches!(section, Some(group::Group::Project(_)));
+    let switcher = switcher.map(str::to_owned);
     let kit = k.clone();
     root.growth(rune::GrowthSpec::default())
         .virtual_rows(
@@ -184,14 +187,26 @@ fn window(
                     Item::Header {
                         group,
                         count,
-                        resume,
-                    } => group::header(live(s), group, *count, resume.is_some(), None, &kit),
-                    Item::Thread(FeedSession::Local(index)) => {
-                        session::view(s, &kit, *index, i, builders.len(), projects)
-                    }
-                    Item::Thread(FeedSession::Vm(link)) => {
-                        vm::view(s, &kit, link, i, builders.len(), projects)
-                    }
+                        folded,
+                    } => group::header(live(s), group, *count, folded.as_ref(), None, &kit),
+                    Item::Thread(FeedSession::Local(index)) => session::view(
+                        s,
+                        &kit,
+                        *index,
+                        i,
+                        builders.len(),
+                        projects,
+                        switcher.as_deref(),
+                    ),
+                    Item::Thread(FeedSession::Vm(link)) => vm::view(
+                        s,
+                        &kit,
+                        link,
+                        i,
+                        builders.len(),
+                        projects,
+                        switcher.as_deref(),
+                    ),
                 };
                 if grouped {
                     let rows = builders.clone();

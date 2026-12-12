@@ -449,6 +449,7 @@ fn view(s: &Workspace, cx: &mut Cx<Workspace>) -> El {
         || theme::kit(dark),
         |live| theme::active(&live.app.preferences, dark),
     );
+    cx.help_look(theme::help_look(&k));
     let vercel = s
         .live
         .as_ref()

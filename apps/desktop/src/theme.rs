@@ -16,6 +16,22 @@ pub fn kit(dark: bool) -> Kit {
     appearance(dark, Preferences::DEFAULT_THEME_FAMILY, "theme")
 }
 
+pub(crate) fn help_look(k: &Kit) -> rune::HelpLook {
+    rune::HelpLook::system(k.dark)
+        .fill(k.c.surface_float)
+        .ink(k.c.text_base)
+        .ring(1., k.c.border_base)
+        .radius(k.radius.md)
+        .font(k.ty.small)
+        .padding(9., 6.)
+        .gap(8.)
+        .margin(8.)
+        .max_width(Some(340.))
+        .shadows(k.shadow_layers(&k.elevation.md))
+        .skip_delay(0.2)
+        .fade(0.1, 0.06, 1.)
+}
+
 pub(crate) fn row_title(k: &Kit) -> TextStyle {
     TextStyle {
         size: 13.0,
