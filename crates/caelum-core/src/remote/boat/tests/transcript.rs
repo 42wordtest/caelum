@@ -132,7 +132,10 @@ async fn a_call_without_an_id_requires_its_named_slot_and_displays_command_strea
         target.root.as_deref(),
         None,
     );
-    let source = lines.pop().unwrap().tool_source.unwrap();
+    let failed = lines.pop().unwrap();
+    assert_eq!(failed.speaker, Speaker::Tool(ToolState::Failed));
+    assert_eq!(lines[0].speaker, Speaker::Tool(ToolState::Complete));
+    let source = failed.tool_source.unwrap();
     for reordered in [false, true] {
         let calls = if reordered {
             json!([shell, read])

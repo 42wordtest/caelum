@@ -1,4 +1,4 @@
-//! Completed-turn work folding fixtures.
+//! Work grouped before and after the reply arrives.
 use crate::Workspace;
 
 pub(super) fn fold(s: &mut Workspace, name: &str) {
@@ -17,6 +17,7 @@ pub(super) fn fold(s: &mut Workspace, name: &str) {
             json!({"id":"work","type":"assistant","time":{"created":1000},"content":[
                 {"id":"think","type":"reasoning","text":"Check where the retry timer is armed, then verify the fallback before editing.","time":{"completed":3000}},
                 {"id":"read","type":"tool","name":"read","state":{"status":"completed","input":{"filePath":"src/retry.rs"},"content":[{"type":"text","text":"fn arm(session: &Session) { timer.arm(); }"}],"time":{"start":2000,"end":5000}}},
+                {"id":"test","type":"tool","name":"read_file","state":{"status":"completed","input":{"filePath":"tests/disconnect.rs"},"content":[{"type":"text","text":"assert!(session.fallback_available());"}],"time":{"start":3000,"end":6000}}},
                 {"id":"run","type":"tool","name":"bash","state":{"status":"completed","input":{"command":"cargo test retry"},"metadata":{"exit":0,"durationMs":48000},"content":[{"type":"text","text":"test result: ok. 18 passed; 0 failed"}],"time":{"start":6000,"end":54000}}},
                 {"id":"patch","type":"tool","name":"apply_patch","state":{"status":"completed","input":{"path":"src/retry.rs","patch":"@@ -42,3 +42,3 @@\n-    timer.arm();\n+    timer.arm_after_disconnect();"},"content":[{"type":"text","text":"Updated src/retry.rs"}],"time":{"start":55000,"end":74000}}},
                 {"id":"verify","type":"tool","name":"bash","state":{"status":"running","input":{"command":"cargo test --workspace"},"time":{"start":now.saturating_sub(12_000)},"content":[{"type":"text","text":"Compiling caelum-core…\nRunning retry tests…"}]}}

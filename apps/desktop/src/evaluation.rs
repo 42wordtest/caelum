@@ -758,7 +758,7 @@ pub fn scene(state: &mut Workspace, name: &str) {
         let session = &mut l.app.sessions[0];
         session.conversation = Default::default();
         session.conversation.history(Provider::OpenCode,&[json!({"id":"prompt","type":"user","text":"Restore native workspace parity and verify the interactions."}),json!({"id":"work","type":"assistant","content":[
-            {"id":"think","type":"reasoning","text":"Check the compact layout, preserve ownership, then verify the patch."},
+            {"id":"think","type":"reasoning","text":"Check the compact layout, preserve ownership, then verify the patch.","time":{"completed":1000}},
             {"id":"read","type":"tool","name":"read","state":{"status":"completed","input":{"filePath":"src/workspace.rs"},"content":[{"type":"text","text":"pub fn restore_draft(session: &mut Session) {\n    session.editor.focus();\n}"}],"time":{"start":1000,"end":1250}}},
             {"id":"run","type":"tool","name":"bash","state":{"status":"completed","input":{"command":"cargo test --workspace","timeout":120000},"metadata":{"exit":0},"content":[{"type":"text","text":"test result: ok. 190 passed; 0 failed"}],"time":{"start":2000,"end":4520}}},
             {"id":"patch","type":"tool","name":"apply_patch","state":{"status":"completed","input":{"path":"src/workspace.rs","patch":"@@ -1 +1 @@\n-restore();\n+restore_owned_draft();"},"content":[{"type":"text","text":"Updated src/workspace.rs"}],"time":{"start":4600,"end":4800}}}

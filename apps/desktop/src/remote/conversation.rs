@@ -8,7 +8,7 @@ use crate::{
 use caelum_core::remote::{Checkout, Job, Thread, Turn};
 use rune::{El, Key, ScrollPos, TextEdit, TextStyle, Tx, col, icon, row, text_input};
 use rune_kit::{ButtonVariant, Kit};
-use std::{cell::Cell, rc::Rc};
+use std::{cell::Cell, collections::HashSet, rc::Rc};
 
 #[derive(Default)]
 pub(super) struct Editors {
@@ -19,6 +19,7 @@ pub(super) struct Editors {
     pub(super) reading: Rc<Cell<ScrollPos>>,
     draft_scroll: Rc<Cell<ScrollPos>>,
     pub(super) summary: Option<String>,
+    pub(super) open_work: HashSet<String>,
 }
 
 pub(crate) fn focus(l: &mut Live) {

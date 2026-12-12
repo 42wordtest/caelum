@@ -20,9 +20,9 @@ fn fold_button(rt: &Runtime<Workspace>) -> ElementInfo {
             !element.exiting
                 && element.role == "button"
                 && element
-                    .label
+                    .key
                     .as_deref()
-                    .is_some_and(|label| label.starts_with("Worked for"))
+                    .is_some_and(|key| key.starts_with("live-work-fold-"))
         })
         .expect("folded work disclosure")
 }
@@ -31,7 +31,11 @@ fn fold_button(rt: &Runtime<Workspace>) -> ElementInfo {
 fn completed_work_collapses_and_toggles_in_both_directions() {
     let mut rt = design_runtime("work-fold", (1280.0, 1000.0));
     let button = fold_button(&rt);
-    assert_eq!(button.label.as_deref(), Some("Worked for 1m 13s"));
+    assert_eq!(
+        button.label.as_deref(),
+        Some("1 thought · 1 read · 2 tool calls")
+    );
+    assert!(visible_text(&rt, "1m 13s"));
     assert_eq!(button.expanded, Some(false));
     let key = button.key.clone().unwrap();
     let before = button.rect[1];
@@ -99,29 +103,68 @@ fn pre_expanded_work_can_collapse_without_losing_its_disclosure() {
 }
 
 #[test]
-fn active_work_and_failures_stay_visible() {
-    let live = design_runtime("work-fold-live", (1280.0, 1000.0));
-    assert!(
-        live.elements().iter().all(|element| {
-            element
-                .label
-                .as_deref()
-                .is_none_or(|label| !label.starts_with("Worked for"))
-        }),
-        "an unfinished turn must not collapse"
+fn live_groups_grow_in_place_and_keep_running_work_visible() {
+    use caelum_core::application::Provider;
+    let mut rt = design_runtime("work-fold-live", (800., 620.));
+    let button = fold_button(&rt);
+    let anchor = button.key.unwrap();
+    assert_eq!(
+        button.label.as_deref(),
+        Some("1 thought · 2 reads · 2 tool calls")
     );
-    for tool in ["read", "run", "patch", "verify"] {
-        assert!(
-            live.find(&format!("tool-0-opencode-tool-{tool}")).is_some(),
-            "{tool} should stay visible"
-        );
+    assert_eq!(button.expanded, Some(false));
+    for tool in ["read", "test", "run", "patch"] {
+        assert!(rt.find(&format!("tool-0-opencode-tool-{tool}")).is_none());
     }
+    assert!(visible_text(&rt, "Running retry tests"));
+    let running = "tool-0-opencode-tool-verify";
+    assert_eq!(
+        element(&rt, running).description.as_deref(),
+        Some("Running")
+    );
 
+    rt.update(|_, tx| tx.focus(&anchor, true));
+    key(&mut rt, Key::Text(" ".into()), Mods::default());
+    advance(&mut rt, 0.4);
+    assert_eq!(element(&rt, &anchor).expanded, Some(true));
+    assert!(element(&rt, &anchor).focused);
+    assert!(element(&rt, "tool-0-opencode-tool-read").rect[0] > button.rect[0]);
+    rt.update(|s, _| {
+        let c = &mut s.live.as_mut().unwrap().app.sessions[0].conversation;
+        c.apply(
+            Provider::OpenCode,
+            "session.tool.success",
+            &serde_json::json!({"id":"verify","name":"bash","_created":86000,"output":"Passed"}),
+        );
+    });
+    advance(&mut rt, 0.4);
+    assert_eq!(
+        element(&rt, &anchor).label.as_deref(),
+        Some("1 thought · 2 reads · 3 tool calls")
+    );
+    assert_eq!(element(&rt, &anchor).expanded, Some(true));
+    assert!(element(&rt, &anchor).focused);
+    key(&mut rt, Key::Text(" ".into()), Mods::default());
+    advance(&mut rt, 0.4);
+    assert_eq!(element(&rt, &anchor).expanded, Some(false));
+    assert!(rt.find(running).is_none());
+
+    click(&mut rt, "peaceful-mode-toggle");
+    advance(&mut rt, 0.3);
+    assert!(rt.find(&anchor).is_none());
+    click(&mut rt, "peaceful-mode-toggle");
+    advance(&mut rt, 0.3);
+    assert_eq!(element(&rt, &anchor).expanded, Some(false));
+}
+
+#[test]
+fn failures_stay_visible_beside_a_group() {
     let failed = design_runtime("work-fold-failed", (1280.0, 1000.0));
     assert_eq!(
         fold_button(&failed).label.as_deref(),
-        Some("Worked for 59.0s")
+        Some("1 thought · 1 read · 1 tool call")
     );
+    assert!(visible_text(&failed, "59.0s"));
     assert!(failed.find("tool-0-opencode-tool-failed").is_some());
     assert!(
         failed.elements().iter().any(|element| {

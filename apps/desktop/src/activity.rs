@@ -11,6 +11,8 @@ use caelum_core::application::{
 use rune::{El, col, icon, row, text};
 use rune_kit::{ButtonVariant, Kit, ScrollBar, glyphs};
 
+pub(crate) mod group;
+
 pub fn session_activity(
     s: &Workspace,
     index: usize,

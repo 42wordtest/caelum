@@ -11,6 +11,7 @@ pub(crate) const SCENES: &[Scene] = &[
     ("remote-creating", |s| remote::scene(s, "remote-creating")),
     ("remote-working", |s| remote::scene(s, "remote-working")),
     ("remote-trace", |s| crate::remote::scene(s, "remote-trace")),
+    ("remote-work", |s| remote::scene(s, "remote-work")),
     ("remote-setup-failed", |s| {
         crate::remote::scene(s, "remote-setup-failed")
     }),

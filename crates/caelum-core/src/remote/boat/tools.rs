@@ -17,7 +17,15 @@ pub(super) struct Call<'a> {
     pub id: Option<&'a str>,
     pub input: Option<&'a Value>,
     result: Option<&'a Value>,
+    command_result: Option<(i64, String, String)>,
     pub state: ToolState,
+}
+
+fn shell(name: &str) -> bool {
+    matches!(
+        name.to_ascii_lowercase().as_str(),
+        "bash" | "shell" | "commandexecution" | "exec_command"
+    )
 }
 
 impl<'a> Call<'a> {
@@ -34,8 +42,19 @@ impl<'a> Call<'a> {
         if name.trim().is_empty() && (result.is_none() || id.is_none()) {
             return None;
         }
+        // A nonzero exit can be the only failure signal. Mark it in the feed
+        // before the transcript decides which calls can be grouped.
+        let command_result = result
+            .filter(|_| shell(name))
+            .and_then(|r| r["content"].as_str())
+            .and_then(command_result);
         let state = match result {
-            Some(r) if r["is_error"] == true => ToolState::Failed,
+            Some(r)
+                if r["is_error"] == true
+                    || matches!(command_result, Some((code, ..)) if code != 0) =>
+            {
+                ToolState::Failed
+            }
             Some(_) => ToolState::Complete,
             None if tool.get("use").is_some() => ToolState::Running,
             None => ToolState::Reported,
@@ -45,6 +64,7 @@ impl<'a> Call<'a> {
             id,
             input: usage.get("input"),
             result,
+            command_result,
             state,
         })
     }
@@ -66,14 +86,10 @@ impl<'a> Call<'a> {
         }
     }
 
-    fn preview(&self) -> ToolOutput {
+    fn preview(self) -> ToolOutput {
         let mut clipped = false;
         let mut command = String::new();
-        let shell = matches!(
-            self.name.to_ascii_lowercase().as_str(),
-            "bash" | "shell" | "commandexecution" | "exec_command"
-        );
-        if shell {
+        if shell(self.name) {
             if let Some(s) = self
                 .input
                 .and_then(|i| i.get("command").or_else(|| i.get("cmd")))
@@ -83,11 +99,9 @@ impl<'a> Call<'a> {
             }
         }
         let mut output = String::new();
-        let mut state = self.state;
         if let Some(content) = self.result.and_then(|r| r.get("content")) {
             if let Some(text) = content.as_str() {
-                if let Some((code, stdout, stderr)) = shell.then(|| command_result(text)).flatten()
-                {
+                if let Some((code, stdout, stderr)) = self.command_result {
                     clipped |= append(&mut output, &stdout, MAX_OUTPUT);
                     if !stdout.is_empty() && !stdout.ends_with('\n') && !stderr.is_empty() {
                         clipped |= append(&mut output, "\n", MAX_OUTPUT);
@@ -98,9 +112,6 @@ impl<'a> Call<'a> {
                             clipped |= append(&mut output, "\n", MAX_OUTPUT);
                         }
                         clipped |= append(&mut output, &format!("Exit {code}"), MAX_OUTPUT);
-                    }
-                    if code != 0 {
-                        state = ToolState::Failed;
                     }
                 } else {
                     clipped |= append(&mut output, text, MAX_OUTPUT);
@@ -125,7 +136,7 @@ impl<'a> Call<'a> {
             command,
             output,
             clipped,
-            state,
+            state: self.state,
         }
     }
 }

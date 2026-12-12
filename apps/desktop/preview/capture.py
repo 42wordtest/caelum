@@ -72,6 +72,8 @@ interactions = {
     "checkpoint-restore": ("checkpoints", [{"t": 0.25, "key": "checkpoint-restore"}]),
     "context-usage-details": ("messages", [{"t": 0.25, "key": "context-usage"}]),
     "vm-tool-output": ("remote-trace", []),
+    "vm-work": ("remote-work", []),
+    "vm-work-expanded": ("remote-work", [{"t": 0.25, "key": "vm-work-checkout-example-summary"}, {"t": 0.5, "type": "move", "x": 0, "y": 0}]),
     "vm-reasoning-summary": ("remote-trace", [{"t": 0.2, "key": "vm-tool-checkout-example-test-call"}, {"t": 0.45, "key": "vm-summary-checkout-example-summary"}]),
     "vm-first-effort": ("remote-model-draft", [{"t": 0.1, "key": "vm-model-trigger"}, {"t": 0.24, "key": "model-tab-codex"}, {"t": 0.42, "key": "vm-model-item-example/reasoner"}, {"t": 0.58, "key": "vm-effort-trigger"}, {"t": 0.76, "key": "effort-stop-high"}]),
     "vm-first-model": ("remote-model-draft", [{"t": 0.2, "key": "vm-model-trigger"}, {"t": 0.4, "key": "vm-model-item-example/fast"}, {"t": 0.65, "key": "vm-model-trigger"}]),
@@ -551,9 +553,12 @@ EXPECTATIONS = {
     "mermaid-sequence": Expect(MERMAID),
     "mermaid-fallback": Expect(source=FALLBACK_SOURCE),
     "markdown-preview": Expect(MERMAID),
-    "work-fold": Expect((("button", "Worked for 1m 13s"),)),
-    "work-fold-expanded": Expect((("button", "Worked for 1m 13s"),)),
+    "work-fold": Expect((("button", "1 thought · 1 read · 2 tool calls"),), texts=("1m 13s",)),
+    "work-fold-expanded": Expect((("button", "1 thought · 1 read · 2 tool calls"), ("button", "Read src/retry.rs"))),
+    "work-fold-live": Expect((("button", "1 thought · 2 reads · 2 tool calls"),), texts=("cargo test --workspace",)),
     "work-fold-exit": Expect((("button", "Run cargo test retry"),)),
+    "vm-work": Expect((("button", "1 thought · 1 read · 1 tool call"),), collapsed="vm-work-checkout-example-summary"),
+    "vm-work-expanded": Expect((("button", "Reasoning summary"), ("button", "Bash · Completed"))),
 }
 # A cold font cache can outlast the first snapshot even with Rune's layout settling.
 READINESS_AT = ("1.6", "3.2", "6.4")

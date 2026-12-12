@@ -6,6 +6,17 @@ use caelum_core::remote::{
 
 const VM: &str = "checkout-example";
 
+fn thread(s: &mut Workspace) -> &mut caelum_core::remote::Thread {
+    &mut live_mut(s)
+        .app
+        .remote
+        .saved
+        .checkouts
+        .get_mut(VM)
+        .unwrap()
+        .thread
+}
+
 fn complete(rt: &mut Runtime<Workspace>, r: u64, result: Result<Outcome, String>) {
     rt.update(|s, _| live_mut(s).apply(Event::Completed(r, result.map(Reply::Remote))));
     advance(rt, 0.15);
@@ -42,6 +53,109 @@ fn has(rt: &Runtime<Workspace>, text: &str) -> bool {
     rt.elements()
         .iter()
         .any(|e| !e.exiting && e.text.as_deref().is_some_and(|s| s.contains(text)))
+}
+
+#[test]
+fn vm_work_groups_only_completed_steps_and_fetches_details_on_demand() {
+    let mut rt = design_runtime("", (800., 620.));
+    rt.update(|s, _| {
+        crate::remote::scene(s, "remote-work");
+        let lines = &mut thread(s).lines;
+        lines.insert(4, Line::new(Speaker::Tool(ToolState::Failed), "Lint"));
+        lines.insert(5, Line::new(Speaker::Tool(ToolState::Running), "Check"));
+    });
+    advance(&mut rt, 0.3);
+    let group = "vm-work-checkout-example-summary";
+    let summary = "vm-summary-checkout-example-summary";
+    let tool = "vm-tool-checkout-example-test-call";
+    assert_eq!(
+        element(&rt, group).label.as_deref(),
+        Some("1 thought · 1 read · 1 tool call")
+    );
+    assert!(rt.find(summary).is_none() && rt.find(tool).is_none());
+    assert!(has(&rt, "Lint") && has(&rt, "Check") && has(&rt, "health check test passed"));
+    click(&mut rt, group);
+    advance(&mut rt, 0.4);
+    assert!(
+        live_mut(&mut rt.state)
+            .app
+            .commands()
+            .iter()
+            .all(|(_, cmd)| !matches!(cmd, Command::Remote(Operation::InspectTool(..))))
+    );
+    click(&mut rt, summary);
+    advance(&mut rt, 0.4);
+    assert!(has(&rt, "exercise the same handler"));
+    click(&mut rt, tool);
+    let req = tool_read(&mut rt);
+    click(&mut rt, group);
+    complete(&mut rt, req, Ok(result("late output")));
+    assert!(live(&rt.state).app.remote.tool.is_none());
+    assert_eq!(element(&rt, group).expanded, Some(false));
+    click(&mut rt, group);
+    advance(&mut rt, 0.4);
+    assert_eq!(element(&rt, summary).expanded, Some(false));
+    assert_eq!(element(&rt, tool).expanded, Some(false));
+    assert!(!has(&rt, "late output"));
+    rt.update(|s, _| live_mut(s).app.preferences.peaceful_mode = true);
+    advance(&mut rt, 0.3);
+    assert!(rt.find(group).is_none() && rt.find(tool).is_none());
+    assert!(has(&rt, "Lint") && !has(&rt, "Check"));
+}
+
+#[test]
+fn vm_groups_preserve_an_open_result_and_toggle_independently_across_messages_and_threads() {
+    let mut rt = design_runtime("", (1280., 1000.));
+    let clipboard = rune::clipboard::memory();
+    rt.use_clipboard(&clipboard);
+    rt.update(|s, _| {
+        crate::remote::scene(s, "remote-trace");
+        thread(s).lines.push(Line {
+            key: Some("next".into()),
+            partial: true,
+            ..Line::new(Speaker::ReasoningSummary, "Checking the remaining routes.")
+        });
+    });
+    advance(&mut rt, 0.3);
+    let first = "vm-work-checkout-example-summary";
+    let second = "vm-work-checkout-example-route-0";
+    assert!(rt.find(first).is_none());
+    assert!(rt.find("vm-summary-checkout-example-next").is_some());
+    rt.update(|s, _| {
+        let lines = &mut thread(s).lines;
+        lines.last_mut().unwrap().partial = false;
+        lines.push(Line::new(Speaker::Codex, "The tests passed."));
+        lines.extend((0..3).map(|i| Line {
+            key: Some(format!("route-{i}")),
+            ..Line::new(Speaker::Tool(ToolState::Complete), "Read")
+        }));
+    });
+    advance(&mut rt, 0.4);
+    assert_eq!(element(&rt, first).expanded, Some(true));
+    assert_eq!(element(&rt, second).label.as_deref(), Some("3 reads"));
+    assert_eq!(element(&rt, second).expanded, Some(false));
+    click(&mut rt, second);
+    advance(&mut rt, 0.4);
+    assert_eq!(element(&rt, second).expanded, Some(true));
+    click(&mut rt, second);
+    click(&mut rt, "copy-vm-tool-checkout-example-test-call");
+    assert!(clipboard.text().unwrap().contains("1 passed; 0 failed"));
+    click(&mut rt, first);
+    click(&mut rt, first);
+    let lines = thread(&mut rt.state).lines.clone();
+    click(&mut rt, "vm-threads");
+    click(&mut rt, "new-vm-session");
+    rt.update(|s, _| thread(s).lines = lines);
+    advance(&mut rt, 0.3);
+    let owner = thread(&mut rt.state).editor_key(VM);
+    let other = format!("vm-work-{owner}-summary");
+    assert_eq!(element(&rt, &other).expanded, Some(false));
+    click(&mut rt, &other);
+    click(&mut rt, &other);
+    click(&mut rt, "vm-threads");
+    click(&mut rt, "vm-thread-checkout-example");
+    assert_eq!(element(&rt, first).expanded, Some(true));
+    assert_eq!(element(&rt, second).expanded, Some(false));
 }
 
 #[test]
@@ -103,16 +217,7 @@ fn quiet_thinking_and_tool_phases_use_real_activity_and_refresh_an_open_result()
     let mut rt = design_runtime("", (800., 620.));
     rt.update(|s, _| {
         crate::remote::scene(s, "remote-working");
-        live_mut(s)
-            .app
-            .remote
-            .saved
-            .checkouts
-            .get_mut(VM)
-            .unwrap()
-            .thread
-            .lines
-            .truncate(1);
+        thread(s).lines.truncate(1);
     });
     advance(&mut rt, 0.2);
     assert!(rt.find("remote-progress-checkout-example").is_some());

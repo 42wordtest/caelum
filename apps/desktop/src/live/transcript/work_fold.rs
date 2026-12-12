@@ -10,46 +10,37 @@ use caelum_core::application::{
 use rune::{El, col, row, text};
 use rune_kit::{Kit, glyphs};
 
-use crate::{Workspace, live::live_mut, quiet_button, ui};
+use crate::{
+    Workspace,
+    activity::group::{self, Disclosure, Step},
+    live::live_mut,
+    quiet_button, ui,
+};
 
-const MIN_FOLD_STEPS: usize = 3;
 const MAX_CACHED_FOLDS: usize = 16;
-pub(super) const KEY_PREFIX: &str = "work-fold-";
+const KEY_PREFIX: &str = "work-fold-";
 
 #[derive(Clone)]
 pub(crate) enum Row {
     Entry(Range<usize>),
-    FoldedWork {
-        start: usize,
-        key: String,
-        children: Vec<String>,
-        steps: usize,
-        duration_ms: Option<u64>,
-        expanded: bool,
-    },
+    Step(Range<usize>),
+    FoldedWork { start: usize, group: Disclosure },
 }
 
 impl Row {
     pub(super) fn start(&self) -> usize {
         match self {
-            Self::Entry(range) => range.start,
+            Self::Entry(range) | Self::Step(range) => range.start,
             Self::FoldedWork { start, .. } => *start,
         }
     }
 
     pub(super) fn len(&self) -> usize {
         match self {
-            Self::Entry(range) => range.len(),
+            Self::Entry(range) | Self::Step(range) => range.len(),
             // The expanded disclosure is a header row; its entries are rows of their own.
-            Self::FoldedWork {
-                steps, expanded, ..
-            } => {
-                if *expanded {
-                    0
-                } else {
-                    *steps
-                }
-            }
+            Self::FoldedWork { group, .. } if group.expanded() => 0,
+            Self::FoldedWork { group, .. } => group.counts.len(),
         }
     }
 }
@@ -58,81 +49,46 @@ pub(crate) fn key(session: &Session, entry: &Entry) -> String {
     format!("{KEY_PREFIX}{}", session.transcript_id(entry))
 }
 
-fn foldable_step(entries: &[Entry], range: &Range<usize>) -> bool {
+fn step(entries: &[Entry], range: &Range<usize>) -> Option<Step> {
     if range.len() != 1 {
-        return false;
+        return None;
     }
-    let Some(entry) = entries.get(range.start) else {
-        return false;
+    let entry = entries.get(range.start)?;
+    let kind = match entry.kind() {
+        EntryKind::Reasoning => Step::Thought,
+        EntryKind::Tool if !entry.background() => Step::tool(&entry.name)?,
+        _ => return None,
     };
-    if !matches!(entry.kind(), EntryKind::Tool | EntryKind::Reasoning)
-        || !entry.complete()
-        || entry.background()
-        || entry.name == "subagent"
-    {
-        return false;
-    }
-    matches!(
-        presentation::entry_outcome(entry),
-        Outcome::Success | Outcome::Neutral | Outcome::Unknown
-    )
+    (entry.complete()
+        && matches!(
+            presentation::entry_outcome(entry),
+            Outcome::Success | Outcome::Neutral | Outcome::Unknown
+        ))
+    .then_some(kind)
 }
 
-fn turn_finished(
-    entries: &[Entry],
-    rows: &[Range<usize>],
-    run_end: usize,
-    session: &Session,
-) -> bool {
-    let after = rows.get(run_end.saturating_sub(1)).map_or(0, |row| row.end);
-    let boundary = entries[after..]
-        .iter()
-        .position(|entry| entry.kind() == EntryKind::User)
-        .map_or(entries.len(), |offset| after + offset);
-    if boundary == entries.len() && session.working() {
-        return false;
-    }
-    let mut answer = false;
-    for entry in &entries[after..boundary] {
-        if !entry.complete() {
-            return false;
-        }
-        answer |= entry.kind() == EntryKind::Assistant && presentation::entry_visible(entry);
-    }
-    answer
-}
-
-fn duration(
-    entries: &[Entry],
-    rows: &[Range<usize>],
-    run: Range<usize>,
-    answer: Option<&Entry>,
-) -> Option<u64> {
-    let first = rows
-        .get(run.start)
-        .and_then(|row| entries.get(row.start))
-        .and_then(|entry| entry.started_at);
-    let end = rows
-        .get(run.end.saturating_sub(1))
-        .and_then(|row| entries.get(row.start))
-        .and_then(|entry| entry.metadata["ended"].as_u64())
+fn duration(entries: &[Entry], rows: &[Range<usize>], run: Range<usize>) -> Option<u64> {
+    // Parallel calls can finish out of order. Don't count the wait for a later prompt.
+    let steps = || rows[run.clone()].iter().map(|r| &entries[r.start]);
+    let first = steps().filter_map(|step| step.started_at).min();
+    let end = steps()
+        .filter_map(|step| step.metadata["ended"].as_u64())
+        .max()
         .or_else(|| {
-            answer.and_then(|entry| {
-                entry
-                    .started_at
-                    .or(entry.metadata["outputStartedAt"].as_u64())
-            })
+            let answer = entries.get(rows.get(run.end)?.start)?;
+            if answer.kind() != EntryKind::Assistant {
+                return None;
+            }
+            answer
+                .started_at
+                .or(answer.metadata["outputStartedAt"].as_u64())
         });
     if let Some((start, end)) = first.zip(end)
         && end > start
     {
         return Some(end - start);
     }
-    let summed: u64 = rows[run.clone()]
-        .iter()
-        .filter_map(|row| entries.get(row.start))
-        .filter_map(presentation::entry_duration)
-        .sum();
+    let summed: u64 = steps().filter_map(presentation::entry_duration).sum();
     (summed > 0).then_some(summed)
 }
 
@@ -143,48 +99,42 @@ pub(super) fn fold(
     session: &Session,
     index: usize,
 ) -> Vec<Row> {
+    // A running call can finish between two groups. Keep either disclosure or
+    // an individually opened result visible when those groups join.
+    let mut open = HashMap::<&str, Vec<&str>>::new();
+    for (owner, key) in expanded {
+        if *owner == index {
+            open.entry(key.strip_prefix(KEY_PREFIX).unwrap_or(key))
+                .or_default()
+                .push(key);
+        }
+    }
     let mut out = Vec::with_capacity(rows.len());
-    let mut i = 0;
-    while i < rows.len() {
-        if !foldable_step(entries, &rows[i]) {
-            out.push(Row::Entry(rows[i].clone()));
-            i += 1;
+    for (run, counts) in group::runs(rows, |r| step(entries, r)) {
+        let Some(counts) = counts else {
+            out.extend(rows[run].iter().cloned().map(Row::Entry));
             continue;
-        }
-        let mut end = i + 1;
-        while end < rows.len() && foldable_step(entries, &rows[end]) {
-            end += 1;
-        }
-        if end - i >= MIN_FOLD_STEPS && turn_finished(entries, rows, end, session) {
-            let run = i..end;
-            let start = rows[i].start;
-            let key = key(session, &entries[start]);
-            let children: Vec<_> = rows[run.clone()]
-                .iter()
-                .filter_map(|row| entries.get(row.start))
-                .map(|entry| session.transcript_id(entry).into_owned())
-                .collect();
-            let open = expanded.contains(&(index, key.clone()))
-                || children
-                    .iter()
-                    .any(|child| expanded.contains(&(index, child.clone())));
-            let answer = rows.get(end).and_then(|row| entries.get(row.start));
-            out.push(Row::FoldedWork {
-                start,
-                key,
-                children,
-                steps: run.len(),
-                duration_ms: duration(entries, rows, run.clone(), answer),
-                expanded: open,
-            });
-            if open {
-                out.extend(rows[run].iter().cloned().map(Row::Entry));
+        };
+        let start = rows[run.start].start;
+        let mut open_keys = Vec::new();
+        if !open.is_empty() {
+            for r in &rows[run.clone()] {
+                if let Some(keys) = open.get(session.transcript_id(&entries[r.start]).as_ref()) {
+                    open_keys.extend(keys.iter().map(|k| (*k).to_owned()));
+                }
             }
-            i = end;
-            continue;
         }
-        out.extend(rows[i..end].iter().cloned().map(Row::Entry));
-        i = end;
+        let group = Disclosure {
+            key: key(session, &entries[start]),
+            counts,
+            duration_ms: duration(entries, rows, run.clone()),
+            open_keys,
+        };
+        let expanded = group.expanded();
+        out.push(Row::FoldedWork { start, group });
+        if expanded {
+            out.extend(rows[run].iter().cloned().map(Row::Step));
+        }
     }
     out
 }
@@ -203,7 +153,6 @@ struct Cached {
 #[derive(Hash, PartialEq, Eq)]
 struct CacheKey {
     rows_generation: u64,
-    working: bool,
     entries_len: usize,
     entries_ptr: usize,
     raw_rows_ptr: usize,
@@ -223,7 +172,6 @@ impl Cache {
     ) -> (Rc<Vec<Row>>, u64) {
         let key = CacheKey {
             rows_generation: session.conversation.rows_generation(),
-            working: session.working(),
             entries_len: session.conversation.entries.len(),
             entries_ptr: session.conversation.entries.as_ptr() as usize,
             raw_rows_ptr: Rc::as_ptr(raw_rows) as usize,
@@ -249,9 +197,8 @@ impl Cache {
         for row in rows.iter() {
             row.start().hash(&mut version);
             row.len().hash(&mut version);
-            if let Row::FoldedWork { key, expanded, .. } = row {
-                key.hash(&mut version);
-                expanded.hash(&mut version);
+            if let Row::FoldedWork { group, .. } = row {
+                group.key.hash(&mut version);
             }
         }
         let version = version.finish();
@@ -283,77 +230,15 @@ fn expanded_hash(index: usize, expanded: &HashSet<(usize, String)>) -> u64 {
     hash
 }
 
-pub(super) fn folded_row(
-    index: usize,
-    work: &Row,
-    padding: f32,
-    prefix: &str,
-    density: crate::theme::Density,
-    k: &Kit,
-) -> El {
-    let Row::FoldedWork {
-        key,
-        children,
-        steps,
-        duration_ms,
-        expanded,
-        ..
-    } = work
-    else {
-        return col();
-    };
-    let label = match duration_ms {
-        Some(ms) => format!("Worked for {}", presentation::duration(*ms)),
-        None => "Worked".into(),
-    };
-    let anchor = format!("{prefix}-{key}");
-    let help = if *expanded {
-        "Hide intermediate steps".to_owned()
+pub(super) fn toggle(s: &mut Workspace, index: usize, group: &Disclosure) {
+    let set = &mut live_mut(s).expanded;
+    if group.expanded() {
+        for key in &group.open_keys {
+            set.remove(&(index, key.clone()));
+        }
     } else {
-        format!(
-            "Show {steps} intermediate step{}",
-            if *steps == 1 { "" } else { "s" }
-        )
-    };
-    let toggle_key = key.clone();
-    let children = children.clone();
-    let open = *expanded;
-    let button = k
-        .interactive(
-            row()
-                .center_y()
-                .gap(6.0)
-                .px(6.0)
-                .py(4.0)
-                .radius(6.0)
-                .child(text(&label).font(k.ty.small_medium).color(k.c.text_muted))
-                .child(ui::disclosure(*expanded, k)),
-        )
-        .key(anchor.clone())
-        .role("button")
-        .label(&label)
-        .description(&help)
-        .help(&help)
-        .expanded(*expanded)
-        .focusable(true)
-        .focus_ring(1.5, 0.0, k.c.border_focus)
-        .on_press_tx(move |s: &mut Workspace, tx| {
-            tx.keep_on_screen(anchor.clone());
-            let set = &mut live_mut(s).expanded;
-            if open {
-                set.remove(&(index, toggle_key.clone()));
-                for child in &children {
-                    set.remove(&(index, child.clone()));
-                }
-            } else {
-                set.insert((index, toggle_key.clone()));
-            }
-        });
-    col()
-        .w_full()
-        .px(padding)
-        .py(density.folded_py)
-        .child(button)
+        set.insert((index, group.key.clone()));
+    }
 }
 
 pub(super) fn dismissible_notice(
@@ -480,14 +365,10 @@ mod tests {
             index,
         );
         assert_eq!(folded.len(), 3);
+        assert_eq!(folded[1].len(), 4);
         assert!(matches!(
             &folded[1],
-            Row::FoldedWork {
-                steps: 4,
-                duration_ms: Some(73000),
-                expanded: false,
-                ..
-            }
+            Row::FoldedWork { group, .. } if group.duration_ms == Some(73000)
         ));
 
         expanded.insert((index, key(session, &session.conversation.entries[1])));
@@ -499,14 +380,8 @@ mod tests {
             index,
         );
         assert_eq!(open.len(), 7);
-        assert!(matches!(
-            &open[1],
-            Row::FoldedWork {
-                steps: 4,
-                expanded: true,
-                ..
-            }
-        ));
+        assert_eq!(open[1].len(), 0);
+        assert!(open[2..6].iter().all(|row| matches!(row, Row::Step(_))));
         assert_eq!(
             open[2..6].iter().map(Row::start).collect::<Vec<_>>(),
             vec![1, 2, 3, 4]
@@ -555,7 +430,7 @@ mod tests {
                         session,
                         index,
                     );
-                    assert!(matches!(&folded[1], Row::FoldedWork { steps: 3, .. }));
+                    assert_eq!(folded[1].len(), 3);
                     assert_eq!(folded[2].start(), 4);
                     assert!(
                         presentation::entry_outcome(&session.conversation.entries[4])
@@ -574,7 +449,7 @@ mod tests {
                 session,
                 index,
             );
-            assert!(matches!(&folded[1], Row::FoldedWork { steps: 3, .. }));
+            assert_eq!(folded[1].len(), 3);
             assert_eq!(folded[2].start(), 4);
             assert_eq!(
                 presentation::entry_outcome(&session.conversation.entries[4]),
@@ -584,30 +459,64 @@ mod tests {
     }
 
     #[test]
-    fn active_work_stays_visible_until_the_turn_finishes() {
+    fn out_of_order_results_join_open_groups_without_hiding_an_inspected_step() {
         let entries = vec![
             Entry::new("prompt".into(), EntryKind::User, "Fix it".into(), true),
             tool("read", 1000, 2000),
             tool("run", 3000, 4000),
             tool("patch", 5000, 6000),
+            Entry::new(
+                "opencode-tool-slow".into(),
+                EntryKind::Tool,
+                String::new(),
+                false,
+            ),
+            tool("check", 7000, 8000),
+            tool("lint", 8000, 9000),
+            tool("test", 9000, 10000),
         ];
-        let mut running = Entry::new("verify".into(), EntryKind::Tool, String::new(), false);
-        running.name = "bash".into();
-        running.started_at = Some(7000);
-        let mut entries = entries;
-        entries.push(running);
         let (mut app, index) = app(entries);
         app.sessions[index].conversation.set_working(true);
         let session = &app.sessions[index];
         let raw = rows(&session.conversation.entries);
-        let folded = fold(
+        let expanded = HashSet::from([
+            (index, key(session, &session.conversation.entries[5])),
+            (index, "test".to_owned()),
+        ]);
+        let before = fold(
             &session.conversation.entries,
             &raw,
-            &HashSet::new(),
+            &expanded,
             session,
             index,
         );
-        assert!(folded.iter().all(|row| matches!(row, Row::Entry(_))));
+        assert_eq!(
+            before.iter().map(Row::len).collect::<Vec<_>>(),
+            [1, 3, 1, 0, 1, 1, 1]
+        );
+        assert_eq!(before[2].start(), 4);
+        app.sessions[index].conversation.apply(
+            Provider::OpenCode,
+            "session.tool.success",
+            &json!({"id":"slow","name":"bash","_created":14000}),
+        );
+        let session = &app.sessions[index];
+        let after = fold(
+            &session.conversation.entries,
+            &raw,
+            &expanded,
+            session,
+            index,
+        );
+        let Row::FoldedWork { group, .. } = &after[1] else {
+            panic!()
+        };
+        assert_eq!(group.duration_ms, Some(13000));
+        assert_eq!(group.open_keys.len(), 2);
+        assert_eq!(
+            after[2..].iter().map(Row::start).collect::<Vec<_>>(),
+            [1, 2, 3, 4, 5, 6, 7]
+        );
     }
 
     #[test]
@@ -628,7 +537,7 @@ mod tests {
         let (open, open_version) = cache.get_or_build(index, session, &raw, 7, &expanded);
         assert!(!Rc::ptr_eq(&first, &open));
         assert_ne!(first_version, open_version);
-        assert!(matches!(open[1], Row::FoldedWork { expanded: true, .. }));
+        assert_eq!(open[1].len(), 0);
         let (open_again, open_again_version) =
             cache.get_or_build(index, session, &raw, 7, &expanded);
         assert!(Rc::ptr_eq(&open, &open_again));
@@ -648,7 +557,7 @@ mod tests {
     }
 
     #[test]
-    fn live_idle_transitions_invalidate_folds_without_rebuilding_raw_rows_or_other_sessions() {
+    fn live_idle_transitions_keep_the_same_groups_and_do_not_rebuild_other_sessions() {
         let mut entries = vec![Entry::new(
             "prompt".into(),
             EntryKind::User,
@@ -682,7 +591,7 @@ mod tests {
         assert!(app.sessions[index].conversation.entries.len() > 32);
         let (live, live_version) =
             folds.get_or_build(index, &app.sessions[index], &raw, rows_hash, &expanded);
-        assert!(live.iter().all(|row| matches!(row, Row::Entry(_))));
+        assert_eq!(live[1].len(), 34);
         let (same_raw, same_hash) = rows_cache.get_or_build(index, &app.sessions[index], false);
         assert!(Rc::ptr_eq(&raw, &same_raw));
         assert_eq!(rows_hash, same_hash);
@@ -706,9 +615,8 @@ mod tests {
         assert_eq!(rows_hash, idle_hash);
         let (idle, idle_version) =
             folds.get_or_build(index, &app.sessions[index], &idle_raw, idle_hash, &expanded);
-        assert!(!Rc::ptr_eq(&live, &idle));
-        assert_ne!(live_version, idle_version);
-        assert!(matches!(idle[1], Row::FoldedWork { steps: 34, .. }));
+        assert!(Rc::ptr_eq(&live, &idle));
+        assert_eq!(live_version, idle_version);
 
         let (other_again, other_again_version) = folds.get_or_build(
             other,
@@ -731,7 +639,7 @@ mod tests {
             active_hash,
             &expanded,
         );
-        assert_ne!(idle_version, active_version);
-        assert!(active.iter().all(|row| matches!(row, Row::Entry(_))));
+        assert_eq!(idle_version, active_version);
+        assert!(Rc::ptr_eq(&idle, &active));
     }
 }

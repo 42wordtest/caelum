@@ -139,10 +139,10 @@ pub fn transcript_for(
                     }
                     let session = &crate::live::live(s).app.sessions[index];
                     match keys.get(row - 1) {
-                        Some(FoldedRow::FoldedWork { key, .. }) => {
-                            format!("{prefix}-fold-row-{index}-{key}").into()
+                        Some(FoldedRow::FoldedWork { group, .. }) => {
+                            format!("{prefix}-fold-row-{index}-{}", group.key).into()
                         }
-                        Some(FoldedRow::Entry(range)) => {
+                        Some(FoldedRow::Entry(range) | FoldedRow::Step(range)) => {
                             match session.conversation.entries.get(range.start) {
                                 Some(entry) => format!(
                                     "{prefix}-entry-{index}-{}",
@@ -156,40 +156,46 @@ pub fn transcript_for(
                     }
                 },
                 move |s: &Workspace, row| {
-                    if let Some(work @ FoldedRow::FoldedWork { .. }) =
-                        row.checked_sub(1).and_then(|i| rows.get(i))
-                    {
-                        return work_fold::folded_row(index, work, padding, prefix, density, &kit);
+                    let item = row.checked_sub(1).and_then(|i| rows.get(i));
+                    let entries = match item {
+                        Some(FoldedRow::FoldedWork { group, .. }) => {
+                            return group.view(
+                                &kit,
+                                padding,
+                                density,
+                                format!("{prefix}-{}", group.key),
+                                move |s, group| work_fold::toggle(s, index, group),
+                            );
+                        }
+                        Some(FoldedRow::Entry(range) | FoldedRow::Step(range)) => {
+                            Some(range.clone())
+                        }
+                        None => (row != 0).then_some(usize::MAX..usize::MAX),
+                    };
+                    let body =
+                        timeline_row(s, &kit, reduced, padding, prefix, index, density, entries);
+                    if matches!(item, Some(FoldedRow::Step(_))) {
+                        crate::activity::group::nested(body, padding, density, &kit)
+                    } else {
+                        body
                     }
-                    timeline_row(
-                        s,
-                        &kit,
-                        reduced,
-                        padding,
-                        prefix,
-                        index,
-                        density,
-                        (row != 0).then(|| match rows.get(row - 1) {
-                            Some(FoldedRow::Entry(range)) => range.clone(),
-                            _ => usize::MAX..usize::MAX,
-                        }),
-                    )
                 },
             )
             .virtual_rows_version(version.finish())
             .on_visible_rows(move |s: &mut Workspace, range| {
-                let positions: Vec<_> = range
-                    .filter_map(|row| {
-                        row.checked_sub(1)
-                            .and_then(|i| visible.get(i))
-                            .map(FoldedRow::start)
-                    })
+                let mut mounted = range
+                    .filter_map(|row| visible.get(row.checked_sub(1)?))
+                    .peekable();
+                let first = mounted.peek().map(|row| row.start());
+                // A disclosure locates the current prompt but has no media or patch of its own.
+                let positions: Vec<_> = mounted
+                    .filter(|row| !matches!(row, FoldedRow::FoldedWork { .. }))
+                    .map(FoldedRow::start)
                     .collect();
                 let l = s.live.as_mut().unwrap();
                 let entries = &l.app.sessions[index].conversation.entries;
-                let current = positions
-                    .first()
-                    .and_then(|i| entries.get(..=*i))
+                let current = first
+                    .and_then(|i| entries.get(..=i))
                     .and_then(|loaded| {
                         loaded.iter().rev().find(|e| {
                             e.kind() == EntryKind::User

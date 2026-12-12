@@ -155,11 +155,16 @@ The duration beside the agent below a completed response measures elapsed time f
 original message through completion, including thinking, tool work and retries.
 Restored responses use the original prompt's timestamp; loading earlier messages
 fills in the duration when that prompt is outside the current history page.
-Responses, thinking, typed Read/Run/Patch rows and shell activity
-appear in the transcript with tool-specific icons, status and timing. Active labels
-use a quiet left-to-right shimmer. Click a disclosure row or focus it and press
-Space to reveal output and errors. Raw input arguments are omitted; the command,
-filename or query stays in the heading. Successful commands show a tick, while
+
+After three consecutive steps finish, the transcript groups them in a row like
+[**1 thought · 2 reads · 2 tool calls**](design/previews/rune-dark-work-fold-live-small.png).
+The counts update as work finishes. Running, failed and interrupted calls stay
+visible, as do background commands and subagents. Click the row or focus it and
+press Space to [see each step](design/previews/rune-light-work-fold-expanded.png).
+
+Each step shows its status and timing. Active labels use a quiet left-to-right
+shimmer. Expand a step to see its output and errors. The heading shows the
+command, filename or query and omits raw arguments. Successful commands show a tick, while
 non-zero exit codes remain visible. Expanded results use a flat, lightly ruled
 surface with selectable monospace text; file reads use syntax highlighting when
 the language is recognised. The open icon beside the heading opens the file.

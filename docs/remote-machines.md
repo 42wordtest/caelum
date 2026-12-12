@@ -392,10 +392,13 @@ Your draft stays in the editor, and earlier replies keep their original provider
 ### See what the agent is doing
 
 Look in the VM transcript while a turn runs. **Working on VM…** means the turn
-is active but hasn’t reported a more specific action. Tool calls show their
-name, status and, when available, the file or executable. Click a tool row to
-see its command and text result or error. An open call updates when its result
-arrives. You can reopen it after restarting Caelum as long as Boat retains the
+is active but hasn’t reported a more specific action. Three or more consecutive
+completed steps share a row. [Expand the row](design/previews/rune-dark-vm-work-expanded-small.png)
+to see the individual steps. Running and failed calls stay visible.
+
+Tool calls show their name, status and, when available, the file or executable.
+Click a tool row to see its command and text result or error. An open call updates
+when its result arrives. You can reopen it after restarting Caelum as long as Boat retains the
 event. Older saved rows without an event reference show their summary only.
 
 ![An expanded VM tool call with its command and test output](design/previews/rune-light-vm-tool-output-small.png)

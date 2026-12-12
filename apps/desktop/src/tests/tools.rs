@@ -205,6 +205,8 @@ fn tool_details_are_output_first_and_keep_failures_visible() {
     let mut rt = design_runtime("tools-collapsed", (1280.0, 1000.0));
     let clipboard = rune::clipboard::memory();
     rt.use_clipboard(&clipboard);
+    click(&mut rt, "live-work-fold-opencode-work-reasoning-0");
+    advance(&mut rt, 0.4);
     click(&mut rt, "tool-0-opencode-tool-run");
     assert!(element(&rt, "tool-0-opencode-tool-run").expanded.unwrap());
     assert!(!rt.elements().iter().any(|e| {
@@ -422,10 +424,17 @@ fn compaction_milestones_stream_expand_copy_and_survive_history_refresh() {
 fn default_patch_previews_are_lazy_and_explicit_collapse_survives_stream_updates() {
     let app = spec();
     let mut state = crate::evaluation::design();
-    crate::evaluation::scene(&mut state, "tools");
-    state.live.as_mut().unwrap().expanded.clear();
+    crate::evaluation::scene(&mut state, "tools-collapsed");
+    // Even the first step, which anchors the disclosure, stays lazy until opened.
+    state.live.as_mut().unwrap().app.sessions[0]
+        .conversation
+        .entries[1..]
+        .rotate_right(1);
     let mut rt = Runtime::new(state, app.view, (1280.0, 1000.0), Env::new(true, 1.0));
     rt.poll = app.poll;
+    advance(&mut rt, 0.5);
+    assert!(rt.state.live.as_ref().unwrap().patches.is_empty());
+    click(&mut rt, "live-work-fold-opencode-tool-patch");
     advance(&mut rt, 0.5);
     let l = rt.state.live.as_ref().unwrap();
     let id = l.app.sessions[0]
