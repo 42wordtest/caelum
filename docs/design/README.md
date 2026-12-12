@@ -157,6 +157,11 @@ close and open folders, type to jump to a name, and press Enter to open a file.
 One file shares a toolbar with its preview actions. Opening a second file adds
 a tab strip. Drag the handle above the preview to resize it or double-click to reset.
 
+[Images](previews/rune-dark-files-image.png) fit below the tabs. Copy and Expand
+sit beside Refresh, with zoom controls below the image even in a
+[narrow window](previews/rune-light-files-image-small.png). SVG files also
+offer a source view.
+
 Press ⌘P to search **Paths** or ⇧⌘F to find **Text** in this checkout.
 Use ↑/↓ to choose a result and Enter to open it at the matching line.
 Escape clears the search and reveals the file in the tree.

@@ -48,6 +48,7 @@ pub(super) struct Browser {
     tree: tree::Tree,
     search: search::Search,
     height: f32,
+    pub(super) viewport: crate::media::Viewport,
 }
 
 pub(crate) fn context_project(l: &Live) -> Option<String> {
@@ -215,10 +216,7 @@ pub(super) fn refresh_project(l: &mut Live, project: &str) {
         .get(project)
         .and_then(|checkout| checkout.selected_file.clone())
     {
-        l.app.task(Task::File {
-            project: project.into(),
-            path,
-        });
+        l.app.task(Task::file_preview(project, &path));
     }
     refresh_tree(&mut l.app, project);
 }
@@ -237,6 +235,17 @@ fn refresh_tree(app: &mut Application, project: &str) {
     }
 }
 
+fn has_cached_files(app: &Application, project: &str, checkout: &Checkout) -> bool {
+    !checkout.directories.is_empty()
+        || !checkout.files.is_empty()
+        || checkout.search.is_some()
+        || checkout.selected_file.as_ref().is_some_and(|path| {
+            app.services
+                .images
+                .contains_key(&(project.into(), path.clone()))
+        })
+}
+
 pub(super) fn controls(l: &Live, k: &Kit) -> Option<El> {
     let project = context_project(l)?;
     let checkout = l.app.services.checkouts.get(&project)?;
@@ -248,11 +257,7 @@ pub(super) fn controls(l: &Live, k: &Kit) -> Option<El> {
         .files
         .get(&project)
         .is_some_and(|f| !f.expanded.is_empty());
-    if l.panels.screen == Screen::Remote
-        && checkout.directories.is_empty()
-        && checkout.files.is_empty()
-        && checkout.search.is_none()
-    {
+    if l.panels.screen == Screen::Remote && !has_cached_files(&l.app, &project, checkout) {
         return None;
     }
     Some(
@@ -332,10 +337,12 @@ pub(super) fn boat(s: &Workspace, k: &Kit) -> El {
         );
     }
     let project = caelum_core::remote::native::project_key(id);
-    let cached =
-        l.app.services.checkouts.get(&project).is_some_and(|c| {
-            !c.directories.is_empty() || !c.files.is_empty() || c.search.is_some()
-        });
+    let cached = l
+        .app
+        .services
+        .checkouts
+        .get(&project)
+        .is_some_and(|c| has_cached_files(&l.app, &project, c));
     let connected = caelum_core::remote::native::lane(&project)
         .and_then(|lane| l.native.status(lane))
         .is_some_and(|status| matches!(status, caelum_core::remote::native::Status::Connected));
@@ -401,20 +408,10 @@ fn files_at(s: &Workspace, k: &Kit, project: &str) -> El {
     let Some(path) = &checkout.selected_file else {
         return browser.child(tabs(s, k, project, checkout));
     };
-    let file = checkout.files.get(path);
-    let document = live.panels.documents.get(&(project.into(), path.clone()));
-    // A single file lends its tab to the preview toolbar. Keep it reachable
-    // while the reader loads, too, so a slow remote read can still be closed.
-    if !checkout.tabs.is_empty()
-        && (checkout.tabs.len() > 1 || file.is_none() || document.is_none())
-    {
+    if checkout.tabs.len() > 1 {
         browser = browser.child(tabs(s, k, project, checkout).mb(4.));
     }
-    browser.child(match (file, document) {
-        (None, _) => ui::skeleton("Loading preview", 4, k),
-        (_, None) => super::label("Preparing file…", k),
-        (Some(file), Some(doc)) => preview::file(s, k, project, path, file, doc),
-    })
+    browser.child(preview::selected(s, k, project, path))
 }
 
 fn tabs(s: &Workspace, k: &Kit, project: &str, checkout: &Checkout) -> El {

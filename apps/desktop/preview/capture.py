@@ -361,7 +361,7 @@ interactions = {
     ]),
 }
 scenes += ("worktree-create", "shell-output", "shells-many", "messages", "archive", "overview", "overview-empty", "overview-blocked", "overview-long", "overview-stale")
-scenes += ("composer-options", "composer-commands", "composer-long-command", "composer-split", "files-tabs", "files-browse", "files-search", "tools-collapsed", "merge-ready", "merge-blocked", "merge-pending", "merge-conflicts", "merge-behind", "merge-draft", "merge-merged", "merge-closed")
+scenes += ("composer-options", "composer-commands", "composer-long-command", "composer-split", "files-tabs", "files-image", "files-browse", "files-search", "tools-collapsed", "merge-ready", "merge-blocked", "merge-pending", "merge-conflicts", "merge-behind", "merge-draft", "merge-merged", "merge-closed")
 scenes += ("terminal", "vercel-solo", "vercel-workspace", "thread-tabs", "thread-catchup")
 scenes += ("merge-auto-enabled", "merge-auto-error")
 scenes += ("overview-cached", "overview-image")
@@ -414,6 +414,7 @@ class Expect(NamedTuple):
 
 MERMAID = (("figure", "Mermaid"), ("img", "Mermaid diagram"))
 FALLBACK_SOURCE = "flowchart LR\n  A -->"
+FILE_IMAGE = "black-hole-ascii-dark-background.png"
 EXPECTATIONS = {
     "terminal-single": Expect((("tab", "Terminal 1"), ("log", "Terminal output")), texts=("$ git status",)),
     "composer-agent": Expect((("option", "Build"), ("option", "Plan"), ("option", "Orchestrator"))),
@@ -461,6 +462,10 @@ EXPECTATIONS = {
     ),
     "file-switcher": Expect((("menu", "Open files"), ("menuitemcheckbox", "independent_session_workspace.rs"))),
     "files-tree": Expect((("tree", "Project files"), ("treeitem", "src/main.rs"), ("separator", "Resize file tree")), texts=("workspace.rs", "M")),
+    "files-image": Expect(
+        (("treeitem", f"assets/{FILE_IMAGE}"), ("tab", "src/main.rs"), ("tab", f"assets/{FILE_IMAGE}"),
+         ("img", FILE_IMAGE), ("group", "Zoom"), ("button", "Expand")),
+    ),
     "files-browse": Expect((("tree", "Project files"), ("treeitem", "apps/desktop/src/panels/files/tree.rs")), texts=("preview.rs", "M", "A")),
     "files-search": Expect((("button", "src/main.rs:7"), ("button", "Clear search")), texts=("Workspace::restore",)),
     "vm-session-sidebar": Expect(

@@ -562,14 +562,3 @@ fn update_summary(session: &mut Session, summary: Summary, request: u64) {
         session.options.agent = summary.options.agent;
     }
 }
-
-fn is_image(path: &str) -> bool {
-    matches!(
-        std::path::Path::new(path)
-            .extension()
-            .and_then(|e| e.to_str())
-            .map(str::to_ascii_lowercase)
-            .as_deref(),
-        Some("png" | "jpg" | "jpeg" | "gif" | "webp" | "avif" | "bmp" | "ico")
-    )
-}

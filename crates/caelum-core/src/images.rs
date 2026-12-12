@@ -4,6 +4,21 @@ use base64::{engine::general_purpose::STANDARD, Engine};
 
 pub(crate) const MAX_IMAGE_BYTES: u64 = 10 * 1024 * 1024;
 
+pub(crate) fn is_raster_path(path: &str) -> bool {
+    // Task::Image also accepts media sources. A file name must never select those readers.
+    if path.contains("://") || path.starts_with("data:") || path.starts_with("opencode-media:") {
+        return false;
+    }
+    matches!(
+        std::path::Path::new(path)
+            .extension()
+            .and_then(|e| e.to_str())
+            .map(str::to_ascii_lowercase)
+            .as_deref(),
+        Some("png" | "jpg" | "jpeg" | "gif" | "webp" | "avif" | "bmp" | "ico")
+    )
+}
+
 pub(crate) fn read(reader: impl Read) -> Result<Vec<u8>, String> {
     let mut bytes = Vec::new();
     reader

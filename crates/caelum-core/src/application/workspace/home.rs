@@ -1,8 +1,6 @@
 //! A saved, session-independent starting point. Requests never select a conversation.
-use super::{is_image, Pending, Session, Workspace};
-use crate::application::{
-    Attachment, AttachmentKind, Command, Options, Provider, Reply, Scope, Task, TaskReply,
-};
+use super::{Pending, Session, Workspace};
+use crate::application::{Attachment, Command, Options, Provider, Reply, Scope, Task, TaskReply};
 use serde::{Deserialize, Serialize};
 
 #[cfg(test)]
@@ -225,23 +223,13 @@ impl Workspace {
             .home
             .draft
             .project
-            .clone()
+            .as_deref()
             .filter(|_| self.home_project_available())
         else {
             self.home.error = Some("Choose a project before attaching files".into());
             return;
         };
-        let task = if is_image(&path) {
-            Task::Image {
-                project,
-                source: path.clone(),
-            }
-        } else {
-            Task::File {
-                project,
-                path: path.clone(),
-            }
-        };
+        let task = Task::file_preview(project, &path);
         self.home_attachment(path, task);
     }
 
@@ -310,12 +298,7 @@ impl Workspace {
                     Ok(Reply::Task(TaskReply::File(file))) => {
                         Attachment::new(file.path, file.content, None, file.truncated)
                     }
-                    Ok(Reply::Task(TaskReply::Image(data))) => {
-                        let mut attachment = Attachment::new(name, String::new(), None, false);
-                        attachment.kind = AttachmentKind::Image;
-                        attachment.content = data;
-                        attachment
-                    }
+                    Ok(Reply::Task(TaskReply::Image(data))) => Attachment::image_data(name, data),
                     other => {
                         self.home.error = Some(format!(
                             "Could not attach {name}: {}",

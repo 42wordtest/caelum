@@ -23,7 +23,7 @@ pub fn key(state: &mut DiffState, ev: &rune::KeyEvent, tx: &mut rune::Tx) -> boo
     }
 }
 
-/// How the Files preview draws a document: its source or rendered Markdown.
+/// How the Files preview draws a document: its source or rendered contents.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub enum FileView {
     #[default]
@@ -102,6 +102,12 @@ pub fn markdown_path(path: &str) -> bool {
         .is_some_and(|extension| {
             extension.eq_ignore_ascii_case("md") || extension.eq_ignore_ascii_case("markdown")
         })
+}
+
+pub fn svg_path(path: &str) -> bool {
+    std::path::Path::new(path)
+        .extension()
+        .is_some_and(|ext| ext.eq_ignore_ascii_case("svg"))
 }
 
 /// Read-only captured source, with the Files palette and line metrics. Keep the
@@ -217,7 +223,9 @@ impl Document {
     }
     pub fn sync(&mut self, path: &str, content: &str) -> bool {
         if !self.initialized {
-            self.view = if markdown_path(path) && crate::diagrams::may_contain(content) {
+            self.view = if svg_path(path)
+                || (markdown_path(path) && crate::diagrams::may_contain(content))
+            {
                 FileView::Rendered
             } else {
                 FileView::Source

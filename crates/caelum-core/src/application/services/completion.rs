@@ -34,6 +34,22 @@ impl Services {
                         .entry((task.project().into(), url.into()))
                         .or_default()
                         .error = Some(error);
+                } else if let Task::Image { project, source } = task {
+                    // A failed refresh must not leave the old bytes available to attach.
+                    let key = (project.clone(), source.clone());
+                    if self.images.remove(&key).is_some() {
+                        self.revision += 1;
+                    }
+                } else if let Task::File { project, path } = task {
+                    // Text and SVG previews report the error in their own tab, too.
+                    if self
+                        .checkouts
+                        .get_mut(project)
+                        .and_then(|c| c.files.remove(path))
+                        .is_some()
+                    {
+                        self.revision += 1;
+                    }
                 } else if matches!(task, Task::ProjectConfig { .. }) {
                     let checkout = self.checkouts.entry(task.project().into()).or_default();
                     checkout.project_config_error = Some(error);
@@ -86,6 +102,8 @@ impl Services {
                 checkout.shell_output.remove(&(session.clone(), id.clone()));
             }
             (Task::Image { project, source }, TaskReply::Image(data)) => {
+                let key = (project.clone(), source.clone());
+                self.images.remove(&key);
                 while self.images.len() >= 24
                     || self.images.values().map(String::len).sum::<usize>() + data.len()
                         > 40 * 1024 * 1024
@@ -94,7 +112,7 @@ impl Services {
                         break;
                     }
                 }
-                self.images.insert((project.clone(), source.clone()), data);
+                self.images.insert(key, data);
             }
             (Task::Updates, TaskReply::Updates(update)) => self.update = Some(update),
             (Task::HostStats, TaskReply::HostStats(sample)) => match &mut self.host {

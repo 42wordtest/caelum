@@ -142,7 +142,7 @@ impl Services {
             .insert(task.slot(), Slot::Running(Request { id, owner }));
     }
 
-    pub(super) fn finish_slot(&mut self, task: &Task, id: u64) -> bool {
+    pub(in crate::application) fn finish_slot(&mut self, task: &Task, id: u64) -> bool {
         let current = self.current(id, task);
         let slot = task.slot();
         if matches!(self.requests.get(&slot), Some(Slot::Running(request)) if request.id == id) {

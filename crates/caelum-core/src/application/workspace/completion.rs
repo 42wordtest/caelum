@@ -58,12 +58,7 @@ impl Workspace {
                 Ok(Reply::Task(TaskReply::File(file))) => {
                     Attachment::new(file.path, file.content, None, file.truncated)
                 }
-                Ok(Reply::Task(TaskReply::Image(data))) => {
-                    let mut attachment = Attachment::new(name, String::new(), None, false);
-                    attachment.kind = crate::application::AttachmentKind::Image;
-                    attachment.content = data;
-                    attachment
-                }
+                Ok(Reply::Task(TaskReply::Image(data))) => Attachment::image_data(name, data),
                 result => {
                     self.sessions[index].attachment_error(
                         name,

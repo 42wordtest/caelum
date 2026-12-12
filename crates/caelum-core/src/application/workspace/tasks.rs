@@ -110,7 +110,8 @@ impl Workspace {
             if matches!(
                 task,
                 Task::Diff { .. } | Task::File { .. } | Task::Directory { .. }
-            ) {
+            ) || matches!(&task, Task::Image { source, .. } if crate::images::is_raster_path(source))
+            {
                 self.refresh_after.insert(task.slot(), task);
             }
             return;
@@ -162,11 +163,12 @@ impl Workspace {
                 path: path.clone(),
             });
         }
+        // Open images refresh in place. Closed images must be read again on reopen.
+        self.services.images.retain(|(owner, path), _| {
+            owner != project || !crate::images::is_raster_path(path) || checkout.tabs.contains(path)
+        });
         for path in &checkout.tabs {
-            tasks.push(Task::File {
-                project: project.into(),
-                path: path.clone(),
-            });
+            tasks.push(Task::file_preview(project, path));
         }
         for path in checkout.directories.keys().filter(|p| !p.is_empty()) {
             tasks.push(Task::Directory {
@@ -233,8 +235,15 @@ impl Workspace {
             checkout.tabs.push(path.clone());
         }
         checkout.selected_file = Some(path.clone());
-        if !checkout.files.contains_key(&path) {
-            self.task(Task::File { project, path });
+        let task = Task::file_preview(&project, &path);
+        let needs_read = match task {
+            Task::Image { .. } => {
+                !self.services.images.contains_key(&(project, path)) && !self.services.busy(&task)
+            }
+            _ => !checkout.files.contains_key(&path),
+        };
+        if needs_read {
+            self.task(task);
         }
     }
 
@@ -244,12 +253,9 @@ impl Workspace {
                 .services
                 .checkouts
                 .get(&project)
-                .and_then(|c| c.selected_file.clone())
+                .and_then(|c| c.selected_file.as_deref())
             {
-                self.task(Task::File {
-                    project: project.clone(),
-                    path,
-                });
+                self.task(Task::file_preview(&project, path));
             }
             self.task(Task::Directory {
                 project,
@@ -277,6 +283,13 @@ impl Workspace {
             self.release_worktree_prune_guard(&task);
             self.services
                 .complete(request, &task, Err("Superseded request".into()));
+            return;
+        }
+        let refresh = self.refresh_after.remove(&task.slot());
+        if let Some(next @ Task::Image { .. }) = refresh {
+            // An invalidated read cannot supply an attachable snapshot or a current error.
+            self.services.finish_slot(&task, request);
+            self.task(next);
             return;
         }
         let result = result.and_then(|r| {
@@ -490,7 +503,7 @@ impl Workspace {
                 }
             }
         }
-        if let Some(next) = self.refresh_after.remove(&task.slot()) {
+        if let Some(next) = refresh {
             self.task(next);
         }
         if let Task::Git { project } = &task {

@@ -531,8 +531,13 @@ provider/tool events, **Refresh** and foreground activation reload files and Cha
 while preserving position. Repeated edits and staging coalesce; an edit during an
 in-flight refresh schedules another read. Linked-worktree Git metadata is watched too.
 
+Open an [image in Files](design/previews/rune-dark-files-image.png) to see it
+fitted below the tree. Use **1:1** to inspect pixels, drag to pan, or choose
+**Expand** to use the full window. **Back** returns to the same tab.
+**Add to prompt** attaches the original image, even when the preview is zoomed.
+
 Source previews are read-only with syntax highlighting, virtualized lines and
-**⌘F** search. Markdown files also offer a rendered preview. Switch to source
+**⌘F** search. Markdown and SVG files also offer a rendered preview. Switch to source
 to select lines, then choose **Add selection** (**+** in a narrow preview) to
 attach them to the prompt. Files, local staged/unstaged/untracked
 changes and continuous PR review share the same native code/diff surfaces.

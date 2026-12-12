@@ -1,4 +1,4 @@
-use super::{is_image, Pending, Workspace};
+use super::{Pending, Workspace};
 use crate::application::{Attachment, AttachmentKind, CodexPermissions, Command, Provider, Task};
 
 impl Workspace {
@@ -84,17 +84,8 @@ impl Workspace {
             .attachment_errors
             .retain(|(name, _)| *name != path);
         self.sessions[index].attaching += 1;
-        let project = self.sessions[index].scope.project.clone();
-        let name = path.clone();
-        let task = if is_image(&path) {
-            Task::Image {
-                project,
-                source: path,
-            }
-        } else {
-            Task::File { project, path }
-        };
-        self.request(Command::Task(task), Pending::Attachment(index, name));
+        let task = Task::file_preview(&self.sessions[index].scope.project, &path);
+        self.request(Command::Task(task), Pending::Attachment(index, path));
     }
 
     pub fn attach_image(&mut self, index: usize, name: String, bytes: Vec<u8>) {

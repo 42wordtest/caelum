@@ -236,6 +236,59 @@ fn boat_files_use_the_selected_vm_tree_when_the_vm_supports_browsing() {
 }
 
 #[test]
+fn vm_image_tabs_never_show_a_local_image_with_the_same_path() {
+    let mut rt = boat_runtime((800., 620.), true);
+    let project = caelum_core::remote::native::project_key("checkout-example");
+    let path = "preview.PNG";
+    rt.update(|s, _| {
+        let services = &mut live_mut(s).app.services;
+        services
+            .checkouts
+            .entry(project.clone())
+            .or_default()
+            .directories
+            .insert("".into(), listing(&[(path, path)]));
+        services.images.insert(
+            ("/projects/caelum".into(), path.into()),
+            "data:image/png;base64,AQ==".into(),
+        );
+    });
+    click(&mut rt, "nav-files");
+    click(&mut rt, "file-tree-preview.PNG");
+    assert!(has_text(&rt, "Loading image…"));
+    let tab = format!("file-tab-{}", crate::code_view::source_key(&project, path));
+    assert!(rt.find(&format!("close-{tab}")).is_some());
+    let (request, _) = live_mut(&mut rt.state)
+        .app
+        .commands()
+        .into_iter()
+        .find(|(_, command)| {
+            matches!(
+                command,
+                Command::Task(Task::Image { project: p, source }) if p == &project && source == path
+            )
+        })
+        .expect("read from the VM even when a local preview is cached");
+    rt.update(|s, _| {
+        let data = caelum_core::application::Attachment::image(
+            path.into(),
+            include_bytes!("../../../assets/icon.png"),
+        )
+        .unwrap()
+        .content;
+        live_mut(s).app.apply(Event::Completed(
+            request,
+            Ok(Reply::Task(caelum_core::application::TaskReply::Image(
+                data,
+            ))),
+        ));
+    });
+    advance(&mut rt, 0.3);
+    assert_eq!(element(&rt, "media-image").label.as_deref(), Some(path));
+    assert!(!element(&rt, "attach-preview").focusable);
+}
+
+#[test]
 fn boat_commit_control_targets_the_selected_remote_checkout() {
     let mut rt = boat_runtime((800.0, 620.0), false);
     click(&mut rt, "nav-changes");

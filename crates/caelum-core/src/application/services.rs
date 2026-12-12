@@ -62,6 +62,22 @@ macro_rules! project_field {
 }
 
 impl Task {
+    /// The Files inspector and file attachments share the checkout's bounded readers.
+    /// SVG stays on the text path so its source remains available.
+    pub fn file_preview(project: &str, path: &str) -> Self {
+        if crate::images::is_raster_path(path) {
+            Self::Image {
+                project: project.into(),
+                source: path.into(),
+            }
+        } else {
+            Self::File {
+                project: project.into(),
+                path: path.into(),
+            }
+        }
+    }
+
     fn mutates_review(&self) -> bool {
         matches!(
             self,
@@ -651,10 +667,10 @@ impl Services {
             }
         }
         self.start_slot(task, id);
-        self.checkouts
-            .entry(task.project().into())
-            .or_default()
-            .error = None;
+        let checkout = self.checkouts.entry(task.project().into()).or_default();
+        if !matches!(task, Task::Image { .. } | Task::File { .. }) {
+            checkout.error = None;
+        }
     }
 
     fn invalidate_details(&mut self, project: &str, url: &str) {

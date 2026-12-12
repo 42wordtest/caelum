@@ -393,21 +393,16 @@ pub(crate) fn view(
     let Some(data) = data(s, project, source) else {
         return ui::caption("Image unavailable", k).into();
     };
-    let image = match live(s).media.image(data, live(s).fixture) {
-        Ok(Some(image)) => image,
-        Ok(None) => return ui::skeleton("Loading image", 3, k).into(),
-        Err(error) => return ui::notice("Image unavailable", &error, k).into(),
-    };
-    if live(s).fixture {
-        let _ = image.wait();
+    match Picture::load(s, name, Source::Data(data), viewport) {
+        Ok(Some(picture)) => picture.view(s, k, false),
+        Ok(None) => ui::skeleton("Loading image", 3, k).into(),
+        Err(error) => ui::notice("Image unavailable", &error, k).into(),
     }
-    if !image.is_ready() {
-        return ui::skeleton("Loading image", 3, k).into();
-    }
-    if let Some(error) = image.error() {
-        return ui::notice("Image unavailable", &error.to_string(), k).into();
-    }
-    Picture::new(name, image, viewport.clone(), 1.0, None).view(s, k, false)
+}
+
+pub(crate) enum Source<'a> {
+    Data(&'a str),
+    Svg(&'a str),
 }
 
 #[derive(Clone)]
@@ -420,6 +415,37 @@ pub(crate) struct Picture {
 }
 
 impl Picture {
+    pub(crate) fn load(
+        s: &Workspace,
+        name: &str,
+        source: Source<'_>,
+        viewport: &Viewport,
+    ) -> Result<Option<Self>, String> {
+        let l = live(s);
+        let image = match source {
+            Source::Data(data) => l.media.image(data, l.fixture)?,
+            Source::Svg(svg) => l.media.cached(
+                blake3::derive_key("caelum file svg", svg.as_bytes()).into(),
+                svg,
+                l.fixture,
+                |cache, svg| Ok(cache.svg(svg.as_bytes(), 900., 2.)),
+            )?,
+        };
+        let Some(image) = image else {
+            return Ok(None);
+        };
+        if l.fixture {
+            let _ = image.wait();
+        }
+        if !image.is_ready() {
+            return Ok(None);
+        }
+        if let Some(error) = image.error() {
+            return Err(error.to_string());
+        }
+        Ok(Some(Self::new(name, image, viewport.clone(), 1., None)))
+    }
+
     pub(crate) fn new(
         name: &str,
         image: Image,

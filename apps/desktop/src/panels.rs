@@ -279,9 +279,14 @@ impl Default for Panels {
 
 impl Panels {
     fn open_find(&mut self) {
-        if let Some(target) = self.active_document.clone() {
-            self.set_file_view(&target, FileView::Source);
-        }
+        let Some(target) = self
+            .active_document
+            .clone()
+            .filter(|t| self.documents.contains_key(t))
+        else {
+            return;
+        };
+        self.set_file_view(&target, FileView::Source);
         if matches!(self.finding, Find::Closed) {
             self.finding = Find::Open { cursor: None };
         }
@@ -384,13 +389,17 @@ impl Panels {
                 .map(|f| (p.clone(), f.clone()))
         });
         if document != self.active_document {
+            self.browser.viewport = Default::default();
             if let Find::Open { cursor } = &mut self.finding {
                 *cursor = None;
             }
             self.active_document = document.clone();
             if let Some((p, f)) = &document {
                 let saved = app.preferences.files.get(p);
-                if self.pending_line.is_none() {
+                if matches!(Task::file_preview(p, f), Task::Image { .. }) {
+                    self.close_find();
+                    self.pending_line = None;
+                } else if self.pending_line.is_none() {
                     if let Some(offset) = saved
                         .and_then(|s| s.scroll.get(f))
                         .copied()
@@ -451,7 +460,9 @@ impl Panels {
                     self.selection = None;
                 }
             }
-            if matches!(self.finding, Find::Open { .. }) {
+            if matches!(self.finding, Find::Open { .. })
+                || (file.truncated && crate::code_view::svg_path(path))
+            {
                 self.set_file_view(&target, FileView::Source);
             }
             let seeded = match &self.pending_scroll {

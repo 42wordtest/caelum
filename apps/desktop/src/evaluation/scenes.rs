@@ -128,6 +128,7 @@ pub(crate) const SCENES: &[Scene] = &[
     }),
     ("files-tabs", |s| scene(s, "files-tabs")),
     ("files-tree", |s| scene(s, "files-tree")),
+    ("files-image", |s| scene(s, "files-image")),
     ("files-browse", |s| scene(s, "files-browse")),
     ("files-search", |s| scene(s, "files-search")),
     ("terminal", crate::panels::terminal_scene),

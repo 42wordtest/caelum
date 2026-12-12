@@ -3,6 +3,8 @@ use super::finish_fixture_reads;
 use crate::{Workspace, panels};
 use serde_json::json;
 
+const IMAGE_NAME: &str = "black-hole-ascii-dark-background.png";
+
 pub(super) fn scene(state: &mut Workspace, name: &str) -> bool {
     let Some(l) = state.live.as_mut().filter(|l| l.fixture) else {
         return false;
@@ -26,7 +28,10 @@ pub(super) fn scene(state: &mut Workspace, name: &str) -> bool {
         finish_fixture_reads(state.live.as_mut().unwrap());
         return true;
     }
-    if matches!(name, "files-tree" | "files-search" | "files-browse") {
+    if matches!(
+        name,
+        "files-tree" | "files-image" | "files-search" | "files-browse"
+    ) {
         let checkout = l.app.services.checkouts.get_mut(project).unwrap();
         let browse = name == "files-browse";
         let listings: &[(&str, &[&str])] = if browse {
@@ -75,6 +80,10 @@ pub(super) fn scene(state: &mut Workspace, name: &str) -> bool {
                         "Cargo.toml",
                         "README.md",
                     ],
+                ),
+                (
+                    "assets",
+                    &[IMAGE_NAME, "clouds-sunlit-ascii.png", "icon.png"],
                 ),
                 ("src", &["application/", "main.rs", "theme.rs"]),
                 ("src/application", &["session.rs", "workspace.rs"]),
@@ -142,26 +151,41 @@ pub(super) fn scene(state: &mut Workspace, name: &str) -> bool {
             }))
             .unwrap(),
         );
-        let selected = "src/main.rs";
+        let main = "src/main.rs";
         let content = "mod application;\nmod theme;\n\nuse application::Workspace;\n\nfn main() {\n    let app = Workspace::restore();\n    app.run();\n}\n";
         checkout.files.insert(
-            selected.into(),
+            main.into(),
             caelum_protocol::ProjectFileContent {
-                path: selected.into(),
+                path: main.into(),
                 content: content.into(),
                 size_bytes: content.len() as u64,
                 truncated: false,
             },
         );
-        checkout.tabs = vec![selected.into()];
-        checkout.selected_file = Some(selected.into());
-        l.app
+        checkout.tabs = vec![main.into()];
+        let expanded = &mut l
+            .app
             .preferences
             .files
             .entry(project.into())
             .or_default()
-            .expanded
-            .extend(["src".into(), "src/application".into()]);
+            .expanded;
+        if name == "files-image" {
+            let image = caelum_core::application::Attachment::image(
+                format!("assets/{IMAGE_NAME}"),
+                include_bytes!("../../assets/black-hole-ascii.png"),
+            )
+            .unwrap();
+            checkout.tabs.push(image.path.clone());
+            l.app
+                .services
+                .images
+                .insert((project.into(), image.path), image.content);
+            expanded.insert("assets".into());
+        } else {
+            expanded.extend(["src".into(), "src/application".into()]);
+        }
+        checkout.selected_file = checkout.tabs.last().cloned();
         l.app.services.revision += 1;
         crate::panels::show(state, panels::Screen::Files);
         let l = state.live.as_mut().unwrap();
