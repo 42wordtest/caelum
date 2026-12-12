@@ -25,7 +25,8 @@ draft text there. Attachments stay on this device.
 Right-click a project in the picker to reorder or close it. Closing retains
 its sessions, drafts, attachments, queues and running work.
 
-The sidebar defaults to **All projects**. [Home](design/previews/rune-dark-home-all-projects.png)
+The sidebar starts at 312 points wide. Drag its right edge to resize it.
+It defaults to **All projects**. [Home](design/previews/rune-dark-home-all-projects.png)
 shows the same groups as conversations, even when the draft targets **General**.
 Choose **Settings → Appearance → Sidebar sessions → Current project** to
 show just the selected project and its worktrees. On Home this setting follows
@@ -98,10 +99,14 @@ the sidebar toggle to reopen the session list beside the dashboard. You can
 resize it or open Files or Terminal. Returning to the conversation restores
 the previous layout.
 
-[Thread tabs](design/previews/rune-dark-thread-tabs.png) use the same initials
-and colours as their sidebar projects. The active tab gets more room. Pause
-over a tab to [preview its latest reply or activity](design/previews/rune-light-thread-preview-small.png)
-with the full title, checkout, branch and provider. When titles shorten, the
+[Thread tabs](design/previews/rune-dark-thread-tabs.png) use the same badges
+as the sidebar. The active tab gets priority for its full session title.
+An inactive tab shows the project name if it’s the only open tab from that
+project. Open a second tab from the project and both show session titles.
+**General** chats always keep their titles.
+
+Pause over a tab to [preview its latest reply or activity](design/previews/rune-light-thread-preview-small.png)
+with the session title, checkout, branch and provider. When labels don’t fit, the
 [chevron beside **+**](design/previews/rune-dark-thread-switcher-small.png)
 lists the open threads. Closing a tab keeps the session
 in the sidebar. The clock beside the tabs opens **Timeline** to find a prompt

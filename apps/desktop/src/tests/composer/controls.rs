@@ -3,7 +3,7 @@ use super::*;
 #[test]
 fn the_execution_target_names_the_machine_and_leaves_room_for_the_model() {
     let mut rt = design_runtime("thread-tabs", (1280., 1000.));
-    for width in [1280., 800.] {
+    for width in [1512., 1280., 800.] {
         rt.set_viewport((width, 620.), 1.);
         advance(&mut rt, 0.5);
         let target = element(&rt, "composer-target");

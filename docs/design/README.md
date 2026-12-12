@@ -37,11 +37,13 @@ Returning to a thread restores its layout, including the running terminal.
 The web-client captures and the [earlier native Vercel workspace](previews/rune-dark-vercel.png)
 show the previous designs. Native captures use the live views with offline data
 from [`workspace.json`](workspace.json).
-Screens are 1280 × 1000 at one pixel per point, except the 800 × 620 compact/crowded scenes.
+Screens use one pixel per point: 1512 × 950 for the laptop tab layouts,
+800 × 620 for compact and crowded scenes, and 1280 × 1000 otherwise.
 
-The [sidebar](previews/rune-light-session-feed.png) shows **All projects** above
-grouped sessions and marks the selected heading with a check. Option-click a
-heading to fold the others, then repeat to expand all projects.
+The [sidebar](previews/rune-light-session-feed.png) starts at 312 points wide.
+It shows **All projects** above grouped sessions and marks the selected heading
+with a check. Option-click a heading to fold the others, then repeat to expand
+all projects.
 [General](previews/rune-dark-session-feed-colours.png) uses a stepped G to
 distinguish it from projects with the same initial. Sticky project headings
 follow activity until you [drag a heading](previews/rune-dark-session-feed-drag-small.png)
@@ -104,10 +106,15 @@ and thoughts** in **Settings → Appearance** to see individual rows.
 | ![A running test counted in the group](previews/rune-dark-work-fold-live-small.png) | ![Individual steps and the inline patch](previews/rune-light-work-fold-expanded.png) |
 
 [Thread tabs](previews/rune-dark-thread-tabs.png) match the sidebar badges.
-The active tab gets 32 extra points, including when the others reach their
-132-point minimum and scroll. A [delayed preview](previews/rune-light-thread-preview-small.png)
-shows the last response or current activity. When titles shorten, a chevron
-next to **+** lists open threads by title, checkout, branch and provider.
+The active title gets space first. Inactive tabs use the project name unless
+several open threads share that project. Those threads and **General** chats
+keep their session titles. Tabs scroll when they no longer fit. Closing tabs
+holds the next close button under the pointer until it leaves the strip.
+
+A [delayed preview](previews/rune-light-thread-preview.png) shows the session
+title above the checkout, branch and provider, followed by live activity or the
+latest reply. When labels shorten, a chevron next to **+** lists open threads
+by title, checkout, branch and provider.
 SSH threads include the host and folder. The clock opens the selected
 thread’s timeline. Files uses the same switcher for
 crowded tabs or duplicate names, with parent folders below the filenames.

@@ -141,7 +141,7 @@ impl Workspace {
         });
         let second = Session::new(sample.secondary_title.clone());
         let diff = DiffState::new(diff::parse(&sample.patch));
-        let sidebar = PaneState::new(272.0).range(200.0, 360.0);
+        let sidebar = PaneState::new(312.0).range(200.0, 360.0);
         Self {
             handle: None,
             live: None,

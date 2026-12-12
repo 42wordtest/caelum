@@ -16,7 +16,7 @@ interactions = {
     "window-chrome": ("inspector", []),
     "window-chrome-collapsed": ("inspector", [{"t": 0.25, "key": "sidebar-toggle"}]),
     "thread-switcher": ("thread-tabs", [{"t": 0.35, "key": "thread-switcher-trigger"}]),
-    "thread-preview": ("thread-tabs", [{"t": 0.25, "type": "move", "key": "t-local-0"}]),
+    "thread-preview": ("thread-tabs", [{"t": 0.5, "type": "move", "key": "t-local-4"}]),
     "split-switcher": ("composer-split-many", [{"t": 0.35, "key": "split-switcher-trigger"}]),
     "split-overview": ("composer-split", [
         {"t": 0.25, "key": "split-toggle-orientation"},
@@ -439,7 +439,8 @@ EXPECTATIONS = {
     ),
     "home-projects": Expect((("dialog", "Choose a destination"), ("button", "Use project caelum for this draft"))),
     "thread-tabs": Expect(texts=("All projects", "work/session-4")),
-    "thread-switcher": Expect((("menu", "Open threads"), ("menuitemcheckbox", "Restore the worktree sidebar"))),
+    "thread-switcher": Expect((("menu", "Open threads"), ("menuitemcheckbox", "Keep keyboard focus in the editor"))),
+    "thread-preview": Expect((("tooltip", "Ship the refreshed landing page"),), texts=("Thinking…",)),
     "split-switcher": Expect((("menu", "Split panes"), ("menuitemcheckbox", "Review keyboard navigation"), ("menuitemcheckbox", "Keep keyboard focus in the editor"))),
     "split-overview": Expect((("region", "Overview"), ("region", "Conversation")), texts=("review", "Review keyboard navigation")),
     "command-palette": Expect(texts=("Command palette", "New session", "New session in…", "New general chat", "Recent sessions", "rune · fix/editor-focus · Codex")),
@@ -612,7 +613,8 @@ def capture_plan(binary, output, only=()):
                     str(binary), "--design-fixture", "--theme", theme,
                     *(["--chrome"] if label in ("window-chrome", "window-chrome-collapsed") else []),
                     "--scale", "1", "--at", "1.8" if label == "patch-expanded" else "1", "--size",
-                    "800x620" if compact or scene in ("compact", "crowded") else "1280x1000",
+                    "800x620" if compact or scene in ("compact", "crowded") else
+                    "1512x950" if scene == "thread-tabs" else "1280x1000",
                     *(["--scene", scene] if scene else []),
                     "--snap", str(output / f"{name}.png"),
                     "--tree", str(output / f"{name}.json"),

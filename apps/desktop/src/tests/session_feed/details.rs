@@ -172,10 +172,11 @@ fn background_queue_counts_both_lanes_and_keeps_activity_on_the_indicator() {
     advance(&mut rt, 0.3);
     let queue = row_text(&rt, 1, "3 queued");
     assert!(!queue.text_cut);
-    let row = element(&rt, "live-session-1");
-    rt.pointer_move(row.rect[0] + 14., row.rect[1] + 14.);
+    let [x, y, ..] = element(&rt, "live-session-1").rect;
+    rt.pointer_move(x + 14., y + 14.);
     advance(&mut rt, 1.);
     let (help, bounds) = rt.help_tooltip().unwrap();
+    let row = element(&rt, "live-session-1");
     assert!(bounds[0] >= row.rect[0] + row.rect[2] || bounds[1] + bounds[3] <= row.rect[1]);
     for detail in ["Codex", "GPT-5.4", "Patch…", "3 queued"] {
         assert!(help.contains(detail), "missing {detail}: {help}");

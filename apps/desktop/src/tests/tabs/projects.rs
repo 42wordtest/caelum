@@ -1,0 +1,151 @@
+use super::*;
+
+fn label(rt: &Runtime<Workspace>, index: usize) -> ElementInfo {
+    let tab = tab(rt, index).unwrap();
+    rt.elements()
+        .into_iter()
+        .find(|e| !e.exiting && e.path.starts_with(&tab.path) && e.key.as_deref() == Some("label"))
+        .unwrap()
+}
+
+#[test]
+fn seven_threads_fit_beside_the_sidebar_on_a_laptop() {
+    let mut rt = design_runtime("thread-tabs", (1512., 950.));
+    assert_eq!(element(&rt, "sidebar-pane").rect[2], 312.);
+    let row = element(&rt, "live-session-0");
+    let title = "Application-wide design improvements";
+    assert!(rt.elements().iter().any(|e| {
+        e.path.starts_with(&row.path) && e.text.as_deref() == Some(title) && !e.text_cut
+    }));
+    for (i, expected) in [
+        (0, title),
+        (4, "website"),
+        (8, "Workshop notes for the next release"),
+        (3, "rune"),
+        (7, "singularity"),
+        (9, "Weekly release notes"),
+        (6, "glance"),
+    ] {
+        let slot = tab(&rt, i).unwrap();
+        assert!(slot.visible[2] >= slot.rect[2] - 1., "{slot:?}");
+        let text = label(&rt, i);
+        assert_eq!(text.text.as_deref(), Some(expected));
+        if i != 8 && i != 9 {
+            assert!(!text.text_cut, "{expected}");
+        }
+    }
+    let website = tab(&rt, 4).unwrap();
+    assert!(website.rect[2] < tab(&rt, 0).unwrap().rect[2]);
+    assert!(
+        website
+            .label
+            .unwrap()
+            .contains("Ship the refreshed landing page")
+    );
+    let before = tab(&rt, 8).unwrap().rect;
+    rt.update(|s, _| {
+        let sessions = &mut live_mut(s).app.sessions;
+        sessions[4].conversation.set_working(false);
+        sessions[7].unread = true;
+    });
+    advance(&mut rt, 0.4);
+    assert_eq!(tab(&rt, 8).unwrap().rect, before);
+    assert!(!label(&rt, 7).text_cut);
+    click(&mut rt, "thread-switcher-trigger");
+    assert_eq!(
+        element(&rt, "thread-switcher-1").label.as_deref(),
+        Some("Ship the refreshed landing page")
+    );
+}
+
+#[test]
+fn activity_cannot_move_the_tabs_at_the_switcher_threshold() {
+    let mut rt = design_runtime("session-feed-colours", (800., 620.));
+    for index in [7, 0] {
+        rt.update(|s, _| crate::live::select_session(s, index));
+        advance(&mut rt, 1.);
+    }
+    let before = tab(&rt, 7).unwrap().rect;
+    let plus = element(&rt, "thread-tabs-new").rect;
+    rt.update(|s, _| live_mut(s).app.sessions[7].conversation.set_working(true));
+    advance(&mut rt, 0.5);
+    assert_eq!(tab(&rt, 7).unwrap().rect, before);
+    assert_eq!(element(&rt, "thread-tabs-new").rect, plus);
+    assert!(rt.find("thread-switcher-trigger").is_some());
+}
+
+#[test]
+fn dragging_a_short_project_tab_tracks_the_pointer_to_the_last_slot() {
+    let mut rt = design_runtime("thread-tabs", (1512., 950.));
+    let (x, y) = rt.find("t-local-4").unwrap();
+    let (end, _) = rt.find("t-local-6").unwrap();
+    rt.pointer_down(x, y);
+    for at in [x + 20., end] {
+        rt.pointer_move(at, y);
+        advance(&mut rt, 0.2);
+        let [left, _, width, _] = tab(&rt, 4).unwrap().rect;
+        assert!((left..=left + width).contains(&at));
+    }
+    rt.pointer_up(end, y);
+    advance(&mut rt, 0.5);
+    assert_eq!(live(&rt.state).app.selected, Some(4));
+    let last = tab(&rt, 4).unwrap().rect;
+    let prev = tab(&rt, 6).unwrap().rect;
+    assert!(prev[0] + prev[2] <= last[0]);
+}
+
+#[test]
+fn project_labels_follow_selection_and_count_only_open_siblings() {
+    let mut rt = design_runtime("thread-tabs", (1512., 950.));
+    let (x, y) = rt.find("t-local-4").unwrap();
+    rt.pointer_move(x, y);
+    advance(&mut rt, 0.8);
+    let preview = preview_text(&rt);
+    assert!(preview.starts_with("Ship the refreshed landing page\nwebsite"));
+    assert!(preview.contains("Thinking…"));
+    click(&mut rt, "t-local-4");
+    advance(&mut rt, 0.4);
+    assert!(rt.find("thread-preview").is_none());
+    assert_eq!(label(&rt, 0).text.as_deref(), Some("caelum"));
+    let active = label(&rt, 4);
+    assert_eq!(
+        active.text.as_deref(),
+        Some("Ship the refreshed landing page")
+    );
+    assert!(!active.text_cut);
+    rt.update(|s, _| crate::live::select_session(s, 1));
+    advance(&mut rt, 0.4);
+    let first = "Application-wide design improvements";
+    assert_eq!(label(&rt, 0).text.as_deref(), Some(first));
+    assert_eq!(label(&rt, 4).text.as_deref(), Some("website"));
+    assert_eq!(
+        label(&rt, 1).text.as_deref(),
+        Some("Restore the worktree sidebar")
+    );
+    click(&mut rt, "t-local-4");
+    advance(&mut rt, 0.4);
+    assert_eq!(label(&rt, 0).text.as_deref(), Some(first));
+    close_tab(&mut rt, 1);
+    assert_eq!(label(&rt, 0).text.as_deref(), Some("caelum"));
+    assert_eq!(live(&rt.state).app.sessions[0].title, first);
+}
+
+#[test]
+fn keyboard_input_dismisses_the_preview_until_the_pointer_moves_to_another_tab() {
+    let mut rt = design_runtime("thread-tabs", (1512., 950.));
+    let (x, y) = rt.find("t-local-4").unwrap();
+    rt.pointer_move(x, y);
+    advance(&mut rt, 0.6);
+    assert!(rt.find("thread-preview").is_some());
+    key(&mut rt, Key::Escape, Mods::default());
+    advance(&mut rt, 0.8);
+    assert!(rt.find("thread-preview").is_none());
+    let (x, y) = rt.find("t-local-8").unwrap();
+    rt.pointer_move(x, y);
+    advance(&mut rt, 0.6);
+    assert!(preview_text(&rt).starts_with("Workshop notes for the next release\nGeneral"));
+    key(&mut rt, Key::Text("u".into()), Mods::default());
+    advance(&mut rt, 0.6);
+    assert!(rt.find("thread-preview").is_none());
+    assert_eq!(live(&rt.state).app.selected, Some(0));
+}

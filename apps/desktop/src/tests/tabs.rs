@@ -1,4 +1,5 @@
 mod history;
+mod projects;
 
 use super::*;
 use crate::live::{live, live_mut};
@@ -7,6 +8,18 @@ fn tab(rt: &Runtime<Workspace>, slot: usize) -> Option<ElementInfo> {
     rt.elements()
         .into_iter()
         .find(|e| !e.exiting && e.key.as_deref() == Some(&format!("t-local-{slot}")))
+}
+
+pub(super) fn preview_text(rt: &Runtime<Workspace>) -> String {
+    let preview = element(rt, "thread-preview");
+    assert!(preview.visible[2] >= preview.rect[2] - 1.);
+    assert!(preview.visible[3] >= preview.rect[3] - 1.);
+    rt.elements()
+        .into_iter()
+        .filter(|e| !e.exiting && e.path.starts_with(&preview.path))
+        .filter_map(|e| e.text)
+        .collect::<Vec<_>>()
+        .join("\n")
 }
 
 fn close_tab(rt: &mut Runtime<Workspace>, slot: usize) {
@@ -69,12 +82,12 @@ fn tabs_match_project_badges_and_preview_the_other_checkout_without_switching() 
     assert_ne!(badge("t-local-3"), badge("t-local-0"));
     let inactive = tab(&rt, 3).unwrap();
     assert!(tab(&rt, 0).unwrap().rect[2] > inactive.rect[2]);
-    assert!(rt.find("thread-switcher-trigger").is_some());
+    assert!(rt.find("thread-switcher-trigger").is_none());
     rt.pointer_move(inactive.rect[0] + 36., inactive.rect[1] + 12.);
     advance(&mut rt, 0.1);
-    assert!(rt.help_tooltip().is_none());
+    assert!(rt.find("thread-preview").is_none());
     advance(&mut rt, 1.);
-    let (help, _) = rt.help_tooltip().expect("delayed tab preview");
+    let help = preview_text(&rt);
     for value in [
         title,
         "rune",
@@ -85,14 +98,29 @@ fn tabs_match_project_badges_and_preview_the_other_checkout_without_switching() 
         assert!(help.contains(value), "missing {value} in {help}");
     }
     assert_eq!(live(&rt.state).app.selected, Some(0));
+    rt.update(|s, _| {
+        let conversation = &mut live_mut(s).app.sessions[3].conversation;
+        conversation.set_working(true);
+        conversation.set_retrying(true);
+    });
+    advance(&mut rt, 0.2);
+    let activity = preview_text(&rt);
+    assert!(
+        activity.contains("Retrying…") && !activity.contains("selection"),
+        "{activity}"
+    );
     rt.pointer_move(0., 0.);
+    advance(&mut rt, 0.2);
+    assert!(rt.find("thread-preview").is_none());
+    rt.update(|s, _| live_mut(s).app.sessions[0].title = title.repeat(2));
+    advance(&mut rt, 0.4);
+    assert!(rt.find("thread-switcher-trigger").is_some());
     rt.update(|s, _| {
         let sessions = &mut live_mut(s).app.sessions;
         sessions[0].title = "Draft".into();
         sessions[3].title = "Focus".into();
     });
     advance(&mut rt, 0.5);
-    assert!(rt.help_tooltip().is_none());
     assert!(rt.find("thread-switcher-trigger").is_none());
 }
 
@@ -286,7 +314,7 @@ fn attach_transition_keeps_the_local_slot_tab_and_draft() {
     let general = tab(&rt, slot).unwrap();
     rt.pointer_move(general.rect[0] + 32., general.rect[1] + 14.);
     advance(&mut rt, 1.);
-    let (help, _) = rt.help_tooltip().unwrap();
+    let help = preview_text(&rt);
     assert!(help.contains("\nGeneral · ") && !help.contains("/project"));
     assert!(
         element(&rt, "composer-target")

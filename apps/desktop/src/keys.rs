@@ -6,7 +6,10 @@ pub(crate) const TERMINAL_SHORTCUT_LABEL: &str = if cfg!(target_os = "macos") {
     "Ctrl+`"
 };
 
-pub(super) fn terminal_shortcut(s: &mut Workspace, ev: &KeyEvent, tx: &mut Tx) -> bool {
+pub(super) fn preview(s: &mut Workspace, ev: &KeyEvent, tx: &mut Tx) -> bool {
+    if ui::tabs::dismiss_preview(s, tx) && ev.key == Key::Escape {
+        return true;
+    }
     const CHORD: rune::Chord =
         rune::Chord::new(rune::ChordKey::Char('`')).with(rune::ChordMod::Ctrl);
     if !CHORD.matches_tx(ev, tx) {
@@ -26,7 +29,7 @@ pub(super) fn terminal_shortcut(s: &mut Workspace, ev: &KeyEvent, tx: &mut Tx) -
 
 pub(super) fn on_key(s: &mut Workspace, ev: &KeyEvent, tx: &mut Tx) -> bool {
     // With no focused element Rune skips the workspace's capture-phase handler.
-    if tx.focused().is_none() && terminal_shortcut(s, ev, tx) {
+    if tx.focused().is_none() && preview(s, ev, tx) {
         return true;
     }
     if ev.key == Key::Escape && tx.key_repeat() {

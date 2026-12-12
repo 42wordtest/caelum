@@ -749,7 +749,7 @@ fn view(s: &Workspace, cx: &mut Cx<Workspace>) -> El {
         .key("workspace-root")
         .w_full()
         .h_full()
-        .on_key_preview(keys::terminal_shortcut)
+        .on_key_preview(keys::preview)
         .on_key(on_key)
         .on_paste(|s: &mut Workspace, text, tx| {
             if tx.focus_within("terminal-screen") {

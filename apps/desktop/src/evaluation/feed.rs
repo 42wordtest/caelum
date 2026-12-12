@@ -215,6 +215,8 @@ pub(super) fn scene(state: &mut Workspace, name: &str) -> bool {
         many(l, 2000);
     }
     if name == "thread-tabs" {
+        use caelum_core::application::{Entry, EntryKind};
+
         let checkout = l
             .app
             .services
@@ -223,6 +225,7 @@ pub(super) fn scene(state: &mut Workspace, name: &str) -> bool {
             .unwrap();
         checkout.git.as_mut().unwrap().branch = Some("work/session-4".into());
         let session = &mut l.app.sessions[0];
+        session.title = "Application-wide design improvements".into();
         session.last_activity = Some(NOW);
         session.draft.clear();
         session.scope.provider = Provider::OpenCode;
@@ -241,10 +244,24 @@ pub(super) fn scene(state: &mut Workspace, name: &str) -> bool {
             .unwrap(),
         );
         l.app.sessions[1].title = "Restore the worktree sidebar".into();
-        for index in [1, 5, 7, 6, 4, 8, 3, 0] {
+        l.app.sessions[8].title = "Workshop notes for the next release".into();
+        let chat = l.app.new_background_general_session(Provider::OpenCode);
+        l.app.sessions[chat].title = "Weekly release notes".into();
+        l.app.sessions[chat].last_activity = Some(NOW - 3_600_000);
+        for index in [0, 4, 8, 3, 7, chat, 6, 0] {
             l.app.select(index);
             l.sync_tabs();
         }
+        l.app.sessions[3].unread = true;
+        let site = &mut l.app.sessions[4].conversation;
+        site.set_working(true);
+        site.entries.push(Entry::new(
+            "layout".into(),
+            EntryKind::Reasoning,
+            "Check the landing page at laptop widths.".into(),
+            false,
+        ));
+        l.app.sessions[6].conversation.set_working(true);
     }
     l.app.select(0);
     l.sync_editors();

@@ -1,0 +1,159 @@
+//! Measure the open tabs against the space between the sidebar and titlebar actions.
+use super::{Label, State};
+use rune_kit::shell::{TabDragMode, TabDragPhase, TabDragState, TabOverflow};
+
+pub(super) const GAP: f32 = 3.;
+const NEW_TAB: f32 = 20.;
+const SWITCHER: f32 = 24.;
+const MIN_WIDTH: f32 = 100.;
+// Rune leaves room for the badge, then a shared close/status slot and
+// a fade on active, hovered and marked tabs.
+const WITH_SLOT: f32 = 38. + 20.;
+const FADE: f32 = 16.;
+
+pub(super) struct Layout {
+    pub widths: Vec<f32>,
+    pub crowded: bool,
+    pub trailing: f32,
+    pub overflow: TabOverflow,
+    pub drag: Option<Placement>,
+}
+
+pub(super) fn measure(
+    tabs: &State,
+    labels: &[Label],
+    selected: Option<usize>,
+    viewport: Option<f32>,
+) -> Layout {
+    let count = labels.len();
+    let room = viewport.unwrap_or(f32::INFINITY) - count as f32 * GAP;
+    let fit = |trailing: f32| {
+        // Keep widths by position, not identity, until Rune releases its close lock.
+        if tabs.drag.width_lock.is_some() && count <= tabs.locked_widths.len() {
+            tabs.locked_widths[..count].to_vec()
+        } else {
+            widths(labels, selected, room - trailing)
+        }
+    };
+    let mut widths = fit(NEW_TAB);
+    // Check fit before adding the switcher. Count the close/status slot even
+    // on idle tabs so a background update cannot move the strip.
+    let crowded = count > 1
+        && (widths.iter().sum::<f32>() + NEW_TAB > room + 0.5
+            || labels.iter().enumerate().any(|(i, label)| {
+                let fade = if selected == Some(i) { FADE } else { 0. };
+                label.text_width + WITH_SLOT + fade > widths[i]
+            }));
+    let trailing = if crowded {
+        NEW_TAB + GAP + SWITCHER
+    } else {
+        NEW_TAB
+    };
+    if crowded {
+        widths = fit(trailing);
+    }
+    let overflow = TabOverflow::ShrinkThenScroll {
+        min_width: MIN_WIDTH,
+        max_width: widths.iter().sum::<f32>() / count.max(1) as f32,
+        pinned_width: 36.,
+        fade_width: 12.,
+    };
+    Layout {
+        drag: placement(&tabs.drag, &widths),
+        widths,
+        crowded,
+        trailing,
+        overflow,
+    }
+}
+
+fn widths(labels: &[Label], selected: Option<usize>, mut room: f32) -> Vec<f32> {
+    let mut widths: Vec<_> = labels
+        .iter()
+        .map(|l| l.text_width + WITH_SLOT + FADE)
+        .collect();
+    if widths.iter().sum::<f32>() > room {
+        // Lend half the fade after short project names to longer titles.
+        for (width, label) in widths.iter_mut().zip(labels) {
+            if label.text != label.title {
+                *width -= FADE / 2.;
+            }
+        }
+    }
+    if let Some(i) = selected {
+        let available = room - (labels.len() - 1) as f32 * MIN_WIDTH;
+        widths[i] = widths[i].clamp(168., 520.).min(available.max(132.));
+        room -= widths[i];
+    }
+    // Fit short labels first and share the remaining space among longer ones.
+    let mut rest: Vec<_> = (0..labels.len()).filter(|i| Some(*i) != selected).collect();
+    rest.sort_unstable_by(|&a, &b| widths[a].total_cmp(&widths[b]));
+    for (n, &i) in rest.iter().enumerate() {
+        let share = room / (rest.len() - n) as f32;
+        widths[i] = widths[i].min(share).clamp(MIN_WIDTH, 224.);
+        room -= widths[i];
+    }
+    widths
+}
+
+#[derive(Clone, Copy)]
+pub(super) struct Placement {
+    from: usize,
+    pub to: usize,
+    delta: f32,
+    space: f32,
+}
+
+impl Placement {
+    pub fn shift(self, i: usize) -> f32 {
+        if i == self.from {
+            self.delta
+        } else if self.from < i && i <= self.to {
+            -self.space
+        } else if self.to <= i && i < self.from {
+            self.space
+        } else {
+            0.
+        }
+    }
+}
+
+// Rune owns the gesture and edge scrolling. Its pitch is uniform, so locate
+// the dragged centre in our measured slots before sliding neighbours aside.
+fn placement(drag: &TabDragState, slots: &[f32]) -> Option<Placement> {
+    let TabDragPhase::Dragging(TabDragMode::Reorder {
+        from,
+        to,
+        delta,
+        pitch,
+        ..
+    }) = drag.phase()
+    else {
+        return None;
+    };
+    let width = *slots.get(from)?;
+    let span = |slice: &[f32]| slice.iter().sum::<f32>() + slice.len() as f32 * GAP;
+    let left = span(&slots[..from]);
+    let right = span(&slots[from + 1..]);
+    // Rune clamps travel at either end of its lane.
+    let at_end =
+        (to == 0 || to + 1 == slots.len()) && delta.abs() >= from.abs_diff(to) as f32 * pitch;
+    let target = if from == to || at_end {
+        to
+    } else {
+        let mut x = left + width / 2. + delta;
+        slots
+            .iter()
+            .position(|w| {
+                x -= w + GAP;
+                x < 0.
+            })
+            .unwrap_or(slots.len() - 1)
+    };
+    Some(Placement {
+        from,
+        to: target,
+        delta: delta.clamp(-left, right),
+        space: width + GAP,
+    })
+}

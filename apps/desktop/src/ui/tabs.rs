@@ -4,25 +4,24 @@
 //! session opens it, switching never reorders the set, and closing a tab removes only the
 //! tab: the session, its draft and any running work stay untouched in the sidebar.
 
+mod layout;
+mod preview;
+
+use std::{collections::HashMap, time::Duration};
+
 use crate::{
     PLUS, Workspace,
     live::{live, live_mut},
     ui,
 };
 use caelum_core::{
-    application::{
-        FeedSession, Workspace as Application,
-        presentation::{excerpt, latest_assistant_message},
-    },
+    application::{FeedSession, Workspace as Application},
     remote::VmLink,
 };
 use rune::{El, Tx, row};
 use rune_kit::{
     ControlSize, IconButton, IconButtonVariant, Kit, glyphs,
-    shell::{
-        TabDragState, TabItem, TabItemStatus, TabOrientation, TabOverflow, TabReorder, TabStrip,
-        TabWords,
-    },
+    shell::{TabDragState, TabItem, TabItemStatus, TabOrientation, TabReorder, TabStrip, TabWords},
 };
 
 #[derive(Clone)]
@@ -108,11 +107,20 @@ pub(crate) struct Close {
     pub(crate) next: Option<Open>,
 }
 
+#[derive(Default, PartialEq)]
+enum Preview {
+    #[default]
+    Hidden,
+    Open,
+    Dismissing,
+}
+
 #[derive(Default)]
 pub struct State {
     open: Vec<Open>,
     drag: TabDragState,
-    locked_wide_slot: Option<usize>,
+    locked_widths: Vec<f32>,
+    preview: Preview,
     revealed: Option<(usize, usize, u32)>,
 }
 
@@ -183,6 +191,14 @@ impl State {
 
     fn position(&self, feed: &FeedSession) -> Option<usize> {
         self.open.iter().position(|tab| tab.matches(feed))
+    }
+
+    pub(crate) fn poll_preview(&mut self) -> bool {
+        if self.preview != Preview::Dismissing {
+            return false;
+        }
+        self.preview = Preview::Hidden;
+        true
     }
 
     // Reveal on selection or resize, but let the user scroll away to browse other tabs.
@@ -277,6 +293,18 @@ pub(crate) fn new_thread(s: &mut Workspace) {
     }
 }
 
+pub(crate) fn dismiss_preview(s: &mut Workspace, tx: &mut Tx) -> bool {
+    let Some(l) = &mut s.live else { return false };
+    if l.tabs.preview != Preview::Open {
+        return false;
+    }
+    // An unhandled key does not commit a view. Let it reach the editor and
+    // request the dismissal in this frame even if nobody takes the key.
+    l.tabs.preview = Preview::Dismissing;
+    tx.request_poll();
+    true
+}
+
 /// A first prompt can span several paragraphs. Keep navigation rows one line.
 pub(crate) fn title_line(value: &str) -> &str {
     value
@@ -315,7 +343,7 @@ fn status(
             .then_some(TabItemStatus::Busy)
         }
     };
-    // The dots stay off the active tab; the busy ring stays on.
+    // The dots stay off the active tab; the working indicator stays on.
     status.filter(|status| !active || *status == TabItemStatus::Busy)
 }
 
@@ -364,121 +392,85 @@ fn context(l: &crate::live::Live, tab: &Open) -> String {
     }
 }
 
-fn preview(s: &Workspace, tab: &Open, title: &str, provider: &str) -> String {
-    let l = live(s);
-    let context = context(l, tab);
-    let snippet = match tab {
-        Open::Local { index, .. } => {
-            let session = &l.app.sessions[*index];
-            crate::activity::session_activity(s, *index)
-                .map(|a| a.label)
-                .or_else(|| {
-                    session
-                        .error
-                        .as_deref()
-                        .or_else(|| {
-                            session
-                                .conversation
-                                .failure
-                                .notice()
-                                .map(|n| n.message.as_str())
-                        })
-                        .map(excerpt)
-                })
-                .or_else(|| latest_assistant_message(&session.conversation.entries))
-        }
-        Open::Vm(link) => {
-            let Some((c, t)) = link.resolve(&l.app.remote.saved) else {
-                return title.into();
-            };
-            (c.thread.editor_key(&link.checkout) == link.thread)
-                .then(|| crate::remote::thread_activity(&l.app.remote, &link.checkout, c))
-                .flatten()
-                .or_else(|| {
-                    t.lines
-                        .iter()
-                        .rev()
-                        .find(|line| line.speaker.is_assistant())
-                        .map(|line| excerpt(&line.text))
-                })
-        }
-    };
-    let mut help = format!("{title}\n{context} · {provider}");
-    if let Some(mut text) = snippet {
-        if ui::markdown::has_markup(&text) {
-            text = ui::markdown::plain_text(&text, None);
-        }
-        if text.is_empty() || text == title {
-            return help;
-        }
-        if let Some((end, _)) = text.char_indices().nth(120) {
-            let end = text[..end]
-                .rfind(' ')
-                .filter(|i| *i >= end / 2)
-                .unwrap_or(end);
-            text.truncate(end);
-            text.push('…');
-        }
-        help.push('\n');
-        help.push_str(&text);
-    }
-    help
-}
-
 struct Label<'a> {
     tab: &'a Open,
+    group: Option<&'a str>,
     title: &'a str,
-    provider: &'static str,
+    text: &'a str,
     status: Option<TabItemStatus>,
-    wide: bool,
-    width: f32,
+    text_width: f32,
+}
+
+fn labels<'a>(l: &'a crate::live::Live, selected: Option<usize>, k: &Kit) -> Vec<Label<'a>> {
+    let mut counts = HashMap::new();
+    let groups: Vec<_> = l
+        .tabs
+        .open
+        .iter()
+        .map(|tab| {
+            let group = tab.feed().project_group(&l.app);
+            if let Some(path) = group {
+                *counts.entry(path).or_insert(0) += 1;
+            }
+            group
+        })
+        .collect();
+    let font = rune::TextStyle {
+        weight: k.ty.ui_medium.weight,
+        tracking: 0.,
+        ..k.ty.ui_compact
+    };
+    l.tabs
+        .open
+        .iter()
+        .zip(groups)
+        .enumerate()
+        .map(|(i, (tab, group))| {
+            let active = selected == Some(i);
+            let (title, _) = identity(&l.app, tab);
+            let text = group
+                .filter(|path| !active && counts[path] == 1)
+                .map(|path| crate::checkouts::project_name(&l.app, path))
+                .filter(|name| !name.is_empty())
+                .unwrap_or(title);
+            Label {
+                tab,
+                group,
+                title,
+                text,
+                status: status(&l.app, tab, active),
+                text_width: rune::text::measure(text, &[], font, None).0.ceil(),
+            }
+        })
+        .collect()
 }
 
 fn item<'a>(
     s: &'a Workspace,
     k: &Kit,
     label: Label<'a>,
-    wide_width: f32,
+    width: f32,
+    shift: f32,
 ) -> TabItem<'a, Workspace> {
     let l = live(s);
-    let Label {
-        tab,
-        title,
-        provider,
-        status,
-        wide,
-        ..
-    } = label;
-    let id = tab.id();
-    let badge = l
-        .feed
-        .project_badge(&l.app, tab.feed().project_group(&l.app), k)
-        .size(16., 16.);
-    let editor = match tab {
-        Open::Local { index, .. } => {
-            crate::commands::rename::view(s, *index, crate::commands::rename::Place::Heading, k)
-        }
-        Open::Vm(_) => None,
-    };
-    let help = (editor.is_none()
-        && l.tabs.drag.hovered() == Some(&id)
-        && l.tabs.drag.dragging().is_none())
-    .then(|| preview(s, tab, title, provider));
-    let mut item = TabItem::new(id, title)
-        .status(status)
+    let badge = l.feed.project_badge(&l.app, label.group, k).size(16., 16.);
+    let mut item = TabItem::new(label.tab.id(), label.text)
+        .status(label.status)
         .avatar(badge)
         .closable(true);
-    if let Some(editor) = editor {
+    if let Open::Local { index, .. } = label.tab
+        && let Some(editor) =
+            crate::commands::rename::view(s, *index, crate::commands::rename::Place::Heading, k)
+    {
         item = item.editor(editor);
     }
     item.decorate(move |mut slot, _| {
-        if wide {
-            slot = slot.w(wide_width);
+        if label.text != label.title {
+            slot = slot.label(format!("{} · {}", label.text, label.title));
         }
-        if let Some(help) = help {
-            slot = slot.help(help).help_side(rune::Side::Bottom);
-        }
-        slot
+        slot.w(width)
+            .offset(shift, 0.)
+            .hover_delays(Duration::from_millis(500), Duration::ZERO)
     })
 }
 
@@ -495,87 +487,25 @@ pub(super) fn plus(k: &Kit) -> El {
 
 pub(crate) fn strip(s: &Workspace, k: &Kit, viewport: Option<f32>) -> El {
     let l = live(s);
-    let count = l.tabs.open.len();
     let selected = l
         .app
         .selected_feed_session()
         .and_then(|feed| l.tabs.position(&feed));
     let active = selected.map(|i| l.tabs.open[i].id());
-    // While Rune locks widths for successive closes, keep the extra space at
-    // the same position so the next close button lands under the pointer.
-    let wide_slot = if l.tabs.drag.dragging().is_some() {
-        None
-    } else if l.tabs.drag.width_lock.is_some() {
-        l.tabs.locked_wide_slot.filter(|&i| i < count)
-    } else {
-        selected.filter(|_| count > 1)
-    };
-    let font = rune::TextStyle {
-        weight: k.ty.ui_medium.weight,
-        tracking: 0.,
-        ..k.ty.ui_compact
-    };
-    let labels: Vec<_> = l
-        .tabs
-        .open
-        .iter()
+    let labels = labels(l, selected, k);
+    let layout = layout::measure(&l.tabs, &labels, selected, viewport);
+    let items: Vec<_> = labels
+        .into_iter()
         .enumerate()
-        .map(|(i, tab)| {
-            let active = selected == Some(i);
-            let (title, provider) = identity(&l.app, tab);
-            let status = status(&l.app, tab, active);
-            // Rune reserves the close slot and a 16pt fade on active and marked tabs.
-            let width = rune::text::measure(title, &[], font, None).0
-                + if active || status.is_some() { 74. } else { 38. };
-            Label {
-                tab,
-                title,
-                provider,
-                status,
-                wide: wide_slot == Some(i),
-                width,
-            }
+        .map(|(i, label)| {
+            let shift = layout.drag.map_or(0., |drag| drag.shift(i));
+            item(s, k, label, layout.widths[i], shift)
         })
         .collect();
-    const MIN_WIDTH: f32 = 132.0;
-    const GAP: f32 = 3.0;
-    let max_width = if let [label] = labels.as_slice() {
-        label.width.clamp(168., 520.)
-    } else {
-        224.
-    };
-    let overflow = TabOverflow::ShrinkThenScroll {
-        min_width: MIN_WIDTH,
-        max_width,
-        pinned_width: 36.0,
-        fade_width: 12.0,
-    };
-    // Reserve the extra width before Rune divides the rest.
-    let extra = if wide_slot.is_some() { 32. } else { 0. };
-    let lane = viewport.map(|w| w - extra);
-    let space = |trailing: f32| {
-        l.tabs.drag.width_lock.unwrap_or_else(|| {
-            lane.map_or(max_width, |w| {
-                overflow.tab_width(w - trailing - GAP, count, 0, GAP)
-            })
-        })
-    };
-    let base = space(28.);
-    // Decide before reserving the switcher, so it can't make itself necessary.
-    let crowded = count > 1
-        && (labels
-            .iter()
-            .any(|l| l.width > base + if l.wide { extra } else { 0. })
-            || lane.is_some_and(|w| count as f32 * (base + GAP) + 28. > w + 0.5));
-    let trailing_width = if crowded { 56. + GAP } else { 28. };
-    let wide_width = space(trailing_width) + extra;
-    let items = labels
-        .into_iter()
-        .map(|label| item(s, k, label, wide_width));
-    let trailing = if crowded {
+    let trailing = if layout.crowded {
         row()
             .center_y()
-            .gap(GAP)
+            .gap(layout::GAP)
             .child(plus(k))
             .child(crate::context::tab_switcher(
                 s,
@@ -608,11 +538,14 @@ pub(crate) fn strip(s: &Workspace, k: &Kit, viewport: Option<f32>) -> El {
         .label("Open threads")
         .tabs(items)
         .active(active.as_deref())
-        .viewport_width(lane)
-        .gap(GAP)
-        .overflow(overflow)
+        .viewport_width(viewport)
+        .gap(layout::GAP)
+        .overflow(layout.overflow)
+        // Changing the selection also changes the labels and their widths.
+        .select_on_drag_start(false)
         .drag_state(&l.tabs.drag, |s: &mut Workspace| &mut live_mut(s).tabs.drag)
         .close_icon(&glyphs::CLOSE)
+        .busy_indicator(|k| ui::busy_icon(&ui::MATRIX, 12., k))
         .close_tab_stop(true)
         .words(TabWords {
             close: "Close tab",
@@ -622,19 +555,30 @@ pub(crate) fn strip(s: &Workspace, k: &Kit, viewport: Option<f32>) -> El {
             failed: "Failed",
         })
         .trailing_action(trailing)
-        .trailing_width(trailing_width)
-        // Only the hovered tab needs to inspect its transcript. Rune supplies
-        // the normal help delay and dismisses the preview on pointer exit.
-        .on_hover(|s: &mut Workspace, _, _, tx| {
-            if live(s).tabs.drag.dragging().is_some() {
-                tx.live_only();
-            }
+        .trailing_width(layout.trailing)
+        .on_hover(|s: &mut Workspace, _, inside, _| {
+            live_mut(s).tabs.preview = if inside {
+                Preview::Open
+            } else {
+                Preview::Hidden
+            };
         })
         .on_select(|s: &mut Workspace, id: &str, _: &mut Tx| select(s, id))
         .on_close(move |s: &mut Workspace, id: &str, _: &mut Tx| {
-            live_mut(s).tabs.locked_wide_slot = wide_slot;
+            live_mut(s).tabs.locked_widths.clone_from(&layout.widths);
             close(s, id);
         })
-        .on_reorder(|s: &mut Workspace, reorder: TabReorder, _: &mut Tx| self::reorder(s, reorder))
+        .on_reorder(
+            move |s: &mut Workspace, mut reorder: TabReorder, _: &mut Tx| {
+                if let Some(drag) = layout.drag {
+                    reorder.to = drag.to;
+                }
+                if selected != Some(reorder.from) {
+                    select(s, &reorder.id);
+                }
+                self::reorder(s, reorder);
+            },
+        )
         .build(k)
+        .children(preview::view(s, k))
 }

@@ -280,7 +280,11 @@ fn tool_details_are_output_first_and_keep_failures_visible() {
     }
     failed.use_clipboard(&clipboard);
     click(&mut failed, "tool-0-opencode-tool-run");
-    click(&mut failed, "tool-output-0-opencode-tool-run-Output-copy");
+    advance(&mut failed, 0.3);
+    let copy = "tool-output-0-opencode-tool-run-Output-copy";
+    let button = element(&failed, copy);
+    assert_eq!(button.visible, button.rect);
+    click(&mut failed, copy);
     assert!(clipboard.text().unwrap().contains("319 passed; 1 failed"));
     click(&mut failed, "tool-output-0-opencode-tool-run-Error-copy");
     assert_eq!(

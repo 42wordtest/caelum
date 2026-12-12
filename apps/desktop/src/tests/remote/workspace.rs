@@ -358,7 +358,7 @@ fn composer_tracks_the_exact_run_through_queue_tool_stream_stop_and_completion()
         .unwrap();
     rt.pointer_move(tab.rect[0] + 40., tab.rect[1] + 14.);
     advance(&mut rt, 1.);
-    let (preview, _) = rt.help_tooltip().unwrap();
+    let preview = tabs::preview_text(&rt);
     for field in [
         "caelum",
         "dev-01",

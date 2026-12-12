@@ -425,7 +425,7 @@ fn working_ssh_sessions_keep_the_host_visible_beside_the_status() {
     let tab = element(&rt, &format!("t-local-{index}"));
     rt.pointer_move(tab.rect[0] + 40., tab.rect[1] + 14.);
     advance(&mut rt, 1.);
-    let (preview, _) = rt.help_tooltip().unwrap();
+    let preview = tabs::preview_text(&rt);
     assert!(
         preview.contains("caelum · SSH build-box · /srv/caelum · main · Codex"),
         "{preview}"
