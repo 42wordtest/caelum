@@ -282,14 +282,14 @@ pub fn attachments(s: &Workspace, k: &Kit, index: usize) -> El {
     body
 }
 
-pub(crate) fn preview_view(preview: &Preview, s: &Workspace, k: &Kit) -> El {
+pub(crate) fn preview_view(preview: &Preview, s: &Workspace, k: &Kit) -> crate::panels::Content {
     let attachment = &preview.attachment;
     if let PreviewView::Image { project, viewport } = &preview.view {
         return crate::media::view(
             s,
             k,
             project,
-            &attachment.label(),
+            &attachment.path,
             &attachment.content,
             viewport,
         );
@@ -350,6 +350,7 @@ pub(crate) fn preview_view(preview: &Preview, s: &Workspace, k: &Kit) -> El {
             )
             .max_h((count as f32 * 20.0 + 26.0).max(64.0)),
         )
+        .into()
 }
 
 pub(crate) fn preview_title(preview: &Preview) -> &str {

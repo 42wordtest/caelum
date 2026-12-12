@@ -6,6 +6,21 @@ use crate::live::{live, live_mut};
 
 use super::{Panels, Screen};
 
+/// Build the title actions and the body from the same preview snapshot.
+pub(crate) struct Content {
+    pub body: El,
+    pub media_actions: Option<El>,
+}
+
+impl From<El> for Content {
+    fn from(body: El) -> Self {
+        Self {
+            body,
+            media_actions: None,
+        }
+    }
+}
+
 pub(super) enum Overlay {
     Standard(StandardOverlay),
     Allowances(caelum_core::application::Scope, Option<usize>),
@@ -267,8 +282,8 @@ impl Overlay {
         }
     }
 
-    pub(super) fn body(&self, s: &Workspace, k: &Kit, menus: &mut Vec<El>) -> El {
-        match self {
+    pub(super) fn view(&self, s: &Workspace, k: &Kit, menus: &mut Vec<El>) -> Content {
+        let body = match self {
             Self::Standard(screen) => match screen {
                 StandardOverlay::Settings => crate::settings::view(s, k, menus),
                 StandardOverlay::VmSetup => crate::remote::setup_page(s, k),
@@ -288,20 +303,23 @@ impl Overlay {
             Self::VmStats(_) => crate::remote::machine(s, k),
             Self::RemoveVm(_) => crate::remote::removal(s, k),
             Self::Allowances(scope, index) => crate::commands::usage_view(s, k, scope, *index),
-            Self::ExpandedMedia(picture) => picture.view(k, true),
-            Self::Diagram(preview) => preview.view(s, k),
-            Self::Image(preview) => crate::media::view(
-                s,
-                k,
-                &preview.project,
-                &preview.media.name,
-                &preview.media.source,
-                &preview.viewport,
-            ),
-            Self::Attachment(preview) => crate::composer::preview_view(preview, s, k),
+            Self::ExpandedMedia(picture) => return picture.view(s, k, true),
+            Self::Diagram(preview) => return preview.view(s, k),
+            Self::Image(preview) => {
+                return crate::media::view(
+                    s,
+                    k,
+                    &preview.project,
+                    &preview.media.name,
+                    &preview.media.source,
+                    &preview.viewport,
+                );
+            }
+            Self::Attachment(preview) => return crate::composer::preview_view(preview, s, k),
             Self::Recorded(edits) => edits.view(s, k),
             Self::Palette(_) => crate::palette::view(s, k),
-        }
+        };
+        body.into()
     }
 }
 
@@ -314,13 +332,17 @@ pub fn overlays(s: &Workspace, k: &Kit, layers: &mut Vec<El>) {
     };
     let screen = payload.screen();
     let mut menus = Vec::new();
-    let body = payload.body(s, k, &mut menus);
+    let Content {
+        body,
+        media_actions,
+    } = payload.view(s, k, &mut menus);
     let padding = 24.0;
     let frame = col()
         .w_full()
         .min_h(0.0)
         .px(padding)
         .pb(padding)
+        .children(media_actions)
         .child(body);
     let shell = rune::memo::window_layout("shell");
     let (width, frame) = if screen == Screen::RestoreCheckpoint {

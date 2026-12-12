@@ -64,7 +64,10 @@ impl Layout {
         // when reopened, with the same space constraints as a conversation.
         let overlay_only = s.live.as_ref().is_some_and(|l| {
             (route == Some(panels::Placement::Page)
-                && l.panels.route_screen() == Some(panels::Screen::Recorded))
+                && matches!(
+                    l.panels.route_screen(),
+                    Some(panels::Screen::Recorded | panels::Screen::ExpandedMedia)
+                ))
                 || matches!(
                     l.panels.route_screen(),
                     Some(panels::Screen::Stats | panels::Screen::Worktrees)

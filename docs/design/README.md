@@ -261,9 +261,15 @@ space above the dock. Attachment chips
 wrap within the available width, with image thumbnails, a distinct remove control
 and a visible Partial label. File previews fit short snapshots, with a compact
 filename/path header, the Files syntax palette, original line numbers and a quiet
-snapshot/Copy footer. Longer captures scroll in the code surface. Image previews
-share the zoom/pan reader. Reads and failures
-are named per file in the originating draft.
+snapshot/Copy footer. Longer captures scroll in the code surface. Reads and
+failures are named per file in the originating draft.
+
+Images and rendered diagrams share a rounded viewer. **Copy** and **Expand**
+sit beside the filename. A centred zoom bar below the canvas keeps the scale
+between **−** and **+**. **Fit** follows the available space. Choose **1:1**
+to inspect every pixel, including the corners. Expanding temporarily hides
+the sidebar, even in compact windows.
+
 PR review has Overview and Files changed tabs, searchable file/thread navigation,
 inline feedback and a selected-feedback bar naming its destination session.
 In **Files changed**, ⌘F focuses the [file filter](previews/rune-light-review-file-search-small.png).
@@ -370,6 +376,10 @@ Choosing another PR updates that column. At 800 points the
 | Captured image snapshot | Preview and removal controls |
 | --- | --- |
 | ![Attached image viewer](previews/rune-light-composer-image-preview-small.png) | ![Separate attachment controls](previews/rune-dark-composer-attachments-small.png) |
+
+| Screenshot in the inspector | Expanded screenshot · compact |
+| --- | --- |
+| ![Screenshot fitted to the dock with a centred zoom bar](previews/rune-dark-screenshot-inspector.png) | ![Full-width image with the zoom controls below it](previews/rune-light-screenshot-expanded-small.png) |
 
 | Mermaid in a conversation | Mermaid in a Markdown file |
 | --- | --- |

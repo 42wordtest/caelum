@@ -9,6 +9,7 @@ pub(crate) fn view(
     window_width: f32,
     sidebar: shell::PaneState,
     pane_border: Color,
+    page_header: Option<El>,
 ) -> Option<El> {
     let l = s.live.as_ref()?;
     let sidebar_open = sidebar.is_open() || sidebar.is_peeking();
@@ -70,7 +71,7 @@ pub(crate) fn view(
             .child(leading);
     }
     let center = if page {
-        panels::route_toolbar(s, k)
+        page_header
     } else if split {
         Some(split::toolbar_heading(s, k, cx, window_width, pane_border))
     } else if threads {

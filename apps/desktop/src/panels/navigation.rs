@@ -323,106 +323,104 @@ impl Panels {
     }
 }
 
-pub(crate) fn route_toolbar(s: &Workspace, k: &Kit) -> Option<El> {
-    let l = s.live.as_ref()?;
-    if l.panels.placement(l.window_width.get()) != Some(Placement::Page) {
-        return None;
-    }
-    let route = l.panels.route().filter(|_| !l.panels.stale_page(l))?;
-    if route.content.screen() == Screen::Settings {
-        return None;
-    }
-    let title = route.content.title(s);
-    let id = route.id;
-    let close = move |s: &mut Workspace, tx: &mut Tx| {
-        if live(s).panels.route_id() == Some(id) {
-            back(s, tx);
-        }
-    };
-    let button = ui::Button::new("Back")
-        .icon(&ui::BACK)
-        .variant(ButtonVariant::GhostMuted)
-        .on_press_tx(close)
-        .build(k)
-        .key("workspace-back")
-        .self_center();
-    let heading = text(title)
-        .key("workspace-route-title")
-        .font(k.ty.ui_medium)
-        .color(k.c.text_base)
-        .truncate()
-        .grow(1.0);
-    Some(
-        row()
-            .w_full()
-            .min_w(0.)
-            .center_y()
-            .gap(8.)
-            .child(button)
-            .child(heading),
-    )
-}
-
-pub(crate) fn route_view(s: &Workspace, k: &Kit, layers: &mut Vec<El>, rule: rune::Color) -> El {
+/// Details own their header. A page lends the same controls to the window titlebar.
+pub(crate) fn route_view(
+    s: &Workspace,
+    k: &Kit,
+    layers: &mut Vec<El>,
+    rule: rune::Color,
+) -> (El, Option<El>) {
     let l = live(s);
     let Some(route) = l.panels.route().filter(|_| !l.panels.stale_page(l)) else {
-        return col();
+        return (col(), None);
     };
     let title = route.content.title(s);
-    let body = route.content.body(s, k, layers);
+    let super::Content {
+        body,
+        media_actions,
+    } = route.content.view(s, k, layers);
+    let page = l.panels.placement(l.window_width.get()) == Some(Placement::Page);
     let id = route.id;
     let close = move |s: &mut Workspace, tx: &mut Tx| {
         if live(s).panels.route_id() == Some(id) {
             back(s, tx);
         }
     };
-    let page = l.panels.placement(l.window_width.get()) == Some(Placement::Page);
-    // Vercel docks routes flush on the shell like Files/Changes. Caelum and the
-    // other families keep the raised layer that separates a temporary reader.
-    let vercel = l.app.preferences.theme_family_for(k.dark) == "vercel";
-    let mut view = col()
+    let button = if page {
+        ui::Button::new("Back")
+            .icon(&ui::BACK)
+            .variant(ButtonVariant::GhostMuted)
+            .on_press_tx(close)
+            .build(k)
+    } else {
+        crate::quiet_button(k.glyph.close, "Close detail")
+            .on_press_tx(close)
+            .build(k)
+    }
+    .key("workspace-back")
+    .self_center();
+    let viewer = media_actions.is_some();
+    let heading = if viewer {
+        let filename = title.rsplit(['/', '\\']).next().unwrap_or(title);
+        text(filename).truncate_middle().help(title)
+    } else {
+        text(title).truncate()
+    }
+    .key("workspace-route-title")
+    .font(k.ty.ui_medium)
+    .color(k.c.text_base)
+    .min_w(0.)
+    .grow(1.);
+    let header = row().w_full().min_w(0.).center_y().gap(8.);
+    let (toolbar, docked) = if page {
+        let bar = header
+            .child(button)
+            .child(heading)
+            .children(media_actions.map(|tools| tools.mr(8.)));
+        (Some(bar), None)
+    } else {
+        let bar = header.child(heading).children(media_actions).child(button);
+        (None, Some(bar))
+    };
+    let view = col()
         .key("workspace-route")
         .role("region")
         .label(title)
         .w_full()
         .h_full()
         .min_w(0.)
-        .min_h(0.)
+        .min_h(0.);
+    if viewer {
+        let radius = k.radius.lg * 2.;
+        let surface = col()
+            .w_full()
+            .grow(1.)
+            .min_h(0.)
+            .radius(radius)
+            .clip_rounded(radius)
+            .continuous_corners()
+            .fill(k.c.layer_01)
+            .focus_ring_for("image-canvas", 1.5, -1.5, k.c.border_focus)
+            .children(docked.map(|header| header.h(44.).px(14.).gap(4.)))
+            .child(body.grow(1.).min_h(0.));
+        return (view.fill(k.c.bg_base).padding(12.).child(surface), toolbar);
+    }
+    // Vercel docks routes flush on the shell like Files/Changes. Caelum and the
+    // other families keep the raised layer that separates a temporary reader.
+    let vercel = l.app.preferences.theme_family_for(k.dark) == "vercel";
+    let mut view = view
         .fill(if page {
             k.c.page
         } else if vercel {
             super::inspector_surface(k)
         } else {
             k.c.layer_01
-        });
-    if !page {
-        let button = crate::quiet_button(k.glyph.close, "Close detail")
-            .on_press_tx(close)
-            .build(k)
-            .key("workspace-back")
-            .self_center();
-        let heading = text(title)
-            .key("workspace-route-title")
-            .font(k.ty.ui_medium)
-            .color(k.c.text_base)
-            .truncate()
-            .grow(1.0);
-        view = view.child(
-            row()
-                .w_full()
-                .h(42.)
-                .center_y()
-                .px(10.)
-                .gap(8.)
-                .child(heading)
-                .child(button),
-        );
-    }
-    view = view
+        })
+        .children(docked.map(|header| header.h(42.).px(10.)))
         .child(ui::divider(k).key("workspace-route-rule").fill(rule))
         .child(col().w_full().grow(1.).min_h(0.).padding(12.).child(body));
     if !page && vercel {
         view = view.border(1.0, rule);
     }
-    view
+    (view, toolbar)
 }

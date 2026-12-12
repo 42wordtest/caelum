@@ -18,12 +18,6 @@ static SWAP: rune::Icon = rune::Icon {
     body: r#"<path d="M2 5h11l-3-3m4 9H3l3 3" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round"/>"#,
 };
 
-static EXPAND: rune::Icon = rune::Icon {
-    name: "expand-pane",
-    view: 16.,
-    body: r#"<path d="M9.5 2.5h4v4m0-4L9 7M6.5 13.5h-4v-4m0 4L7 9" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round"/>"#,
-};
-
 impl SplitOrientation {
     pub(crate) fn icon(self) -> &'static rune::Icon {
         static COLUMNS: rune::Icon = rune::Icon {
@@ -60,7 +54,7 @@ fn pane_actions(s: &Workspace, k: &Kit, can_swap: bool) -> El {
             .then(|| switcher(s, k)),
         )
         .children(l.review_in_split().then(|| {
-            quiet_button(&EXPAND, "Expand review")
+            quiet_button(&ui::EXPAND, "Expand review")
                 .on_press_tx(crate::panels::expand_review)
                 .build(k)
                 .key("review-expand")

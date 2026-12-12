@@ -1,11 +1,12 @@
 use crate::ui::Button;
 use crate::{
-    Workspace,
+    Workspace, copy_feedback,
     live::{live, live_mut},
-    ui,
+    panels::Content,
+    quiet_button, ui,
 };
 use caelum_core::application::{Attachment, Task, presentation::Media};
-use rune::{El, Image, ImageCache, SurfaceFit, Waker, col, row};
+use rune::{Cursor, El, Image, ImageCache, SurfaceFit, Waker, col, row};
 use rune_kit::{ButtonVariant, Kit, ScrollBar, glyphs};
 use std::{
     cell::{Cell, RefCell},
@@ -388,25 +389,25 @@ pub(crate) fn view(
     name: &str,
     source: &str,
     viewport: &Viewport,
-) -> El {
+) -> Content {
     let Some(data) = data(s, project, source) else {
-        return ui::caption("Image unavailable", k);
+        return ui::caption("Image unavailable", k).into();
     };
     let image = match live(s).media.image(data, live(s).fixture) {
         Ok(Some(image)) => image,
-        Ok(None) => return ui::skeleton("Loading image", 3, k),
-        Err(error) => return ui::notice("Image unavailable", &error, k),
+        Ok(None) => return ui::skeleton("Loading image", 3, k).into(),
+        Err(error) => return ui::notice("Image unavailable", &error, k).into(),
     };
     if live(s).fixture {
         let _ = image.wait();
     }
     if !image.is_ready() {
-        return ui::skeleton("Loading image", 3, k);
+        return ui::skeleton("Loading image", 3, k).into();
     }
     if let Some(error) = image.error() {
-        return ui::notice("Image unavailable", &error.to_string(), k);
+        return ui::notice("Image unavailable", &error.to_string(), k).into();
     }
-    Picture::new(name, image, viewport.clone(), 1.0, None).view(k, false)
+    Picture::new(name, image, viewport.clone(), 1.0, None).view(s, k, false)
 }
 
 #[derive(Clone)]
@@ -442,180 +443,197 @@ impl Picture {
         l.panels.return_focus_to(trigger);
     }
 
-    pub(crate) fn view(&self, k: &Kit, expanded: bool) -> El {
+    pub(crate) fn view(&self, s: &Workspace, k: &Kit, expanded: bool) -> Content {
+        let body = if self.viewport.0.source_visible.get()
+            && let Some(source) = &self.source
+        {
+            col()
+                .w_full()
+                .padding(14.)
+                .scroll_xy()
+                .child(
+                    rune::text(source.as_ref())
+                        .font(k.ty.mono)
+                        .color(k.c.text_base)
+                        .selectable(true),
+                )
+                .scroll_bar(k)
+        } else {
+            self.canvas(k)
+        };
+        Content {
+            body,
+            media_actions: Some(self.actions(s, k, expanded)),
+        }
+    }
+
+    fn actions(&self, s: &Workspace, k: &Kit, expanded: bool) -> El {
+        let mut tools = row().center_y().gap(4.);
+        let route = live(s).panels.route_id().unwrap_or_default();
+        let copy_key = format!("copy-image-{route}");
+        let icon = if let Some(source) = &self.source {
+            let toggle = self.viewport.clone();
+            let show = !toggle.0.source_visible.get();
+            let key = format!("copy-source-{route}");
+            let copy = source.clone();
+            tools = tools
+                .child(
+                    Button::new(if show { "Source" } else { "Rendered" })
+                        .variant(ButtonVariant::GhostMuted)
+                        .on_press(move |_: &mut Workspace| toggle.0.source_visible.set(show))
+                        .build(k)
+                        .px(6.)
+                        .h(24.)
+                        .key("media-source-toggle"),
+                )
+                .child(
+                    copy_feedback::button(s, &key, "Copy diagram source")
+                        .on_press_tx(move |s, tx| {
+                            copy_feedback::text(s, tx, key.clone(), copy.to_string())
+                        })
+                        .build(k),
+                );
+            &glyphs::FILE_IMAGE
+        } else {
+            &glyphs::COPY
+        };
+        let image = self.image.clone();
+        tools = tools.child(
+            copy_feedback::button_with_icon(s, &copy_key, "Copy image", icon)
+                .on_press_tx(move |_: &mut Workspace, tx| {
+                    copy_feedback::image(tx, copy_key.clone(), &image)
+                })
+                .build(k)
+                .key("media-copy"),
+        );
+        if !expanded {
+            let picture = self.clone();
+            tools = tools.child(
+                quiet_button(&ui::EXPAND, "Expand")
+                    .on_press(move |s| picture.expand(s, "media-expand".into()))
+                    .build(k)
+                    .key("media-expand"),
+            );
+        }
+        tools
+    }
+
+    fn zoom_bar(&self, k: &Kit, fit: f32, zoom: f32, [w, h]: [u32; 2]) -> El {
+        static MINUS: rune::Icon = rune::Icon {
+            name: "zoom-out",
+            view: 16.,
+            body: r#"<path d="M3 8h10" stroke="currentColor" stroke-width="1.3" stroke-linecap="round"/>"#,
+        };
+        let step = |icon, label: &str, value| {
+            let viewport = self.viewport.clone();
+            quiet_button(icon, label)
+                .disabled(zoom == value)
+                .on_press(move |_: &mut Workspace| viewport.0.zoom.set(Some(value)))
+                .build(k)
+                .size(28., 28.)
+                .radius(14.)
+        };
+        let preset = |title, label: &str, value| {
+            let viewport = self.viewport.clone();
+            let active = viewport.0.zoom.get() == value;
+            Button::new(title)
+                .variant(if active {
+                    ButtonVariant::Neutral
+                } else {
+                    ButtonVariant::GhostMuted
+                })
+                .on_press(move |_: &mut Workspace| viewport.0.zoom.set(value))
+                .build(k)
+                .self_center()
+                .h(28.)
+                .px(10.)
+                .radius(14.)
+                .label(label)
+                .help(label)
+                .checked(active)
+        };
+        let bar = row()
+            .key("media-zoom")
+            .role("group")
+            .label("Zoom")
+            .self_center()
+            .center_y()
+            .gap(2.)
+            .padding(4.)
+            .radius(18.)
+            .fill(if k.dark { k.c.layer_03 } else { k.c.bg_base })
+            .child(step(&MINUS, "Zoom out", (zoom / 1.4).max(fit.min(0.1))))
+            .child(
+                rune::text(format!("{:.0}%", zoom * 100.))
+                    .font(k.ty.small.mono())
+                    .color(k.c.text_base)
+                    .w(40.)
+                    .align(rune::Align::Center)
+                    .help(format!("{w} × {h} pixels"))
+                    .role("status"),
+            )
+            .child(step(&crate::PLUS, "Zoom in", (zoom * 1.4).min(8.)))
+            .child(ui::divider(k).size(1., 14.).mx(4.))
+            .child(preset("Fit", "Fit", None).key("media-fit"))
+            .child(preset("1:1", "Actual size", Some(1.)).key("media-actual"));
+        k.elevate(bar, &k.elevation.raised)
+    }
+
+    fn canvas(&self, k: &Kit) -> El {
         let Self {
             name,
             image,
             viewport,
             scale,
-            source,
+            ..
         } = self;
         let [px_w, px_h] = image.size().unwrap_or([640, 400]);
         let (width, height) = (px_w as f32 / scale, px_h as f32 / scale);
-        let canvas = rune::memo::window_layout("image-canvas").unwrap_or([0.0, 0.0, 640.0, 340.0]);
-        let inner_w = (canvas[2] - 24.0).max(1.0);
-        let inner_h = (canvas[3] - 24.0).max(1.0);
+        let [_, _, inner_w, inner_h] =
+            rune::memo::window_layout("image-canvas").unwrap_or([0., 0., 640., 340.]);
+        let (inner_w, inner_h) = (inner_w.max(1.), inner_h.max(1.));
         let fit = (inner_w / width).min(inner_h / height).min(1.0);
         let zoom = viewport.0.zoom.get().unwrap_or(fit);
-        let mut tools = row().center_y().gap(4.0);
-        if let Some(source) = source {
-            let toggle = viewport.clone();
-            let show = !viewport.0.source_visible.get();
-            tools = tools.child(
-                Button::new(if show { "Source" } else { "Rendered" })
-                    .variant(ButtonVariant::GhostMuted)
-                    .on_press(move |_: &mut Workspace| toggle.0.source_visible.set(show))
-                    .build(k)
-                    .px(6.0)
-                    .h(26.0)
-                    .key("media-source-toggle"),
-            );
-            let copy = source.clone();
-            tools = tools.child(
-                crate::quiet_button(&glyphs::COPY, "Copy diagram source")
-                    .on_press_tx(move |_: &mut Workspace, tx| tx.copy(copy.to_string()))
-                    .build(k),
-            );
-        }
-        let copy_image = image.clone();
-        tools = tools.child(
-            crate::quiet_button(&glyphs::FILE_IMAGE, "Copy image")
-                .on_press_tx(move |_: &mut Workspace, tx| tx.copy_image(&copy_image))
-                .build(k),
-        );
-        if !expanded {
-            let picture = self.clone();
-            tools = tools.child(
-                Button::new("Expand")
-                    .variant(ButtonVariant::Neutral)
-                    .on_press(move |s| picture.expand(s, "media-expand".into()))
-                    .build(k)
-                    .key("media-expand")
-                    .h(26.0)
-                    .px(8.0),
-            );
-        }
-        if viewport.0.source_visible.get()
-            && let Some(source) = source
-        {
-            return col()
-                .w_full()
-                .h_full()
-                .min_h(0.0)
-                .gap(8.0)
-                .child(
-                    row()
-                        .w_full()
-                        .center_y()
-                        .px(6.0)
-                        .py(4.0)
-                        .radius(8.0)
-                        .fill(k.c.layer_01)
-                        .child(tools),
-                )
-                .child(
-                    col()
-                        .w_full()
-                        .min_h(0.0)
-                        .grow(1.0)
-                        .padding(12.0)
-                        .radius(8.0)
-                        .fill(k.c.layer_01)
-                        .border(1.0, k.c.border_base)
-                        .clip_rounded(8.0)
-                        .scroll_xy()
-                        .child(
-                            rune::text(source.as_ref())
-                                .font(k.ty.mono)
-                                .color(k.c.text_base)
-                                .selectable(true),
-                        )
-                        .scroll_bar(k),
-                );
-        }
-        let mut zoom_controls = row().center_y().gap(2.0);
-        for (name, label, value) in [
-            ("Fit", "Fit", None),
-            ("Actual size", "Actual size", Some(1.0)),
-            ("−", "Zoom out", Some((zoom / 1.4).max(fit.min(0.1)))),
-            ("+", "Zoom in", Some((zoom * 1.4).min(8.0))),
-        ] {
-            let viewport = viewport.clone();
-            zoom_controls = zoom_controls.child(
-                Button::new(name)
-                    .variant(ButtonVariant::GhostMuted)
-                    .on_press(move |_: &mut Workspace| viewport.0.zoom.set(value))
-                    .build(k)
-                    .px(7.0)
-                    .h(26.0)
-                    .label(label),
-            );
-        }
-        let status = ui::caption(format!("{:.0}%", zoom * 100.0), k)
-            .px(4.0)
-            .help(format!("{px_w} × {px_h} pixels"))
-            .role("status");
-        let bar = if expanded {
-            row()
-                .w_full()
-                .center_y()
-                .gap(6.0)
-                .px(8.0)
-                .py(5.0)
-                .radius(8.0)
-                .fill(k.c.layer_01)
-                .child(zoom_controls)
-                .child(status)
-                .child(rune::el().grow(1.0))
-                .child(tools)
-        } else {
-            col()
-                .w_full()
-                .gap(4.0)
-                .px(8.0)
-                .py(5.0)
-                .radius(8.0)
-                .fill(k.c.layer_01)
-                .child(
-                    row()
-                        .w_full()
-                        .center_y()
-                        .gap(4.0)
-                        .child(zoom_controls)
-                        .child(rune::el().grow(1.0))
-                        .child(status),
-                )
-                .child(tools.w_full())
-        };
         let scroll = viewport.clone();
         let drag_viewport = viewport.clone();
         let keyboard = viewport.clone();
+        let (w, h) = (width * zoom, height * zoom);
+        let cursor = if w <= inner_w + 0.5 && h <= inner_h + 0.5 {
+            Cursor::Default
+        } else if viewport.0.drag_start.get().is_some() {
+            Cursor::Grabbing
+        } else {
+            Cursor::Grab
+        };
+        // Only soften a reduced preview. At 1:1 every corner pixel is inspectable.
+        let radius = if viewport.0.zoom.get().is_none() && fit < 1. {
+            k.radius.lg.min(w.min(h) * 0.05)
+        } else {
+            0.
+        };
         let picture = rune::el()
-            .size(width * zoom, height * zoom)
+            .key("media-image")
+            .size(w, h)
+            .radius(radius)
             .pixels(image.pixels())
             .label(name)
             .role("img");
         col()
             .w_full()
-            .h_full()
-            .min_h(0.0)
-            .gap(8.0)
-            .child(bar)
+            .padding(12.)
+            .pb(14.)
+            .gap(12.)
             .child(
                 col()
                     .key("image-canvas")
                     .label(format!("{name} canvas"))
-                    .help("Drag or use the arrow keys to pan")
+                    .description("Drag or use the arrow keys to pan")
+                    .cursor(cursor)
                     .focusable(true)
-                    .focus_ring(1.5, -1.5, k.c.border_focus)
+                    .no_focus_ring()
                     .w_full()
                     .grow(1.0)
                     .min_h(0.0)
-                    .padding(12.0)
-                    .radius(8.0)
-                    .fill(k.c.layer_01)
-                    .border(1.0, k.c.border_base)
-                    .clip_rounded(8.0)
                     .scroll_xy()
                     .on_scroll_offset(move |pos| scroll.0.offset.set(pos.offset))
                     .on_key(move |_: &mut Workspace, ev, tx| {
@@ -648,12 +666,15 @@ impl Picture {
                         }
                         tx.scroll_to("image-canvas", at[0], at[1]);
                     })
-                    .child(if width * zoom <= inner_w {
-                        picture.self_center()
-                    } else {
-                        picture.self_start()
-                    }),
+                    // Centre each fitting axis without putting overflow before the scroll origin.
+                    .child(
+                        col()
+                            .size(w.max(inner_w), h.max(inner_h))
+                            .center()
+                            .child(picture),
+                    ),
             )
+            .child(self.zoom_bar(k, fit, zoom, [px_w, px_h]))
     }
 }
 

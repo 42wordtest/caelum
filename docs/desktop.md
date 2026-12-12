@@ -278,10 +278,14 @@ arrow puts the original paste back as text; **×** removes the chip. If a lookup
 fails or you send while it’s loading, the pasted text stays intact.
 [See the compact composer preview](design/previews/rune-light-composer-paste-small.png).
 
-Paste or drop images for a thumbnail; open it to zoom and drag-pan the preview.
-Images remain image payloads when sent or queued. Prompts sit on the same left
-edge as replies, with a subtle rule, grouped attachments and a copy action
-available on hover or keyboard focus.
+Paste or drop an image, then open its thumbnail in the
+[image viewer](design/previews/rune-dark-screenshot-inspector.png).
+Use **Copy image** or **Expand** beside the filename. Below the image, choose
+**Fit**, **1:1** (actual size), **−** or **+**. Drag to pan, or focus the image
+and use the arrow keys. **Back** restores the previous layout.
+
+Images remain image payloads when sent or queued. Prompts group text and
+attachments on the right. Hover or focus a prompt to copy its original text.
 Message and file context menus
 provide copy, reuse and attachment actions. Up in an empty composer recalls the
 last prompt; Shift+Tab cycles available OpenCode agents. The context meter shows
@@ -292,7 +296,7 @@ Markdown file preview. An unlabelled fence can also start with a diagram
 declaration such as `flowchart LR`. Fences labelled as another language stay
 code. Flowcharts, sequence, state, class and entity-relationship diagrams render
 locally in the current theme. Wide or tall diagrams scale to fit the image
-budget; **Actual size** in the expanded viewer uses the original layout size.
+budget; **1:1** in the expanded viewer uses the original layout size.
 Open fences and malformed, unsupported or overly complex definitions stay
 readable as code. Use **Source** to inspect the definition,
 the copy buttons to copy text or an image, or click the diagram to zoom and pan.

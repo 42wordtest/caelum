@@ -568,6 +568,11 @@ pub static QUEUE: Icon = Icon {
     view: 16.0,
     body: r#"<path d="M2 4h9M2 8h6M2 12h6m4-5v6m-3-3h6" fill="none" stroke="currentColor" stroke-width="1.3" stroke-linecap="round"/>"#,
 };
+pub static EXPAND: Icon = Icon {
+    name: "expand-pane",
+    view: 16.,
+    body: r#"<path d="M9.5 2.5h4v4m0-4L9 7M6.5 13.5h-4v-4m0 4L7 9" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round"/>"#,
+};
 pub static EXTERNAL: Icon = Icon {
     name: "external",
     view: 16.0,

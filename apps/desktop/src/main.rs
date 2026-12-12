@@ -501,8 +501,11 @@ fn view(s: &Workspace, cx: &mut Cx<Workspace>) -> El {
         .as_ref()
         .is_some_and(|l| l.panels.screen == panels::Screen::Remote);
     let page = route == Some(panels::Placement::Page);
+    let mut page_header = None;
     let main = if page {
-        panels::route_view(s, &k, &mut layers, pane_border)
+        let (view, header) = panels::route_view(s, &k, &mut layers, pane_border);
+        page_header = header;
+        view
     } else if layout.inspector_in_main {
         inspector(s, &k)
     } else if remote {
@@ -620,29 +623,26 @@ fn view(s: &Workspace, cx: &mut Cx<Workspace>) -> El {
     // In the live workspace the single global titlebar above covers this band; the shell
     // keeps it only as the reserved drag/traffic-light height. Fixture views keep the
     // standalone header.
-    let toolbar =
-        if s.live.is_some() {
-            Toolbar::new()
-        } else {
-            Toolbar::new()
-                .leading(panels::route_toolbar(s, &k).unwrap_or_else(|| {
-                    split::toolbar_heading(s, &k, cx, window_width, pane_border)
-                }))
-                .trailing(
-                    quiet_button(
-                        &shell::INSPECTOR,
-                        if s.inspector.is_open() {
-                            "Hide changes"
-                        } else {
-                            "Show changes"
-                        },
-                    )
-                    .expanded(s.inspector.is_open())
-                    .on_press(|s: &mut Workspace| s.inspector.toggle())
-                    .build(&k)
-                    .key("inspector-toggle"),
+    let toolbar = if s.live.is_some() {
+        Toolbar::new()
+    } else {
+        Toolbar::new()
+            .leading(split::toolbar_heading(s, &k, cx, window_width, pane_border))
+            .trailing(
+                quiet_button(
+                    &shell::INSPECTOR,
+                    if s.inspector.is_open() {
+                        "Hide changes"
+                    } else {
+                        "Show changes"
+                    },
                 )
-        };
+                .expanded(s.inspector.is_open())
+                .on_press(|s: &mut Workspace| s.inspector.toggle())
+                .build(&k)
+                .key("inspector-toggle"),
+            )
+    };
 
     let mut shell_kit = k.clone();
     shell_kit.radius.lg = 0.0;
@@ -703,7 +703,7 @@ fn view(s: &Workspace, cx: &mut Cx<Workspace>) -> El {
                 }
             },
             if route == Some(panels::Placement::Detail) {
-                panels::route_view(s, &k, &mut layers, pane_border)
+                panels::route_view(s, &k, &mut layers, pane_border).0
             } else if inspector_pane.is_open() {
                 inspector(s, &k)
             } else {
@@ -735,7 +735,15 @@ fn view(s: &Workspace, cx: &mut Cx<Workspace>) -> El {
         context::overlay(s, &k, &mut layers);
         live::delete_confirmation(s, &k, &mut layers);
     }
-    let titlebar = ui::titlebar::view(s, &k, cx, window_width, sidebar_pane, pane_border);
+    let titlebar = ui::titlebar::view(
+        s,
+        &k,
+        cx,
+        window_width,
+        sidebar_pane,
+        pane_border,
+        page_header,
+    );
     let body = layout.columns(s, &k, shell, pane_border, cx.env().scale);
     col()
         .key("workspace-root")
