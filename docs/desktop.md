@@ -625,6 +625,12 @@ Worktrees, Notifications and About, with compact,
 page-sized panels. Switching sections resets the page's scroll position. Provider
 defaults/favourites, notification visibility and sounds, worktree storage and
 cleanup policy, legacy settings import and persistence retry live here.
+
+In [**Providers**](design/previews/rune-dark-provider-agents.png), choose the
+default for new sessions separately from the provider you’re configuring.
+Select **OpenCode** to set the model and reasoning effort for each subagent.
+Choose **Inherit parent model** to follow the main session.
+
 **Worktrees** sets the stale threshold (7, 14 or 30 idle days) and opts into a
 weekly cleanup that removes only clean worktrees whose pull request was merged;
 it never removes dirty, unpushed, locked or busy worktrees. Unread state persists and clears only when the loaded conversation

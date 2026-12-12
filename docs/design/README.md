@@ -281,7 +281,9 @@ overflow. Switching sections resets scrolling and dismisses the previous page's
 dropdown. The **…** menu beside Appearance holds JSON export, import and
 appearance reset. Settings search can focus those actions directly.
 Restore defaults preserves provider credentials and worktree storage.
-Provider model fields show their friendly names.
+[Providers](previews/rune-dark-provider-agents.png) keeps connection status
+beside the selected provider. Each OpenCode subagent has one row with its model
+and reasoning effort [side by side](previews/rune-light-provider-agents-small.png).
 In Remote machines, **Add SSH machine** sits beside the list of saved hosts
 and **Create VM** beside the Boat connection. Settings search can jump to a
 saved host or a matching checkout. SSH details pair the host and endpoint

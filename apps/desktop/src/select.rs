@@ -10,7 +10,11 @@ pub(crate) fn choice_label(choice: &caelum_protocol::ProviderChoice) -> &str {
     if choice.name != choice.id {
         return &choice.name;
     }
-    match choice.name.as_str() {
+    provider_option_label(&choice.name)
+}
+
+pub(crate) fn provider_option_label(id: &str) -> &str {
+    match id {
         "none" => "None",
         "minimal" => "Minimal",
         "low" => "Low",
@@ -18,7 +22,7 @@ pub(crate) fn choice_label(choice: &caelum_protocol::ProviderChoice) -> &str {
         "high" => "High",
         "xhigh" => "Extra high",
         "max" => "Maximum",
-        _ => agent_option_label(&choice.name),
+        _ => agent_option_label(id),
     }
 }
 

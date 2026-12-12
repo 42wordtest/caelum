@@ -268,7 +268,7 @@ const SEARCH_ENTRIES: &[SearchEntry] = &[
     SearchEntry {
         page: Page::Providers,
         title: "Default for new sessions",
-        terms: "providers default new sessions codex opencode pi",
+        terms: "providers default new sessions codex opencode antigravity pi",
         target: Target::Row("default-provider-trigger"),
         available: Some(default_provider_choice),
     },
@@ -310,7 +310,7 @@ const SEARCH_ENTRIES: &[SearchEntry] = &[
     SearchEntry {
         page: Page::Providers,
         title: "Subagent models",
-        terms: "providers subagent models effort",
+        terms: "providers subagents models effort",
         target: Target::control("settings-subagent-models"),
         available: Some(opencode_subagents),
     },

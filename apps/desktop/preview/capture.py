@@ -190,6 +190,7 @@ interactions = {
     ]),
     "overview-inspector": ("overview", [{"t": 0.25, "key": "workspace-trigger"}, {"t": 0.5, "key": "workspace-item0"}]),
     "provider-dropdown": ("providers", [{"t": 0.25, "key": "Default effort-trigger"}]),
+    "provider-agent-effort": ("provider-agents", [{"t": 0.25, "key": "settings-subagent-effort-explore-trigger"}]),
     "model-hover": ("models", [{"t": 0.25, "type": "move", "key": "model-favorite-opencode-go/minimax-m2"}]),
     "model-focus": ("models", [{"t": 0.25, "type": "key", "name": "Tab"}]),
     "models-connection": ("models", [{"t": 0.25, "key": "model-filter-connection-opencode-go"}]),
@@ -385,7 +386,7 @@ scenes += ("tool-output-long", "vercel-tool-output-long", "tool-search", "vercel
 scenes += ("composer-empty", "composer-multiline", "composer-queued", "composer-queue-error", "composer-attachments")
 scenes += ("composer-long", "composer-attachment-status", "composer-attachment-preview", "composer-image-preview")
 scenes += ("composer-paste",)
-scenes += ("models-settings",)
+scenes += ("models-settings", "provider-agents")
 scenes += ("fork",)
 scenes += ("checkpoints",)
 scenes += ("remote-working", "remote-creating", "remote-setup-failed", "remote-stopped")
@@ -484,6 +485,11 @@ EXPECTATIONS = {
         texts=("Open SSH checkout", "build-box", "Default workspace"),
     ),
     "models-saved": Expect(texts=("Saved as default", "GPT-5.4")),
+    "provider-agents": Expect(
+        (("button", "Refresh provider status"),),
+        texts=("GPT-6 Luna", "Build", "Extra high", "General", "Explore", "Orchestrator", "GPT-6.3 Astra", "Maximum"),
+    ),
+    "provider-agent-effort": Expect((("listbox", "Explore subagent effort"), ("option", "Maximum"))),
     "launcher-search": Expect(texts=("New session", "key-navigation", "fix/key-navigation")),
     "ssh-settings-search": Expect(texts=("build-box", "SSH · dev@build-box.local:2222 · /srv/caelum")),
     "ssh-project-target": Expect(texts=("Machine", "Local machine", "Clone repo · dev@build-box.local", "Branches & worktrees")),

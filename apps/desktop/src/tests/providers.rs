@@ -3,6 +3,128 @@ use crate::live::{live, live_mut};
 use caelum_core::application::{Provider, Scope};
 
 #[test]
+fn provider_settings_keep_main_and_subagent_choices_aligned_above_the_fold() {
+    for size in [(704., 620.), (800., 620.), (1512., 982.)] {
+        let rt = design_runtime("provider-agents", size);
+        let agent = element(&rt, "Default agent-trigger").rect;
+        let model = element(&rt, "settings-model-trigger").rect;
+        let effort = element(&rt, "Default effort-trigger").rect;
+        assert_eq!(agent[1], model[1]);
+        assert_eq!(model[1], effort[1]);
+        if size.0 >= 800. {
+            assert_eq!(model[2], 232.);
+        }
+        for name in ["General", "Explore", "Orchestrator"] {
+            let id = name.to_lowercase();
+            let m = element(&rt, &format!("settings-subagent-{id}-trigger"));
+            let e = element(&rt, &format!("settings-subagent-effort-{id}-trigger"));
+            assert_eq!(m.label, Some(format!("{name} subagent model")));
+            assert_eq!(e.label, Some(format!("{name} subagent effort")));
+            assert_eq!(m.rect[1], e.rect[1]);
+            assert_eq!(m.rect[0], model[0]);
+            assert_eq!(e.rect[0], effort[0]);
+            assert!(m.rect[0] + m.rect[2] <= e.rect[0]);
+        }
+        for control in rt
+            .elements()
+            .into_iter()
+            .filter(|e| !e.exiting && e.path.contains("settings-scroll"))
+        {
+            assert!(!control.text_cut, "{size:?}: {control:?}");
+            if !control.focusable {
+                continue;
+            }
+            assert!(
+                control
+                    .rect
+                    .iter()
+                    .zip(control.visible)
+                    .all(|(a, b)| (*a - b).abs() < 1.),
+                "{size:?}: {control:?}"
+            );
+        }
+    }
+}
+
+#[test]
+fn provider_settings_subagent_pickers_return_focus_and_keep_the_row_stable() {
+    let mut rt = design_runtime("provider-agents", (800., 620.));
+    search_settings(&mut rt, "subagents");
+    key(&mut rt, Key::Enter, Mods::default());
+    advance(&mut rt, 0.3);
+    assert!(element(&rt, "settings-subagent-models").focused);
+
+    let model_key = "settings-subagent-explore-trigger";
+    let effort_key = "settings-subagent-effort-explore-trigger";
+    let model = element(&rt, model_key).rect;
+    click(&mut rt, model_key);
+    let popup = element(&rt, "model-popover");
+    assert!(popup.rect[1] + popup.rect[3] <= model[1]);
+    assert!(element(&rt, "model-search").focused);
+    key(&mut rt, Key::Escape, Mods::default());
+    advance(&mut rt, 0.3);
+    assert!(element(&rt, model_key).focused);
+    key(&mut rt, Key::Tab, Mods::default());
+    assert!(element(&rt, effort_key).focused);
+    key(&mut rt, Key::Text(" ".into()), Mods::default());
+    advance(&mut rt, 0.2);
+    let popup = element(&rt, "settings-subagent-effort-explore-content");
+    assert!(popup.rect[1] + popup.rect[3] <= model[1]);
+    assert!(popup.rect[0] + popup.rect[2] <= 800.);
+    key(&mut rt, Key::Home, Mods::default());
+    key(&mut rt, Key::Enter, Mods::default());
+    advance(&mut rt, 0.3);
+    assert!(element(&rt, effort_key).focused);
+    assert!(
+        rt.elements()
+            .iter()
+            .any(|e| { e.path.contains(effort_key) && e.text.as_deref() == Some("Model default") })
+    );
+
+    click(&mut rt, model_key);
+    fill(&mut rt, "model-search", "Inherit parent model");
+    key(&mut rt, Key::Enter, Mods::default());
+    advance(&mut rt, 0.3);
+    assert!(element(&rt, model_key).focused);
+    assert_eq!(element(&rt, model_key).rect, model);
+    assert!(rt.find(effort_key).is_none());
+    assert!(
+        rt.find("settings-subagent-effort-general-trigger")
+            .is_some()
+    );
+}
+
+#[test]
+fn provider_settings_actions_follow_the_selected_tab_and_keep_the_new_session_default() {
+    let mut rt = design_runtime("provider-agents", (800., 620.));
+    click(&mut rt, "default-provider-trigger");
+    click(&mut rt, "option1");
+    assert!(element(&rt, "settings-provider-opencode").item_selected);
+    click(&mut rt, "favorite-model");
+    assert_eq!(
+        element(&rt, "favorite-model").label.as_deref(),
+        Some("Remove favourite")
+    );
+    click(&mut rt, "settings-provider-antigravity");
+    assert!(rt.find("favorite-model").is_none());
+    assert!(rt.find("settings-subagent-models").is_none());
+    assert!(rt.elements().iter().any(|e| {
+        e.role == "status" && e.label.as_deref() == Some("Antigravity: Not connected")
+    }));
+    click(&mut rt, "settings-provider-opencode");
+    click(&mut rt, "favorite-model");
+    click(&mut rt, "reset-provider-defaults");
+    let app = &live(&rt.state).app;
+    assert_eq!(app.preferences.default_provider, Provider::Antigravity);
+    assert!(!app.preferences.providers.contains_key("opencode"));
+    assert!(app.preferences.favorite_models["opencode"].is_empty());
+    assert!(
+        rt.find("settings-subagent-effort-general-trigger")
+            .is_some()
+    );
+}
+
+#[test]
 fn empty_provider_settings_keep_the_global_default_editable() {
     let mut rt = design_runtime("home-empty", (800.0, 620.0));
     rt.update(|s, _| {

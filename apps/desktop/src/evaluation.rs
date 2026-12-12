@@ -313,15 +313,17 @@ fn polish_scene(state: &mut Workspace, name: &str) -> bool {
     }
     if matches!(
         name,
-        "providers" | "provider-error" | "notifications" | "storage"
+        "providers" | "provider-agents" | "provider-error" | "notifications" | "storage"
     ) {
         l.panels.settings_page = match name {
-            "providers" | "provider-error" => crate::settings::Page::Providers,
+            "providers" | "provider-agents" | "provider-error" => crate::settings::Page::Providers,
             "notifications" => crate::settings::Page::Notifications,
             "storage" => crate::settings::Page::Worktrees,
             _ => unreachable!(),
         };
-        if name == "provider-error" {
+        if name == "provider-agents" {
+            models::agent_defaults(l);
+        } else if name == "provider-error" {
             l.app.notices.insert(
                 l.app.sessions[0].scope.clone(),
                 "Codex CLI was not found. Install Codex CLI, then refresh provider status.".into(),
