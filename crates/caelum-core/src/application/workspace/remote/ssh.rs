@@ -165,20 +165,7 @@ impl Workspace {
     /// Find the local identity for this host and exact Git root, including
     /// older records that only kept the path in `source.repository`.
     pub fn ssh_checkout_at(&self, machine_id: &str, root: &str) -> Option<&str> {
-        let root = root.trim_end_matches('/');
-        self.remote
-            .saved
-            .checkouts
-            .iter()
-            .find_map(|(id, checkout)| {
-                (checkout.ssh_machine_id() == Some(machine_id)
-                    && checkout
-                        .root
-                        .as_deref()
-                        .unwrap_or(&checkout.source.repository)
-                        == root)
-                    .then_some(id.as_str())
-            })
+        self.remote.saved.ssh_checkout_at(machine_id, root)
     }
 
     /// Both provider lanes return to the same worktree, not the repository's
@@ -311,6 +298,11 @@ impl Workspace {
         let root = root.trim_end_matches('/');
         if !valid_root(root) {
             return Err("Enter an absolute Git checkout directory on the SSH machine.".into());
+        }
+        if root.ends_with("/.caelum/checkouts") {
+            return Err(
+                "Choose a repository inside the checkouts folder or create a checkout.".into(),
+            );
         }
         if let Some(id) = self.ssh_checkout_at(machine_id, root).map(str::to_owned) {
             let checkout = self

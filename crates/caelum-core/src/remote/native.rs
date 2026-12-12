@@ -22,7 +22,7 @@ pub(super) use runner::prepare_runner;
 pub(crate) use ssh::Access;
 pub use ssh::{
     browse_ssh_directory, create_ssh_checkout, monitor_ssh_machine, SshCheckoutRequest,
-    SshDirectory, SshDirectoryRequest, SshStatsRequest,
+    SshCheckoutSource, SshDirectory, SshDirectoryRequest, SshStatsRequest,
 };
 
 use super::{

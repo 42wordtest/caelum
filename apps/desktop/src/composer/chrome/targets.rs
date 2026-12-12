@@ -86,16 +86,16 @@ pub(super) fn machines(s: &Workspace, owner: &Draft) -> Vec<Item> {
             .map(str::to_owned);
         let draft = owner.clone();
         let address = machine.display_address();
-        let copy = !current
+        let prepare = !current
             && project.as_deref().is_some_and(|p| {
                 owner.provider(l) != caelum_core::application::Provider::Antigravity
                     && l.app.ssh_target(id, p).is_none()
             });
         let compact = address == machine.name;
-        let detail = if copy && compact {
-            "Copy HEAD".into()
-        } else if copy {
-            format!("Copy HEAD · {address}")
+        let detail = if prepare && compact {
+            "Clone repo".into()
+        } else if prepare {
+            format!("Clone repo · {address}")
         } else {
             address
         };
@@ -109,7 +109,7 @@ pub(super) fn machines(s: &Workspace, owner: &Draft) -> Vec<Item> {
                 },
             )
             .current(current)
-            .compact(compact && !copy),
+            .compact(compact && !prepare),
         );
     }
     if let Some(vm) = checkout {

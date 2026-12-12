@@ -1,5 +1,101 @@
 use super::{Snapshot, Store};
-use crate::remote::native::NativeTarget;
+use crate::remote::native::{project_key, NativeTarget};
+
+impl Snapshot {
+    /// Older SSH pickers could save the container as the checkout itself.
+    /// Resolve the child before restoring Home or binding either provider.
+    pub(in crate::application) fn repair_ssh_checkout_parents(&mut self) {
+        let repairs: Vec<_> = self
+            .remote
+            .checkouts
+            .iter()
+            .filter_map(|(id, checkout)| {
+                let machine = checkout.ssh_machine_id()?;
+                let parent = checkout
+                    .root
+                    .as_deref()
+                    .unwrap_or(&checkout.source.repository)
+                    .trim_end_matches('/');
+                if !parent.ends_with("/.caelum/checkouts") {
+                    return None;
+                }
+                let source = self.remote.ssh_checkout_source(id)?;
+                let root = format!("{parent}/{}", source.leaf());
+                let existing = self
+                    .remote
+                    .ssh_checkout_at(machine, &root)
+                    .map(str::to_owned);
+                Some((id.clone(), root, existing))
+            })
+            .collect();
+        for (id, root, existing) in repairs {
+            if let Some(child) = existing {
+                self.merge_ssh_parent(&id, &child, root);
+            } else {
+                let checkout = self.remote.checkouts.get_mut(&id).unwrap();
+                checkout.source.repository.clone_from(&root);
+                checkout.root = Some(root);
+            }
+        }
+    }
+
+    /// Keep the existing child's identity and all draft slots when both
+    /// paths were saved on the same machine.
+    fn merge_ssh_parent(&mut self, parent: &str, child: &str, root: String) {
+        let saved = &mut self.remote;
+        let old = saved.checkouts.remove(parent).unwrap();
+        let checkout = saved.checkouts.get_mut(child).unwrap();
+        checkout.root = Some(root);
+        checkout.opencode_runner |= old.opencode_runner;
+        checkout.pinned_stats |= old.pinned_stats;
+        if let Some(source) = saved.ssh_sources.remove(parent) {
+            saved.ssh_sources.entry(child.into()).or_insert(source);
+        }
+        if let Some(provider) = saved.ssh_providers.remove(parent) {
+            saved.ssh_providers.entry(child.into()).or_insert(provider);
+        }
+        if saved.selected.as_deref() == Some(parent) {
+            saved.selected = Some(child.into());
+        }
+        for suffix in ["", "/opencode"] {
+            let from = project_key(&format!("{parent}{suffix}"));
+            let to = project_key(&format!("{child}{suffix}"));
+            for session in &mut self.sessions {
+                if session.scope.project == from {
+                    session.scope.project.clone_from(&to);
+                }
+                if session
+                    .previous_threads
+                    .iter()
+                    .any(|t| t.key.scope.project == from)
+                {
+                    for thread in std::sync::Arc::make_mut(&mut session.previous_threads) {
+                        if thread.key.scope.project == from {
+                            thread.key.scope.project.clone_from(&to);
+                        }
+                    }
+                }
+            }
+            if self.home.project.as_ref() == Some(&from) {
+                self.home.project = Some(to.clone());
+            }
+            for map in [&mut self.remembered, &mut self.remembered_checkouts] {
+                if let Some(index) = map.remove(&from) {
+                    map.entry(to.clone()).or_insert(index);
+                }
+            }
+            if let Some(files) = self.preferences.files.remove(&from) {
+                self.preferences.files.entry(to.clone()).or_insert(files);
+            }
+            let order = &mut self.preferences.project_order;
+            if order.contains(&to) {
+                order.retain(|key| key != &from);
+            } else if let Some(key) = order.iter_mut().find(|key| **key == from) {
+                *key = to;
+            }
+        }
+    }
+}
 
 impl Store {
     /// Import the former per-VM window's drafts into regular stable session slots.

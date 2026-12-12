@@ -205,16 +205,19 @@ unavailable, **Local machine** opens **General**.
 | --- | --- |
 | ![Local project with a saved SSH target](design/previews/rune-dark-ssh-project-target-small.png) | ![SSH target with the original local worktree and remote Git actions](design/previews/rune-light-ssh-active-target-small.png) |
 
-On first use, **Copy HEAD** sends the worktree’s committed `HEAD` and its history
-over SSH. This includes unpublished commits. Staged, unstaged and untracked
-changes stay on the laptop. Each local worktree gets a separate checkout per
-host. Click **Opening…** to cancel the switch. If preparation fails, you can
-retry or browse to an existing folder.
+On first use, **Clone repo** runs Git on the host using the project’s SSH or
+HTTPS `origin` and the host’s own credentials. Caelum checks out the exact local
+branch and commit, even if the remote branch has moved. Each local worktree
+gets its own folder under `~/.caelum/checkouts`. Click **Opening…** to cancel.
 
-Later switches reopen the same checkout, preserving edits and commits on the
-host. The two copies do not sync. To publish from the host, configure a Git
-remote there. A shallow clone needs its full history before it can seed a new
-checkout.
+If the host can’t fetch that commit, or there’s no usable `origin`, Caelum
+copies the committed `HEAD` and its history over SSH, including unpublished
+commits. This fallback requires a complete local history. Staged, unstaged and
+untracked changes stay on the laptop.
+
+Later switches reuse that checkout with its own edits and commits. The two
+copies don’t sync. If the managed checkout is missing, reconnecting prepares it
+again. Selecting `~/.caelum/checkouts` itself opens the project’s folder inside it.
 
 An unsent draft keeps its message, attachments and supported provider when you
 switch. An existing conversation stays on the machine where it started, with
@@ -234,10 +237,16 @@ New worktrees live under
 
 Select the machine in **Settings → Remote machines** or from the execution
 target menu on **Home** with no project selected. Choose **Codex** or
-**OpenCode**. Click **Create checkout** to initialize
-`~/.caelum/checkouts/workspace`, or click **Browse…** and select an existing
-repository. You can also enter an absolute top-level path such as `/srv/project`
-and click **Open checkout**.
+**OpenCode**.
+
+- Paste an SSH or HTTPS Git URL into **Folder or Git URL** and click
+  [**Clone repository**](design/previews/rune-light-ssh-clone-small.png).
+  Git uses the host’s credentials and the repository’s default branch.
+  Pasting the same URL again reopens the checkout.
+- Click **Browse…** and select an existing repository, or enter an absolute
+  top-level path such as `/srv/project` and click **Open checkout**.
+- Leave the field empty and click **Create checkout** to initialize or reopen
+  `~/.caelum/checkouts/workspace`.
 
 In [Browse](design/previews/rune-light-ssh-folder-search-small.png), filter a
 long directory listing by typing part of a folder name. Filtering uses the

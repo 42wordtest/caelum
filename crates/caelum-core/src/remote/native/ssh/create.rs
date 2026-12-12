@@ -1,9 +1,10 @@
 //! Prepare a Git checkout on a personal SSH host. The transport opens one
 //! verified OpenSSH master, then either reuses the exact physical checkout or
 //! builds a new one in private staging and publishes it without overwriting an
-//! existing folder. Only the prepared repository history crosses SSH; local
-//! Git configuration, remotes and credentials never do.
+//! existing folder. Git on the host clones using its own credentials. A
+//! portable bundle covers local-only history and inaccessible origins.
 
+mod repository;
 mod seed;
 
 use super::{request::SshRequest, start_master, Access, Login};
@@ -18,75 +19,127 @@ const CHECK_TIMEOUT: Duration = Duration::from_secs(30);
 const BUILD_TIMEOUT: Duration = Duration::from_secs(300);
 const OUTPUT_LIMIT: usize = 8192;
 
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub enum SshCheckoutSource {
+    Workspace,
+    /// A local worktree, including its exact committed HEAD.
+    Project(String),
+    /// A remote-only clone of the repository's default branch.
+    Repository(String),
+}
+
+impl SshCheckoutSource {
+    pub(crate) fn leaf(&self) -> String {
+        match self {
+            Self::Workspace => "workspace".into(),
+            Self::Project(path) => project_leaf(path),
+            Self::Repository(url) => {
+                let path = url.trim_end_matches('/');
+                let name = path.strip_suffix(".git").unwrap_or(path);
+                checkout_leaf(name.rsplit(['/', ':']).next().unwrap_or("project"), url)
+            }
+        }
+    }
+
+    fn validate(&self) -> Result<(), String> {
+        match self {
+            Self::Project(path) if !Path::new(path).is_absolute() => {
+                Err("Choose an absolute local project folder to prepare on the SSH machine.".into())
+            }
+            Self::Repository(url) if !repository::valid(url) => {
+                Err("Enter an HTTPS or SSH Git URL without credentials or query parameters.".into())
+            }
+            _ => Ok(()),
+        }
+    }
+}
+
 /// Create or reopen a checkout owned by Caelum on a saved personal SSH machine.
-///
-/// `None` prepares an empty `workspace` repository. `Some` prepares a checkout
-/// of the local project's committed `HEAD`; the local path only supplies a
-/// readable leaf and a stable collision-resistant suffix. The remote checkout
-/// does not inherit the source worktree's Git configuration.
 pub fn create_ssh_checkout(
     machine: SshMachine,
-    project: Option<String>,
+    mut source: SshCheckoutSource,
     wake: impl FnOnce() + Send + 'static,
 ) -> Result<SshCheckoutRequest, String> {
     machine.validate()?;
-    if project
-        .as_deref()
-        .is_some_and(|project| !Path::new(project).is_absolute())
-    {
-        return Err(
-            "Choose an absolute local project folder to prepare on the SSH machine.".into(),
-        );
-    }
+    source.validate()?;
     SshRequest::start(
         "caelum-ssh-checkout",
         async move {
-            let project = project.as_deref().map(stable_project).transpose()?;
-            let leaf = project
-                .as_deref()
-                .map_or_else(|| "workspace".into(), project_leaf);
-
+            if let SshCheckoutSource::Project(path) = &mut source {
+                *path = stable_project(path)?;
+            }
             let tunnel = start_master(Login::Personal(&machine), "").await?;
-            let access = &tunnel.access;
-            let checked =
-                run_script(access, &[&leaf, "", "", "check"], None, CHECK_TIMEOUT).await?;
-            let root = match parse_plan(&checked, &leaf)? {
-                Plan::Reuse(root) => return Ok(root),
-                Plan::Create(root) => root,
-            };
-
-            let seed = match project.as_deref() {
-                Some(project) => seed::from_project(project).await?,
-                None => seed::Seed {
-                    branch: Some("main".into()),
-                    tip: None,
-                    bundle: None,
-                },
-            };
-            let built = run_script(
-                access,
-                &[
-                    &leaf,
-                    seed.branch.as_deref().unwrap_or_default(),
-                    seed.tip.as_deref().unwrap_or_default(),
-                    "build",
-                ],
-                seed.bundle,
-                BUILD_TIMEOUT,
-            )
-            .await?;
-            parse_root(&built, &root)
+            prepare(&tunnel.access, &source).await
         },
         wake,
     )
 }
 
-enum Plan {
-    Reuse(String),
-    Create(String),
+/// A reconnect is already bound to an exact physical path. Verify it against
+/// the SSH account's home before reading a local origin or sending history.
+pub(super) async fn prepare(access: &Access, source: &SshCheckoutSource) -> Result<String, String> {
+    source.validate()?;
+    let leaf = source.leaf();
+    let checked = run_script(access, &[&leaf, "", "", "check"], None, CHECK_TIMEOUT).await?;
+    let plan = parse_plan(&checked, &leaf)?;
+    if !access.root.is_empty() && access.root != plan.root {
+        return Err("The saved checkout does not match this SSH account’s checkout folder.".into());
+    }
+    if plan.reuse {
+        return Ok(plan.root.into());
+    }
+
+    let built = match source {
+        SshCheckoutSource::Project(project) => prepare_project(access, &leaf, project).await?,
+        SshCheckoutSource::Repository(url) => {
+            run_script(access, &[&leaf, "", "", "clone", url], None, BUILD_TIMEOUT).await?
+        }
+        SshCheckoutSource::Workspace => {
+            run_script(access, &[&leaf, "main", "", "build"], None, BUILD_TIMEOUT).await?
+        }
+    };
+    parse_root(&built, plan.root)
 }
 
-fn parse_plan(data: &[u8], leaf: &str) -> Result<Plan, String> {
+async fn prepare_project(access: &Access, leaf: &str, project: &str) -> Result<Vec<u8>, String> {
+    let seed = seed::from_project(project).await?;
+    let branch = seed.branch.as_deref().unwrap_or_default();
+    let tip = seed.tip.as_deref().unwrap_or_default();
+    let origin = seed.origin.as_deref().unwrap_or_default();
+    if !origin.is_empty() && !tip.is_empty() {
+        let cloned = run_script(
+            access,
+            &[leaf, branch, tip, "clone", origin],
+            None,
+            BUILD_TIMEOUT,
+        )
+        .await?;
+        if cloned != b"bundle\n" {
+            return Ok(cloned);
+        }
+    }
+    let bundle = seed.bundle(project).await.map_err(|error| {
+        if origin.is_empty() || tip.is_empty() {
+            error
+        } else {
+            format!("The SSH machine could not clone the selected commit from origin. {error}")
+        }
+    })?;
+    run_script(
+        access,
+        &[leaf, branch, tip, "build", origin],
+        bundle,
+        BUILD_TIMEOUT,
+    )
+    .await
+}
+
+struct Plan<'a> {
+    root: &'a str,
+    reuse: bool,
+}
+
+fn parse_plan<'a>(data: &'a [u8], leaf: &str) -> Result<Plan<'a>, String> {
     let text = std::str::from_utf8(data).map_err(|_| "Invalid SSH checkout response.")?;
     let (action, root) = text
         .strip_suffix('\n')
@@ -101,8 +154,8 @@ fn parse_plan(data: &[u8], leaf: &str) -> Result<Plan, String> {
         return Err("The SSH host returned an invalid checkout path.".into());
     }
     match action {
-        "reuse" => Ok(Plan::Reuse(root.to_owned())),
-        "create" => Ok(Plan::Create(root.to_owned())),
+        "reuse" => Ok(Plan { root, reuse: true }),
+        "create" => Ok(Plan { root, reuse: false }),
         _ => Err("Invalid SSH checkout response.".into()),
     }
 }
@@ -163,6 +216,10 @@ fn project_leaf(project: &str) -> String {
         .file_name()
         .and_then(|name| name.to_str())
         .unwrap_or("project");
+    checkout_leaf(name, project)
+}
+
+fn checkout_leaf(name: &str, identity: &str) -> String {
     let mut slug = String::new();
     for character in name.chars().take(80) {
         if character.is_ascii_alphanumeric() {
@@ -173,7 +230,7 @@ fn project_leaf(project: &str) -> String {
     }
     let slug = slug.trim_end_matches('-');
     let slug = if slug.is_empty() { "project" } else { slug };
-    let digest = super::super::digest(project.as_bytes());
+    let digest = super::super::digest(identity.as_bytes());
     format!("{slug}-{}", &digest[..16])
 }
 
@@ -296,11 +353,11 @@ mod tests {
         let root = "/home/person/.caelum/checkouts/workspace";
         assert!(matches!(
             parse_plan(format!("create\n{root}\n").as_bytes(), leaf),
-            Ok(Plan::Create(path)) if path == root
+            Ok(Plan { root: path, reuse: false }) if path == root
         ));
         assert!(matches!(
             parse_plan(format!("reuse\n{root}\n").as_bytes(), leaf),
-            Ok(Plan::Reuse(path)) if path == root
+            Ok(Plan { root: path, reuse: true }) if path == root
         ));
         for response in [
             "create\n/home/person/workspace\n".into(),
@@ -319,8 +376,12 @@ mod tests {
             destination: "dev-box".into(),
             port: None,
         };
-        let error =
-            create_ssh_checkout(machine, Some("relative/project".into()), || {}).unwrap_err();
+        let error = create_ssh_checkout(
+            machine,
+            SshCheckoutSource::Project("relative/project".into()),
+            || {},
+        )
+        .unwrap_err();
         assert!(error.contains("absolute local project"));
     }
 
@@ -484,9 +545,9 @@ mod tests {
         );
         git(&linked, &["commit", "--allow-empty", "-qm", "topic"]);
         let seed = seed::from_project(path).await.unwrap();
-        let tip = seed.tip.unwrap();
         let mut bundle = tempfile::NamedTempFile::new().unwrap();
-        std::io::copy(&mut seed.bundle.unwrap(), &mut bundle).unwrap();
+        std::io::copy(&mut seed.bundle(path).await.unwrap().unwrap(), &mut bundle).unwrap();
+        let tip = seed.tip.unwrap();
         let build = |branch: &str, tip: &str, bundle: &Path| {
             run_local(home.path(), "project", branch, tip, "build", Some(bundle))
         };

@@ -201,6 +201,11 @@ interactions = {
     "composer-add": ("composer-options", [{"t": 0.25, "key": "composer-add"}]),
     "composer-target": ("composer-options", [{"t": 0.25, "key": "composer-target"}]),
     "ssh-project-target": ("ssh-project", [{"t": 0.25, "key": "composer-target"}]),
+    "ssh-clone": ("ssh-checkout-picker", [
+        {"t": 0.2, "key": "ssh-checkout-path"},
+        {"t": 0.4, "paste": "git@github.com:caelurium/caelum.git"},
+        {"t": 0.6, "type": "move", "x": 0, "y": 0},
+    ]),
     "ssh-settings-search": ("ssh-machines", [
         {"t": 0.2, "key": "settings-search"},
         {"t": 0.35, "paste": "/srv/caelum"},
@@ -436,13 +441,14 @@ EXPECTATIONS = {
         texts=("feat/native · branch and commits kept", "untracked files and ignored files"),
     ),
     "ssh-checkout-picker": Expect(
-        (("textbox", "Checkout folder"), ("button", "Browse…"), ("button", "Create checkout"), ("button", "Open /srv/caelum with Codex")),
+        (("textbox", "Checkout folder or Git URL"), ("button", "Browse…"), ("button", "Create checkout"), ("button", "Open /srv/caelum with Codex")),
         texts=("Open SSH checkout", "build-box", "Default workspace"),
     ),
     "models-saved": Expect(texts=("Saved as default", "GPT-5.4")),
     "launcher-search": Expect(texts=("New session", "key-navigation", "fix/key-navigation")),
     "ssh-settings-search": Expect(texts=("build-box", "SSH · dev@build-box.local:2222 · /srv/caelum")),
-    "ssh-project-target": Expect(texts=("Machine", "Local machine", "Copy HEAD · dev@build-box.local", "Branches & worktrees")),
+    "ssh-project-target": Expect(texts=("Machine", "Local machine", "Clone repo · dev@build-box.local", "Branches & worktrees")),
+    "ssh-clone": Expect((("textbox", "Checkout folder or Git URL"), ("button", "Clone repository"))),
     "ssh-active-target": Expect(texts=("Machine stats…", "Branches & worktrees", "New worktree…", "/srv/caelum", "fix/navigation")),
     "ssh-folder-search": Expect((("textbox", "Filter folders"), ("button", "Parent folder")), texts=("caelum-desktop", "caelum-web")),
     "ssh-target-search": Expect(texts=("Branches & worktrees", "feat/sidebar-search", "/srv/worktrees/sidebar-search", "fix/sidebar-focus", "fix/sidebar-scroll")),

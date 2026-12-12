@@ -1,11 +1,21 @@
 use super::fixture;
 use crate::remote::{
-    native::{create_ssh_checkout, SshCheckoutRequest},
+    native::{create_ssh_checkout, SshCheckoutRequest, SshCheckoutSource},
     SshMachine,
 };
 use std::{fs, os::unix::fs::symlink, path::Path, process::Command, sync::mpsc, time::Duration};
 
 fn start(destination: &str, project: Option<&Path>) -> (SshCheckoutRequest, mpsc::Receiver<()>) {
+    let source = project.map_or(SshCheckoutSource::Workspace, |path| {
+        SshCheckoutSource::Project(path.to_str().unwrap().to_owned())
+    });
+    prepare(destination, source)
+}
+
+fn prepare(
+    destination: &str,
+    source: SshCheckoutSource,
+) -> (SshCheckoutRequest, mpsc::Receiver<()>) {
     let (wake, woken) = mpsc::channel();
     let request = create_ssh_checkout(
         SshMachine {
@@ -13,7 +23,7 @@ fn start(destination: &str, project: Option<&Path>) -> (SshCheckoutRequest, mpsc
             destination: destination.into(),
             port: None,
         },
-        project.map(|path| path.to_str().unwrap().to_owned()),
+        source,
         move || {
             let _ = wake.send(());
         },
@@ -62,6 +72,129 @@ fn commit(path: &Path) {
             "seed",
         ],
     );
+}
+
+#[test]
+#[ignore = "run scripts/dev/smoke_native_workspace.py with the loopback SSH fixture"]
+fn native_ssh_clones_on_the_host_and_recovers_a_missing_checkout() {
+    let home = fixture().canonicalize().unwrap();
+    let host = "caelum-fixture";
+    let url = "git@caelum-fixture:clone-source";
+    let origin = home.join("clone-source");
+    fs::create_dir(&origin).unwrap();
+    git(&origin, &["init", "-q", "-b", "trunk"]);
+    fs::write(origin.join("tracked"), "default").unwrap();
+    git(&origin, &["add", "tracked"]);
+    commit(&origin);
+    git(&origin, &["switch", "-qc", "work/topic"]);
+    fs::write(origin.join("tracked"), "selected").unwrap();
+    git(&origin, &["add", "tracked"]);
+    commit(&origin);
+    let selected = git(&origin, &["rev-parse", "HEAD"]);
+    git(&origin, &["switch", "-q", "trunk"]);
+
+    // The laptop has only one shallow branch and cannot make a usable bundle.
+    let local = tempfile::tempdir().unwrap();
+    git(
+        local.path(),
+        &[
+            "clone",
+            "-q",
+            "--depth=1",
+            "-b",
+            "work/topic",
+            &format!("file://{}", origin.display()),
+            "local",
+        ],
+    );
+    let project = local.path().join("local").canonicalize().unwrap();
+    git(&project, &["remote", "set-url", "origin", url]);
+    fs::write(project.join("tracked"), "laptop edit").unwrap();
+    // Advance the server branch after the laptop chose its commit.
+    git(&origin, &["switch", "-q", "work/topic"]);
+    fs::write(origin.join("tracked"), "newer").unwrap();
+    git(&origin, &["add", "tracked"]);
+    commit(&origin);
+    git(&origin, &["switch", "-q", "trunk"]);
+    let root = checkout(host, Some(&project)).unwrap();
+    let path = Path::new(&root);
+    assert_eq!(git(path, &["remote", "get-url", "origin"]), url);
+    assert_eq!(git(path, &["rev-parse", "HEAD"]), selected);
+    assert_ne!(git(path, &["rev-parse", "origin/work/topic"]), selected);
+    assert_eq!(
+        git(path, &["rev-parse", "--abbrev-ref", "@{u}"]),
+        "origin/work/topic"
+    );
+    assert_eq!(
+        git(path, &["rev-parse", "--is-shallow-repository"]),
+        "false"
+    );
+    assert_eq!(
+        fs::read_to_string(path.join("tracked")).unwrap(),
+        "selected"
+    );
+
+    // A saved project opens through the native connection, not the picker.
+    fs::rename(path, local.path().join("old")).unwrap();
+    let mut desktop = super::attach_with(
+        host,
+        &root,
+        None,
+        true,
+        "ssh-fixture/opencode",
+        Some(SshCheckoutSource::Project(project.to_str().unwrap().into())),
+    );
+    desktop.connected();
+    assert_eq!(git(path, &["rev-parse", "HEAD"]), selected);
+    drop(desktop);
+
+    // An unpublished commit requires a bundle even though the host can
+    // access origin. Never replace it with the server's older branch tip.
+    let ahead = local.path().join("ahead");
+    git(
+        local.path(),
+        &["clone", "-q", origin.to_str().unwrap(), "ahead"],
+    );
+    git(&ahead, &["remote", "set-url", "origin", url]);
+    commit(&ahead);
+    let published = checkout(host, Some(&ahead)).unwrap();
+    let published = Path::new(&published);
+    assert_eq!(
+        git(published, &["rev-parse", "HEAD"]),
+        git(&ahead, &["rev-parse", "HEAD"])
+    );
+    assert_eq!(git(published, &["remote", "get-url", "origin"]), url);
+
+    // A URL alone uses the remote default branch. Reusing either checkout
+    // after origin goes offline must leave edits in place.
+    let clone = || finish(prepare(host, SshCheckoutSource::Repository(url.into()))).unwrap();
+    let other = clone();
+    assert_ne!(other, root);
+    assert_eq!(
+        git(Path::new(&other), &["branch", "--show-current"]),
+        "trunk"
+    );
+    assert_eq!(
+        fs::read_to_string(Path::new(&other).join("tracked")).unwrap(),
+        "default"
+    );
+    fs::rename(&origin, home.join("origin-offline")).unwrap();
+    fs::write(path.join("tracked"), "remote edit").unwrap();
+    assert_eq!(checkout(host, Some(&project)).unwrap(), root);
+    assert_eq!(clone(), other);
+    assert_eq!(
+        fs::read_to_string(path.join("tracked")).unwrap(),
+        "remote edit"
+    );
+    assert_eq!(
+        fs::read_to_string(project.join("tracked")).unwrap(),
+        "laptop edit"
+    );
+    let missing = SshCheckoutSource::Repository("git@caelum-fixture:missing.git".into());
+    let expected = home.join(".caelum/checkouts").join(missing.leaf());
+    let error = finish(prepare(host, missing)).unwrap_err();
+    assert!(error.contains("Git access on the SSH machine"), "{error}");
+    assert!(!expected.exists());
 }
 
 #[test]

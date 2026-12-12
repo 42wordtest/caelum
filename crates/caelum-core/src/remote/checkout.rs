@@ -2,7 +2,8 @@ use super::{Machine, MachineId};
 use serde::{Deserialize, Serialize};
 use std::{collections::BTreeMap, time::Instant};
 
-/// GitHub origin and published branch from a local checkout; no local files are transferred.
+/// Boat uses the published GitHub repository and branch. Personal SSH
+/// checkouts keep their physical path or an explicitly supplied clone URL.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Source {
     pub project: String,
@@ -282,6 +283,41 @@ pub struct Saved {
     pub selected: Option<String>,
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
     pub expanded: BTreeMap<String, bool>,
+}
+
+impl Saved {
+    pub(crate) fn ssh_checkout_at(&self, machine: &str, root: &str) -> Option<&str> {
+        let root = root.trim_end_matches('/');
+        self.checkouts.iter().find_map(|(id, checkout)| {
+            (checkout.ssh_machine_id() == Some(machine)
+                && checkout
+                    .root
+                    .as_deref()
+                    .unwrap_or(&checkout.source.repository)
+                    == root)
+                .then_some(id.as_str())
+        })
+    }
+
+    /// Linked worktrees share a navigation link, but can't be recreated by cloning.
+    pub fn ssh_checkout_source(&self, id: &str) -> Option<super::native::SshCheckoutSource> {
+        use super::native::SshCheckoutSource;
+
+        let checkout = self.checkouts.get(id)?;
+        checkout.ssh_machine_id()?;
+        let project = self.ssh_sources.get(id);
+        if project.is_some_and(|s| !s.primary) {
+            return None;
+        }
+        let repository = &checkout.source.repository;
+        Some(if !repository.starts_with('/') {
+            SshCheckoutSource::Repository(repository.clone())
+        } else if let Some(source) = project {
+            SshCheckoutSource::Project(source.project.clone())
+        } else {
+            SshCheckoutSource::Workspace
+        })
+    }
 }
 
 #[derive(Debug)]

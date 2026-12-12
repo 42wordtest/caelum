@@ -12,8 +12,9 @@ without expanding the project.
 
 To run the project on a saved SSH machine, open the composer’s
 [execution target menu](design/previews/rune-dark-ssh-project-target-small.png)
-and choose the machine. The project switcher’s **…** menu holds folder,
-worktree and remote machine actions.
+and choose the machine. Caelum [clones the project on the host](remote-machines.md#switch-a-project-between-your-laptop-and-a-host)
+when needed and reopens the same checkout on later visits. The project
+switcher’s **…** menu holds folder, worktree and remote machine actions.
 
 On **Home**, the destination control above the draft opens the same picker.
 Choosing a local checkout or **General** keeps the text and attachments in place.

@@ -76,16 +76,15 @@ pub(super) fn folders(s: &Workspace, k: &Kit, id: &str) -> El {
     let owner = id.to_owned();
     let enter_owner = owner.clone();
     let browse_owner = owner.clone();
-    let create_owner = owner.clone();
     let p = super::active(l);
     let browsing = p.browse.is_open(id);
     let pending = p.browse.pending(id);
     let creating = p.create.pending();
-    let empty = p.path.text.trim().is_empty();
-    let placeholder = if p.source.is_some() {
-        "~/.caelum/checkouts/…"
-    } else {
-        "~/.caelum/checkouts/workspace"
+    let action = super::create::action(&p.path.text);
+    let (label, key) = match action {
+        super::create::Action::Clone => ("Clone repository", "ssh-create-checkout"),
+        super::create::Action::Create => ("Create checkout", "ssh-create-checkout"),
+        super::create::Action::Open => ("Open checkout", "ssh-open-checkout"),
     };
     let mut view = col()
         .w_full()
@@ -108,35 +107,32 @@ pub(super) fn folders(s: &Workspace, k: &Kit, id: &str) -> El {
                         .gap(8.0)
                         .center_y()
                         .child(
-                            ui::field(&p.path, "Checkout folder", placeholder, k)
-                                .grow(1.0)
-                                .min_w(160.0)
-                                .key("ssh-checkout-path")
-                                .help(p.path.text.clone())
-                                .on_edit(|s: &mut Workspace| {
-                                    &mut super::active_mut(live_mut(s)).path
-                                })
-                                .on_input_change(|s: &mut Workspace, _| {
-                                    super::browse::path_edited(s);
-                                    super::create::cancel(s);
-                                })
-                                .on_input_key(move |s: &mut Workspace, event, _| {
+                            ui::field(
+                                &p.path,
+                                "Checkout folder or Git URL",
+                                "Folder or Git URL",
+                                k,
+                            )
+                            .grow(1.0)
+                            .min_w(160.0)
+                            .key("ssh-checkout-path")
+                            .help(p.path.text.clone())
+                            .on_edit(|s: &mut Workspace| &mut super::active_mut(live_mut(s)).path)
+                            .on_input_change(|s: &mut Workspace, _| {
+                                super::browse::path_edited(s);
+                                super::create::cancel(s);
+                            })
+                            .on_input_key(
+                                move |s: &mut Workspace, event, _| {
                                     if event.key != Key::Enter {
                                         return false;
                                     }
-                                    let p = super::active(live(s));
-                                    if p.browse.pending(&enter_owner) {
-                                        return true;
-                                    }
-                                    if p.path.text.trim().is_empty() {
-                                        super::create::start(s, &enter_owner);
-                                    } else {
-                                        super::open_current(s, &enter_owner);
-                                    }
+                                    super::create::start(s, &enter_owner);
                                     true
-                                }),
+                                },
+                            ),
                         )
-                        .child(
+                        .children((action != super::create::Action::Clone).then(|| {
                             ui::Button::new(if browsing { "Close" } else { "Browse…" })
                                 .variant(ButtonVariant::Neutral)
                                 .disabled(creating)
@@ -145,30 +141,21 @@ pub(super) fn folders(s: &Workspace, k: &Kit, id: &str) -> El {
                                 })
                                 .build(k)
                                 .expanded(browsing)
-                                .key("ssh-browse"),
-                        )
+                                .key("ssh-browse")
+                        }))
                         .child(if creating {
                             ui::Button::new("Cancel")
                                 .variant(ButtonVariant::GhostMuted)
                                 .on_press(super::create::cancel)
                                 .build(k)
                                 .key("ssh-create-checkout")
-                        } else if empty {
-                            ui::Button::new("Create checkout")
-                                .variant(ButtonVariant::Contrast)
-                                .disabled(pending)
-                                .on_press(move |s: &mut Workspace| {
-                                    super::create::start(s, &create_owner)
-                                })
-                                .build(k)
-                                .key("ssh-create-checkout")
                         } else {
-                            ui::Button::new("Open checkout")
+                            ui::Button::new(label)
                                 .variant(ButtonVariant::Contrast)
                                 .disabled(pending)
-                                .on_press(move |s: &mut Workspace| super::open_current(s, &owner))
+                                .on_press(move |s: &mut Workspace| super::create::start(s, &owner))
                                 .build(k)
-                                .key("ssh-open-checkout")
+                                .key(key)
                         }),
                 )
                 .children(create_hint(s, k)),
@@ -294,15 +281,24 @@ pub(super) fn folders(s: &Workspace, k: &Kit, id: &str) -> El {
 
 fn create_hint(s: &Workspace, k: &Kit) -> Option<El> {
     let p = super::active(live(s));
-    if !p.path.text.trim().is_empty() {
+    let action = super::create::action(&p.path.text);
+    if action == super::create::Action::Open {
         return None;
     }
     if p.create.pending() {
+        let busy = if action == super::create::Action::Clone {
+            "Cloning repository…"
+        } else {
+            "Creating checkout…"
+        };
         return Some(
-            ui::busy_text("Creating checkout…", k.ty.small, k)
+            ui::busy_text(busy, k.ty.small, k)
                 .role("status")
                 .key("ssh-create-hint"),
         );
+    }
+    if action == super::create::Action::Clone {
+        return None;
     }
     let (hint, help) = match &p.source {
         Some(source) => (

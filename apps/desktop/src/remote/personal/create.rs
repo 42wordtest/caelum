@@ -4,7 +4,10 @@ use crate::{
     Workspace,
     live::{Live, live_mut},
 };
-use caelum_core::{application::Provider, remote::SshMachine};
+use caelum_core::{
+    application::Provider,
+    remote::{SshMachine, native::SshCheckoutSource},
+};
 
 #[cfg(not(test))]
 pub(super) use caelum_core::remote::native::{
@@ -14,6 +17,27 @@ pub(super) use caelum_core::remote::native::{
 pub(super) struct Source {
     pub path: String,
     pub label: String,
+}
+
+#[derive(Clone, Copy, Eq, PartialEq)]
+pub(super) enum Action {
+    Create,
+    Clone,
+    Open,
+}
+
+pub(super) fn action(input: &str) -> Action {
+    let path = input.trim();
+    if path.is_empty()
+        || ((path.starts_with('/') || path.starts_with("~/"))
+            && path.trim_end_matches('/').ends_with("/.caelum/checkouts"))
+    {
+        Action::Create
+    } else if !path.starts_with('/') && (path.starts_with("git@") || path.contains("://")) {
+        Action::Clone
+    } else {
+        Action::Open
+    }
 }
 
 #[derive(Default)]
@@ -31,6 +55,7 @@ struct Snapshot {
     machine_id: String,
     machine: SshMachine,
     project: Option<String>,
+    input: String,
     provider: Option<Provider>,
     surface: Surface,
 }
@@ -54,10 +79,7 @@ impl State {
 pub(super) fn start(s: &mut Workspace, machine_id: &str) {
     let l = crate::live::live(s);
     let p = super::active(l);
-    if p.create.pending()
-        || p.browse.pending(machine_id)
-        || !p.path.text.trim().is_empty()
-        || p.view.machine_id() != Some(machine_id)
+    if p.create.pending() || p.browse.pending(machine_id) || p.view.machine_id() != Some(machine_id)
     {
         return;
     }
@@ -69,15 +91,24 @@ pub(super) fn start(s: &mut Workspace, machine_id: &str) {
     };
     let wake = l.waker();
     let project = p.source.as_ref().map(|source| source.path.clone());
+    let input = p.path.text.trim().to_owned();
+    let source = match action(&input) {
+        Action::Open => return super::open_current(s, machine_id),
+        Action::Clone => SshCheckoutSource::Repository(input.clone()),
+        Action::Create => project
+            .clone()
+            .map_or(SshCheckoutSource::Workspace, SshCheckoutSource::Project),
+    };
     let snapshot = Snapshot {
         machine_id: machine_id.to_owned(),
         machine: machine.clone(),
-        project: project.clone(),
+        project,
+        input,
         provider: p.provider,
         surface,
     };
     let create = &mut super::active_mut(live_mut(s)).create;
-    match request(machine, project, move || {
+    match request(machine, source, move || {
         if let Some(wake) = wake {
             wake();
         }
@@ -101,7 +132,7 @@ pub(super) fn poll(l: &mut Live) -> bool {
         && p.view.machine_id() == Some(snapshot.machine_id.as_str())
         && l.app.remote.saved.ssh_machines.get(&snapshot.machine_id) == Some(&snapshot.machine)
         && p.source.as_ref().map(|source| source.path.as_str()) == snapshot.project.as_deref()
-        && p.path.text.trim().is_empty();
+        && p.path.text.trim() == snapshot.input;
     if !valid {
         super::active_mut(l).create.cancel();
         return true;
@@ -116,7 +147,8 @@ pub(super) fn poll(l: &mut Live) -> bool {
         .expect("completed request")
         .snapshot;
     if let Err(error) = result.and_then(|root| {
-        super::activate_checkout_live(l, &snapshot.machine_id, &root, snapshot.provider)
+        let url = (action(&snapshot.input) == Action::Clone).then_some(snapshot.input.as_str());
+        super::activate_checkout_live(l, &snapshot.machine_id, &root, snapshot.provider, url)
     }) {
         super::active_mut(l).create.error = Some(error);
     }
@@ -126,7 +158,7 @@ pub(super) fn poll(l: &mut Live) -> bool {
 #[cfg(test)]
 pub(super) fn request(
     _: SshMachine,
-    _: Option<String>,
+    _: SshCheckoutSource,
     _: impl FnOnce() + Send + 'static,
 ) -> Result<Request, String> {
     Ok(Request(None))
@@ -149,10 +181,10 @@ mod tests {
     use crate::{
         panels::Screen,
         settings::Page,
-        tests::{advance, click, design_runtime, element, fill, reveal},
+        tests::{advance, click, design_runtime, element, fill, key, reveal},
     };
     use caelum_core::application::{Attachment, Command, Provider, Scope};
-    use rune::Runtime;
+    use rune::{Key, Mods, Runtime};
 
     fn runtime(scene: &str) -> Runtime<Workspace> {
         let mut rt = design_runtime("", (800., 620.));
@@ -236,6 +268,67 @@ mod tests {
                 .is_some_and(|text| text == "Default workspace"),
             "{hint:?}"
         );
+    }
+
+    #[test]
+    fn selecting_the_checkout_container_prepares_a_child_for_the_chosen_project() {
+        let mut rt = design_runtime("sidebar-projects", (800., 620.));
+        let machine = live_mut(&mut rt.state)
+            .app
+            .save_ssh_machine(None, "Workbench", "dev@workbench.test", None)
+            .unwrap();
+        let project = "/projects/caelum";
+        let parent = "/Users/dev/.caelum/checkouts";
+        rt.update(|s, _| crate::remote::open(s, Some(project.into())));
+        advance(&mut rt, 0.2);
+        click(&mut rt, &format!("launch-ssh-{machine}"));
+        click(&mut rt, "ssh-harness-opencode");
+        fill(&mut rt, "ssh-checkout-path", &format!("{parent}/"));
+        assert!(rt.find("ssh-open-checkout").is_none());
+        key(&mut rt, Key::Enter, Mods::default());
+        assert_eq!(checkout_count(&rt), 0);
+        let root = format!("{parent}/caelum-1234");
+        assert!(deliver(&mut rt, Ok(root.clone())));
+        let app = &crate::live::live(&rt.state).app;
+        let id = app.ssh_target(&machine, project).unwrap();
+        assert_eq!(app.ssh_checkout_at(&machine, &root), Some(id));
+        assert!(app.ssh_checkout_at(&machine, parent).is_none());
+        assert_eq!(
+            app.sessions[app.selected.unwrap()].scope.provider,
+            Provider::OpenCode
+        );
+        assert_no_work(&mut rt);
+    }
+
+    #[test]
+    fn a_pasted_git_url_clones_on_the_host_and_only_saves_a_successful_result() {
+        let mut rt = runtime("ssh-machine-detail");
+        let machine = host(&rt, "build-box");
+        let count = checkout_count(&rt);
+        let url = "git@github.com:example/caelum.git";
+        fill(&mut rt, "ssh-checkout-path", url);
+        assert_eq!(
+            element(&rt, "ssh-create-checkout").label.as_deref(),
+            Some("Clone repository")
+        );
+        click(&mut rt, "ssh-create-checkout");
+        assert!(deliver(
+            &mut rt,
+            Err("Could not clone the repository.".into())
+        ));
+        assert_eq!(checkout_count(&rt), count);
+        assert!(rt.find("ssh-create-error").is_some());
+        click(&mut rt, "ssh-create-checkout");
+        let root = "/home/dev/.caelum/checkouts/caelum-abc";
+        assert!(deliver(&mut rt, Ok(root.into())));
+        let app = &crate::live::live(&rt.state).app;
+        let id = app.ssh_checkout_at(&machine, root).unwrap();
+        assert_eq!(
+            app.remote.saved.ssh_checkout_source(id),
+            Some(SshCheckoutSource::Repository(url.into()))
+        );
+        assert_eq!(checkout_count(&rt), count + 1);
+        assert_no_work(&mut rt);
     }
 
     #[test]

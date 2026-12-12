@@ -143,6 +143,7 @@ impl Connections {
                 runner,
                 Store::default_path(),
                 machine.clone(),
+                app.remote.saved.ssh_checkout_source(checkout_id),
                 move || wake(),
             ),
             None if checkout.is_personal(checkout_id) => {

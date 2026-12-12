@@ -1,4 +1,4 @@
-//! Capture the exact selected Git worktree as a portable seed.
+//! Capture the selected worktree's identity before attempting a clone on the host.
 //!
 //! The seed is a bundle containing only `HEAD` and its reachable history.
 //! Working-tree files, the index, refs, stashes and other branches are never
@@ -19,47 +19,40 @@ const PROBE_TIMEOUT: Duration = Duration::from_secs(20);
 const BUNDLE_TIMEOUT: Duration = Duration::from_secs(300);
 const PROBE_OUTPUT_LIMIT: usize = 64 * 1024;
 
-/// The local source for a remote checkout.
-///
-/// `bundle` is `None` only for a real unborn Git repository. `branch` is the
-/// checked-out branch, or `None` when detached. `tip` is the exact commit
-/// bundled, or `None` for an unborn branch.
-#[derive(Debug)]
+/// `branch` is absent for detached HEAD, `tip` for an unborn branch.
+#[derive(Debug, Eq, PartialEq)]
 pub(super) struct Seed {
-    pub(super) bundle: Option<File>,
     pub(super) branch: Option<String>,
     pub(super) tip: Option<String>,
+    pub(super) origin: Option<String>,
 }
 
-/// Read a seed from the exact checkout root selected by `project`.
+/// Probe before bundling: a shallow or partial clone may already have its exact
+/// commit on the server. Never expand a laptop's `insteadOf` credentials.
 pub(super) async fn from_project(project: &str) -> Result<Seed, String> {
     let project = crate::projects::Project::open(project)
         .map_err(|error| format!("This folder cannot be used as a Git checkout: {error}"))?;
     let root = project.path();
     verify_root(root).await?;
-    reject_shallow(root).await?;
-    let before = snapshot(root).await?;
-    let bundle = match &before.tip {
-        Some(tip) => Some(bundle(root, tip).await?),
-        None => None,
-    };
-    // Detect a concurrent checkout or commit instead of applying its branch
-    // name to a bundle prepared for another HEAD.
-    verify_root(root).await?;
-    if snapshot(root).await? != before {
-        return Err("The Git checkout changed while Caelum was preparing it. Try again.".into());
-    }
-    Ok(Seed {
-        bundle,
-        branch: before.branch,
-        tip: before.tip,
-    })
+    snapshot(root).await
 }
 
-#[derive(Eq, PartialEq)]
-struct Snapshot {
-    branch: Option<String>,
-    tip: Option<String>,
+impl Seed {
+    pub(super) async fn bundle(&self, project: &str) -> Result<Option<File>, String> {
+        let root = Path::new(project);
+        reject_shallow(root).await?;
+        let file = match &self.tip {
+            Some(tip) => Some(bundle(root, tip).await?),
+            None => None,
+        };
+        // Never publish a bundle prepared for a different worktree or HEAD.
+        if &from_project(project).await? != self {
+            return Err(
+                "The Git checkout changed while Caelum was preparing it. Try again.".into(),
+            );
+        }
+        Ok(file)
+    }
 }
 
 /// Require the selected path to be the physical top-level of its own worktree.
@@ -95,7 +88,7 @@ async fn reject_shallow(root: &Path) -> Result<(), String> {
     }
 }
 
-async fn snapshot(root: &Path) -> Result<Snapshot, String> {
+async fn snapshot(root: &Path) -> Result<Seed, String> {
     let symbolic = probe(root, &["symbolic-ref", "--quiet", "HEAD"]).await?;
     let reference = match symbolic.status.code() {
         Some(1) => None, // Detached HEAD.
@@ -128,7 +121,16 @@ async fn snapshot(root: &Path) -> Result<Snapshot, String> {
         }
         Some(oid.to_owned())
     };
-    Ok(Snapshot { branch, tip })
+    let config = probe(root, &["config", "--local", "--get", "remote.origin.url"]).await?;
+    let origin = line(&config, "read the project origin")
+        .ok()
+        .filter(|url| super::repository::valid(url))
+        .map(str::to_owned);
+    Ok(Seed {
+        branch,
+        tip,
+        origin,
+    })
 }
 
 async fn bundle(root: &Path, tip: &str) -> Result<File, String> {
@@ -251,8 +253,7 @@ mod tests {
         git(directory, &["rev-parse", "HEAD"])
     }
 
-    fn copy_bundle(seed: &mut Seed) -> tempfile::NamedTempFile {
-        let mut bundle = seed.bundle.take().expect("seed bundle");
+    fn copy_bundle(mut bundle: File) -> tempfile::NamedTempFile {
         let mut copy = tempfile::NamedTempFile::new().unwrap();
         std::io::copy(&mut bundle, &mut copy).unwrap();
         copy
@@ -295,12 +296,12 @@ mod tests {
         fs::write(repo.join("tracked.txt"), "unstaged\n").unwrap();
         fs::write(repo.join("secret.txt"), "untracked\n").unwrap();
 
-        let mut seed = from_project(repo.to_str().unwrap()).await.unwrap();
+        let seed = from_project(repo.to_str().unwrap()).await.unwrap();
         assert_eq!(seed.branch.as_deref(), Some("main"));
         assert_eq!(seed.tip.as_deref(), Some(tip.as_str()));
-        assert_eq!(seed.bundle.as_mut().unwrap().stream_position().unwrap(), 0);
-
-        let bundle = copy_bundle(&mut seed);
+        let mut file = seed.bundle(repo.to_str().unwrap()).await.unwrap().unwrap();
+        assert_eq!(file.stream_position().unwrap(), 0);
+        let bundle = copy_bundle(file);
         let heads = list_heads(bundle.path());
         assert_eq!(heads.lines().count(), 1, "{heads:?}");
         assert!(heads.contains(tip.as_str()));
@@ -354,7 +355,11 @@ mod tests {
         let unborn = temp.path().join("unborn");
         init(&unborn);
         let seed = from_project(unborn.to_str().unwrap()).await.unwrap();
-        assert!(seed.bundle.is_none());
+        assert!(seed
+            .bundle(unborn.to_str().unwrap())
+            .await
+            .unwrap()
+            .is_none());
         assert_eq!(seed.branch.as_deref(), Some("main"));
         assert!(seed.tip.is_none());
 
@@ -366,7 +371,11 @@ mod tests {
         let seed = from_project(detached.to_str().unwrap()).await.unwrap();
         assert_eq!(seed.branch, None);
         assert_eq!(seed.tip.as_deref(), Some(tip.as_str()));
-        assert!(seed.bundle.is_some());
+        assert!(seed
+            .bundle(detached.to_str().unwrap())
+            .await
+            .unwrap()
+            .is_some());
     }
 
     #[tokio::test]
@@ -426,12 +435,46 @@ mod tests {
         };
         let before = objects();
         assert!(before.lines().any(|line| line.starts_with('?')));
-        assert!(from_project(partial.to_str().unwrap()).await.is_err());
+        let project = partial.to_str().unwrap();
+        let seed = from_project(project).await.unwrap();
+        assert!(seed.bundle(project).await.is_err());
         assert_eq!(objects(), before);
     }
 
     #[tokio::test]
-    async fn rejects_shallow_checkouts() {
+    async fn a_local_git_rewrite_cannot_put_laptop_credentials_in_a_clone_request() {
+        let repo = tempfile::tempdir().unwrap();
+        let project = repo.path().to_str().unwrap();
+        init(repo.path());
+        let origin = "https://example.org/team/project.git";
+        git(repo.path(), &["remote", "add", "origin", origin]);
+        git(
+            repo.path(),
+            &[
+                "config",
+                "url.https://secret@example.org/.insteadOf",
+                "https://example.org/",
+            ],
+        );
+        assert!(git(repo.path(), &["remote", "get-url", "origin"]).contains("secret"));
+        assert_eq!(
+            from_project(project).await.unwrap().origin.as_deref(),
+            Some(origin)
+        );
+        git(
+            repo.path(),
+            &[
+                "remote",
+                "set-url",
+                "origin",
+                "https://secret@example.org/team/project.git",
+            ],
+        );
+        assert_eq!(from_project(project).await.unwrap().origin, None);
+    }
+
+    #[tokio::test]
+    async fn shallow_checkouts_can_be_cloned_but_not_bundled() {
         let temp = tempfile::tempdir().unwrap();
         let origin = temp.path().join("origin");
         init(&origin);
@@ -448,7 +491,14 @@ mod tests {
             .output()
             .unwrap();
         assert!(output.status.success(), "{output:?}");
-        let error = from_project(shallow.to_str().unwrap()).await.unwrap_err();
+        let project = shallow.to_str().unwrap();
+        git(
+            &shallow,
+            &["remote", "set-url", "origin", "git@github.com:org/repo.git"],
+        );
+        let seed = from_project(project).await.unwrap();
+        assert_eq!(seed.origin.as_deref(), Some("git@github.com:org/repo.git"));
+        let error = seed.bundle(project).await.unwrap_err();
         assert!(error.contains("shallow"), "{error}");
     }
 }

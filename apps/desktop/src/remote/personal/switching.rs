@@ -10,7 +10,10 @@ use crate::{
 };
 use caelum_core::{
     application::Provider,
-    remote::{SshMachine, native::project_key},
+    remote::{
+        SshMachine,
+        native::{SshCheckoutSource, project_key},
+    },
 };
 
 #[cfg(test)]
@@ -63,11 +66,15 @@ pub(crate) fn open(l: &mut Live, owner: &Draft, id: &str, project: Option<&str>)
         return;
     }
     let wake = l.waker();
-    match create::request(machine.clone(), Some(project.into()), move || {
-        if let Some(wake) = wake {
-            wake();
-        }
-    }) {
+    match create::request(
+        machine.clone(),
+        SshCheckoutSource::Project(project.into()),
+        move || {
+            if let Some(wake) = wake {
+                wake();
+            }
+        },
+    ) {
         Ok(request) => {
             l.remote.ssh_switch = Some(Pending {
                 request,

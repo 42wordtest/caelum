@@ -160,7 +160,7 @@ fn connections_reject_the_wrong_transport_and_invalid_ssh_settings() {
         checkout_root: "/vm/project".into(),
     };
     assert!(
-        Client::start_ssh(boat, false, PathBuf::new(), machine.clone(), || {})
+        Client::start_ssh(boat, false, PathBuf::new(), machine.clone(), None, || {})
             .err()
             .unwrap()
             .contains("Use Boat")
@@ -185,7 +185,7 @@ fn connections_reject_the_wrong_transport_and_invalid_ssh_settings() {
     };
     let validation = invalid.validate().unwrap_err();
     assert_eq!(
-        Client::start_ssh(ssh, false, PathBuf::new(), invalid, || {}).err(),
+        Client::start_ssh(ssh, false, PathBuf::new(), invalid, None, || {}).err(),
         Some(validation),
     );
 }

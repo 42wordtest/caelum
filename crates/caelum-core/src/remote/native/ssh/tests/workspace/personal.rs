@@ -4,7 +4,7 @@ use crate::{
     remote::{
         native::{
             browse_ssh_directory, monitor_ssh_machine, Binding, Client, NativeTarget, Notice,
-            SshDirectory, Status,
+            SshCheckoutSource, SshDirectory, Status,
         },
         Host, MachineId, SshMachine,
     },
@@ -45,6 +45,7 @@ fn attach_with(
     port: Option<u16>,
     runner: bool,
     checkout: &str,
+    source: Option<SshCheckoutSource>,
 ) -> Desktop {
     let target = target(root);
     let binding = Binding::new(checkout, &target).unwrap();
@@ -71,6 +72,7 @@ fn attach_with(
             destination: destination.into(),
             port,
         },
+        source,
         move || {
             let _ = wake.send(());
         },
@@ -88,7 +90,7 @@ fn attach_with(
 }
 
 fn attach(destination: &str, root: &str, port: Option<u16>) -> Desktop {
-    attach_with(destination, root, port, false, "ssh-fixture")
+    attach_with(destination, root, port, false, "ssh-fixture", None)
 }
 
 fn turn_starts() -> usize {
@@ -283,7 +285,14 @@ fn native_personal_provider_turn() {
 fn native_ssh_opencode_archive_restore_and_delete() {
     let root = environment("CAELUM_NATIVE_SSH_REMOTE_ROOT");
     let port = environment("CAELUM_NATIVE_SSH_PORT").parse().unwrap();
-    let mut desktop = attach_with("127.0.0.1", &root, Some(port), true, "ssh-fixture/opencode");
+    let mut desktop = attach_with(
+        "127.0.0.1",
+        &root,
+        Some(port),
+        true,
+        "ssh-fixture/opencode",
+        None,
+    );
     desktop.connected();
     let scope = Scope {
         project: desktop.binding.project.clone(),
@@ -326,7 +335,14 @@ fn native_personal_opencode_over_openssh() {
     let root = environment("CAELUM_NATIVE_SSH_REMOTE_ROOT");
     let port = environment("CAELUM_NATIVE_SSH_PORT").parse().unwrap();
     let connect = || {
-        let mut desktop = attach_with("127.0.0.1", &root, Some(port), true, "ssh-fixture/opencode");
+        let mut desktop = attach_with(
+            "127.0.0.1",
+            &root,
+            Some(port),
+            true,
+            "ssh-fixture/opencode",
+            None,
+        );
         desktop.connected();
         desktop
     };

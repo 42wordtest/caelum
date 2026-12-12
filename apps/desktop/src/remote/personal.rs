@@ -607,7 +607,7 @@ fn open_current(s: &mut Workspace, machine_id: &str) {
         p.error = Some("Enter the absolute Git checkout directory on the host.".into());
         return;
     }
-    if let Err(error) = activate_checkout_live(l, machine_id, &root, provider) {
+    if let Err(error) = activate_checkout_live(l, machine_id, &root, provider, None) {
         active_mut(l).error = Some(error);
     }
 }
@@ -628,7 +628,7 @@ fn open_saved(s: &mut Workspace, checkout_id: &str) {
     let provider = active(l).provider;
     let l = live_mut(s);
     active_mut(l).create.cancel();
-    if let Err(error) = activate_checkout_live(l, &machine_id, &root, provider) {
+    if let Err(error) = activate_checkout_live(l, &machine_id, &root, provider, None) {
         active_mut(l).error = Some(error);
     }
 }
@@ -639,6 +639,7 @@ fn activate_checkout_live(
     machine_id: &str,
     root: &str,
     selected: Option<Provider>,
+    repository: Option<&str>,
 ) -> Result<(), String> {
     let root = root.trim_end_matches('/');
     if root.is_empty() {
@@ -663,6 +664,17 @@ fn activate_checkout_live(
     } else {
         l.app.register_ssh_checkout(machine_id, root, provider)?
     };
+    if let Some(url) = repository {
+        // Only a successfully prepared, credential-free clone URL is remembered.
+        let checkout = l
+            .app
+            .remote
+            .saved
+            .checkouts
+            .get_mut(&checkout_id)
+            .expect("registered checkout");
+        checkout.source.repository = url.to_owned();
+    }
 
     let p = active_mut(l);
     p.error = None;

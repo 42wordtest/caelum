@@ -122,6 +122,7 @@ impl Client {
         runner: bool,
         parent_store: PathBuf,
         machine: SshMachine,
+        source: Option<ssh::SshCheckoutSource>,
         wake: impl Fn() + Send + Sync + 'static,
     ) -> Result<Self, String> {
         if target.machine.host != Host::Ssh {
@@ -130,7 +131,7 @@ impl Client {
         let root = target.root()?;
         machine.validate()?;
         let mut client = Self::with_tunnel(root, runner, wake, async move || {
-            ssh::personal(&target, &machine, &parent_store).await
+            ssh::personal(&target, &machine, &parent_store, source.as_ref()).await
         })?;
         client.host = Host::Ssh;
         Ok(client)
