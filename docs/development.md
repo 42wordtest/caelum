@@ -24,6 +24,14 @@ make previews                     # Capture offline native reference scenes
 make check                        # Structure, formatting, lint, Rust and Python tests
 ```
 
+With [Nova](https://github.com/ch55secake/nova) and an Apple Silicon builder,
+run `nova make app`, `nova make cli` or `nova make build` from the repository
+root. [nova.toml](../nova.toml) brings the signed app, CLI or both back to
+their usual paths. Use `nova nix develop -c make check` to run the checks
+with the repository's pinned development tools on the builder. For Linux
+packaging, use `nova --no-artifacts make app` or specify the desired AppImage
+with `--artifact`.
+
 Use `cargo run --locked -p caelum-desktop -- --design-fixture` for an offline UI,
 or `--evaluation-workload` for the long-history/concurrent-stream fixture. Use
 `CAELUM_STATE=/absolute/path/to/isolated/workspace.json` for live development with
