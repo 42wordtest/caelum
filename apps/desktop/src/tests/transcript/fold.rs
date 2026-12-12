@@ -103,25 +103,24 @@ fn pre_expanded_work_can_collapse_without_losing_its_disclosure() {
 }
 
 #[test]
-fn live_groups_grow_in_place_and_keep_running_work_visible() {
+fn live_groups_reveal_running_work_on_demand_and_keep_focus_on_completion() {
     use caelum_core::application::Provider;
     let mut rt = design_runtime("work-fold-live", (800., 620.));
     let button = fold_button(&rt);
     let anchor = button.key.unwrap();
     assert_eq!(
         button.label.as_deref(),
-        Some("1 thought · 2 reads · 2 tool calls")
+        Some("1 thought · 2 reads · 3 tool calls")
+    );
+    assert_eq!(
+        button.description.as_deref(),
+        Some("Running · Show 6 steps")
     );
     assert_eq!(button.expanded, Some(false));
-    for tool in ["read", "test", "run", "patch"] {
+    for tool in ["read", "test", "run", "patch", "verify"] {
         assert!(rt.find(&format!("tool-0-opencode-tool-{tool}")).is_none());
     }
-    assert!(visible_text(&rt, "Running retry tests"));
-    let running = "tool-0-opencode-tool-verify";
-    assert_eq!(
-        element(&rt, running).description.as_deref(),
-        Some("Running")
-    );
+    assert!(!visible_text(&rt, "Running retry tests"));
 
     rt.update(|_, tx| tx.focus(&anchor, true));
     key(&mut rt, Key::Text(" ".into()), Mods::default());
@@ -129,6 +128,11 @@ fn live_groups_grow_in_place_and_keep_running_work_visible() {
     assert_eq!(element(&rt, &anchor).expanded, Some(true));
     assert!(element(&rt, &anchor).focused);
     assert!(element(&rt, "tool-0-opencode-tool-read").rect[0] > button.rect[0]);
+    let running = "tool-0-opencode-tool-verify";
+    assert_eq!(
+        element(&rt, running).description.as_deref(),
+        Some("Running")
+    );
     rt.update(|s, _| {
         let c = &mut s.live.as_mut().unwrap().app.sessions[0].conversation;
         c.apply(
@@ -138,10 +142,8 @@ fn live_groups_grow_in_place_and_keep_running_work_visible() {
         );
     });
     advance(&mut rt, 0.4);
-    assert_eq!(
-        element(&rt, &anchor).label.as_deref(),
-        Some("1 thought · 2 reads · 3 tool calls")
-    );
+    assert_eq!(element(&rt, &anchor).label, button.label);
+    assert!(visible_text(&rt, "1m 25s"));
     assert_eq!(element(&rt, &anchor).expanded, Some(true));
     assert!(element(&rt, &anchor).focused);
     key(&mut rt, Key::Text(" ".into()), Mods::default());
@@ -155,6 +157,98 @@ fn live_groups_grow_in_place_and_keep_running_work_visible() {
     click(&mut rt, "peaceful-mode-toggle");
     advance(&mut rt, 0.3);
     assert_eq!(element(&rt, &anchor).expanded, Some(false));
+}
+
+#[test]
+fn collapsed_group_counts_at_start_and_only_breaks_out_a_failed_call() {
+    use caelum_core::application::Provider;
+    use serde_json::json;
+
+    let mut rt = design_runtime("work-fold-live", (800., 620.));
+    let group = fold_button(&rt);
+    let anchor = group.key.unwrap();
+    for (event, data, expected) in [
+        (
+            "session.tool.success",
+            json!({"id":"verify","_created":86000}),
+            "1 thought · 2 reads · 3 tool calls",
+        ),
+        (
+            "session.tool.input.started",
+            json!({"id":"next","name":"read"}),
+            "1 thought · 3 reads · 3 tool calls",
+        ),
+        (
+            "session.tool.called",
+            json!({"id":"next","input":{"filePath":"src/new.rs"}}),
+            "1 thought · 3 reads · 3 tool calls",
+        ),
+        (
+            "session.tool.progress",
+            json!({"id":"next","output":"Partial"}),
+            "1 thought · 3 reads · 3 tool calls",
+        ),
+        (
+            "session.tool.failed",
+            json!({"id":"next","error":"File unavailable"}),
+            "1 thought · 2 reads · 3 tool calls",
+        ),
+    ] {
+        rt.update(|s, _| {
+            s.live.as_mut().unwrap().app.sessions[0].conversation.apply(
+                Provider::OpenCode,
+                event,
+                &data,
+            );
+        });
+        advance(&mut rt, 0.1);
+        let current = element(&rt, &anchor);
+        assert_eq!(current.label.as_deref(), Some(expected), "{event}");
+        assert_eq!(current.expanded, Some(false));
+        assert_eq!(current.rect, group.rect);
+        assert_eq!(
+            rt.find("tool-0-opencode-tool-next").is_some(),
+            event == "session.tool.failed"
+        );
+    }
+    advance(&mut rt, 0.3);
+    assert!(visible_text(&rt, "File unavailable"));
+}
+
+#[test]
+fn appearance_switch_restores_individual_rows_independently_of_peaceful_mode() {
+    let mut rt = design_runtime("work-fold", (800., 620.));
+    let anchor = fold_button(&rt).key.unwrap();
+    let tool = "tool-0-opencode-tool-read";
+    for grouped in [false, true] {
+        key(
+            &mut rt,
+            Key::Command(','),
+            Mods {
+                cmd: true,
+                ..Default::default()
+            },
+        );
+        advance(&mut rt, 0.3);
+        search_settings(&mut rt, "group tool calls");
+        key(&mut rt, Key::Enter, Mods::default());
+        advance(&mut rt, 0.5);
+        assert!(element(&rt, "group-tool-calls-switch").focused);
+        click(&mut rt, "group-tool-calls-switch");
+        key(&mut rt, Key::Escape, Mods::default());
+        advance(&mut rt, 0.3);
+        assert_eq!(
+            live(&rt.state).app.snapshot().preferences.group_tool_calls,
+            grouped
+        );
+        assert_eq!(rt.find(&anchor).is_some(), grouped);
+        assert_eq!(rt.find(tool).is_some(), !grouped);
+        click(&mut rt, "peaceful-mode-toggle");
+        assert!(rt.find(&anchor).is_none() && rt.find(tool).is_none());
+        click(&mut rt, "peaceful-mode-toggle");
+        advance(&mut rt, 0.3);
+        assert_eq!(rt.find(tool).is_some(), !grouped);
+    }
 }
 
 #[test]

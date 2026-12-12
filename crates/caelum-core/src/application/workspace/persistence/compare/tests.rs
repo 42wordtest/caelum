@@ -72,6 +72,7 @@ fn every_persisted_field_participates_in_change_detection() {
         ("translucentSidebar", json!(true)),
         ("uiFont", json!("Inter")),
         ("codeFont", json!("MonoLisa")),
+        ("groupToolCalls", json!(false)),
         ("peacefulMode", json!(true)),
         ("sessionScope", json!("currentProject")),
         ("projectOrder", json!(["/b", "", "/a"])),

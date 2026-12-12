@@ -93,6 +93,7 @@ pub fn transcript_for(
         &raw_visible,
         rows_hash,
         &live.expanded,
+        live.app.preferences.group_tool_calls,
     );
     let mut version = DefaultHasher::new();
     fold_version.hash(&mut version);
@@ -163,6 +164,7 @@ pub fn transcript_for(
                                 &kit,
                                 padding,
                                 density,
+                                working,
                                 format!("{prefix}-{}", group.key),
                                 move |s, group| work_fold::toggle(s, index, group),
                             );

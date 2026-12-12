@@ -72,13 +72,12 @@ fn line_key(line: &Line, index: usize) -> Cow<'_, str> {
         .map_or_else(|| format!("slot-{index}").into(), Cow::Borrowed)
 }
 
-fn step(line: &Line) -> Option<Step> {
-    if line.partial {
-        return None;
-    }
+fn step(line: &Line) -> Option<(Step, bool)> {
     match line.speaker {
-        Speaker::ReasoningSummary => Some(Step::Thought),
-        Speaker::Tool(ToolState::Complete) => Step::tool(&line.text),
+        Speaker::ReasoningSummary => Some((Step::Thought, line.partial)),
+        Speaker::Tool(state) if state != ToolState::Failed => {
+            Some((Step::tool(&line.text)?, state == ToolState::Running))
+        }
         _ => None,
     }
 }
@@ -92,10 +91,11 @@ fn rows(s: &Workspace, id: &str, thread: &Thread) -> Vec<Entry> {
         rows.push(Entry::Boundary);
     }
     let lines = &thread.lines;
-    if l.app.preferences.peaceful_mode {
+    let peaceful = l.app.preferences.peaceful_mode;
+    if peaceful || !l.app.preferences.group_tool_calls {
         rows.extend(
             (0..lines.len())
-                .filter(|&i| line_visible(&lines[i], true))
+                .filter(|&i| line_visible(&lines[i], peaceful))
                 .map(Entry::Line),
         );
         return rows;
@@ -372,6 +372,7 @@ pub(super) fn view(
                                     &kit,
                                     padding,
                                     density,
+                                    following,
                                     format!("vm-work-{owner}-{}", group.key),
                                     move |s, group| toggle(s, &id, &owner, group),
                                 );

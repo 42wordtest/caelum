@@ -56,13 +56,13 @@ fn has(rt: &Runtime<Workspace>, text: &str) -> bool {
 }
 
 #[test]
-fn vm_work_groups_only_completed_steps_and_fetches_details_on_demand() {
+fn vm_work_groups_live_steps_and_fetches_details_on_demand() {
     let mut rt = design_runtime("", (800., 620.));
     rt.update(|s, _| {
         crate::remote::scene(s, "remote-work");
         let lines = &mut thread(s).lines;
-        lines.insert(4, Line::new(Speaker::Tool(ToolState::Failed), "Lint"));
-        lines.insert(5, Line::new(Speaker::Tool(ToolState::Running), "Check"));
+        lines.insert(4, Line::new(Speaker::Tool(ToolState::Running), "Check"));
+        lines.insert(5, Line::new(Speaker::Tool(ToolState::Failed), "Lint"));
     });
     advance(&mut rt, 0.3);
     let group = "vm-work-checkout-example-summary";
@@ -70,12 +70,20 @@ fn vm_work_groups_only_completed_steps_and_fetches_details_on_demand() {
     let tool = "vm-tool-checkout-example-test-call";
     assert_eq!(
         element(&rt, group).label.as_deref(),
-        Some("1 thought · 1 read · 1 tool call")
+        Some("1 thought · 1 read · 2 tool calls")
     );
     assert!(rt.find(summary).is_none() && rt.find(tool).is_none());
-    assert!(has(&rt, "Lint") && has(&rt, "Check") && has(&rt, "health check test passed"));
+    assert!(has(&rt, "Lint") && !has(&rt, "Check") && has(&rt, "health check test passed"));
+    rt.update(|s, _| thread(s).lines[4].speaker = Speaker::Tool(ToolState::Complete));
+    advance(&mut rt, 0.2);
+    assert_eq!(
+        element(&rt, group).label.as_deref(),
+        Some("1 thought · 1 read · 2 tool calls")
+    );
+    assert!(!has(&rt, "Check"));
     click(&mut rt, group);
     advance(&mut rt, 0.4);
+    assert!(has(&rt, "Check"));
     assert!(
         live_mut(&mut rt.state)
             .app
@@ -97,6 +105,11 @@ fn vm_work_groups_only_completed_steps_and_fetches_details_on_demand() {
     assert_eq!(element(&rt, summary).expanded, Some(false));
     assert_eq!(element(&rt, tool).expanded, Some(false));
     assert!(!has(&rt, "late output"));
+    click(&mut rt, group);
+    rt.update(|s, _| live_mut(s).app.preferences.group_tool_calls = false);
+    advance(&mut rt, 0.3);
+    assert!(rt.find(group).is_none() && rt.find(tool).is_some());
+    assert!(has(&rt, "Lint") && has(&rt, "Check"));
     rt.update(|s, _| live_mut(s).app.preferences.peaceful_mode = true);
     advance(&mut rt, 0.3);
     assert!(rt.find(group).is_none() && rt.find(tool).is_none());
@@ -119,7 +132,11 @@ fn vm_groups_preserve_an_open_result_and_toggle_independently_across_messages_an
     advance(&mut rt, 0.3);
     let first = "vm-work-checkout-example-summary";
     let second = "vm-work-checkout-example-route-0";
-    assert!(rt.find(first).is_none());
+    assert_eq!(element(&rt, first).expanded, Some(true));
+    assert_eq!(
+        element(&rt, first).label.as_deref(),
+        Some("2 thoughts · 1 tool call")
+    );
     assert!(rt.find("vm-summary-checkout-example-next").is_some());
     rt.update(|s, _| {
         let lines = &mut thread(s).lines;

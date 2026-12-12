@@ -156,11 +156,16 @@ original message through completion, including thinking, tool work and retries.
 Restored responses use the original prompt's timestamp; loading earlier messages
 fills in the duration when that prompt is outside the current history page.
 
-After three consecutive steps finish, the transcript groups them in a row like
-[**1 thought · 2 reads · 2 tool calls**](design/previews/rune-dark-work-fold-live-small.png).
-The counts update as work finishes. Running, failed and interrupted calls stay
-visible, as do background commands and subagents. Click the row or focus it and
-press Space to [see each step](design/previews/rune-light-work-fold-expanded.png).
+When a third consecutive step starts, the transcript groups the steps in one row:
+[**1 thought · 2 reads · 3 tool calls**](design/previews/rune-dark-work-fold-live-small.png).
+New calls count as soon as they start. Click the row or focus it and press Space
+to [see each step](design/previews/rune-light-work-fold-expanded.png), including
+live output. Failed and interrupted calls, background commands and subagents stay
+separate.
+
+To [show every step inline](design/previews/rune-light-work-fold-off.png), turn
+off **Group tool calls and thoughts** in [Settings → Appearance](design/previews/rune-dark-settings.png).
+Caelum remembers this choice across local, SSH and VM conversations.
 
 Each step shows its status and timing. Active labels use a quiet left-to-right
 shimmer. Expand a step to see its output and errors. The heading shows the

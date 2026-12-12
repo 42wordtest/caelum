@@ -49,7 +49,7 @@ pub(crate) fn key(session: &Session, entry: &Entry) -> String {
     format!("{KEY_PREFIX}{}", session.transcript_id(entry))
 }
 
-fn step(entries: &[Entry], range: &Range<usize>) -> Option<Step> {
+fn step(entries: &[Entry], range: &Range<usize>) -> Option<(Step, bool)> {
     if range.len() != 1 {
         return None;
     }
@@ -59,12 +59,10 @@ fn step(entries: &[Entry], range: &Range<usize>) -> Option<Step> {
         EntryKind::Tool if !entry.background() => Step::tool(&entry.name)?,
         _ => return None,
     };
-    (entry.complete()
-        && matches!(
-            presentation::entry_outcome(entry),
-            Outcome::Success | Outcome::Neutral | Outcome::Unknown
-        ))
-    .then_some(kind)
+    match presentation::entry_outcome(entry) {
+        Outcome::Failure | Outcome::Interrupted => None,
+        outcome => Some((kind, outcome == Outcome::Running)),
+    }
 }
 
 fn duration(entries: &[Entry], rows: &[Range<usize>], run: Range<usize>) -> Option<u64> {
@@ -99,8 +97,7 @@ pub(super) fn fold(
     session: &Session,
     index: usize,
 ) -> Vec<Row> {
-    // A running call can finish between two groups. Keep either disclosure or
-    // an individually opened result visible when those groups join.
+    // Keep inspected results visible as groups form, grow or split on failure.
     let mut open = HashMap::<&str, Vec<&str>>::new();
     for (owner, key) in expanded {
         if *owner == index {
@@ -158,6 +155,7 @@ struct CacheKey {
     raw_rows_ptr: usize,
     raw_rows_len: usize,
     raw_rows_hash: u64,
+    group_tool_calls: bool,
     expanded_hash: u64,
 }
 
@@ -169,6 +167,7 @@ impl Cache {
         raw_rows: &Rc<Vec<Range<usize>>>,
         raw_rows_hash: u64,
         expanded: &HashSet<(usize, String)>,
+        group_tool_calls: bool,
     ) -> (Rc<Vec<Row>>, u64) {
         let key = CacheKey {
             rows_generation: session.conversation.rows_generation(),
@@ -177,6 +176,7 @@ impl Cache {
             raw_rows_ptr: Rc::as_ptr(raw_rows) as usize,
             raw_rows_len: raw_rows.len(),
             raw_rows_hash,
+            group_tool_calls,
             expanded_hash: expanded_hash(index, expanded),
         };
         if let Some(cached) = self.sessions.get(&index)
@@ -184,13 +184,17 @@ impl Cache {
         {
             return (cached.rows.clone(), cached.version);
         }
-        let rows = Rc::new(fold(
-            &session.conversation.entries,
-            raw_rows,
-            expanded,
-            session,
-            index,
-        ));
+        let rows = Rc::new(if group_tool_calls {
+            fold(
+                &session.conversation.entries,
+                raw_rows,
+                expanded,
+                session,
+                index,
+            )
+        } else {
+            raw_rows.iter().cloned().map(Row::Entry).collect()
+        });
         let mut version = DefaultHasher::new();
         key.hash(&mut version);
         rows.len().hash(&mut version);
@@ -459,7 +463,7 @@ mod tests {
     }
 
     #[test]
-    fn out_of_order_results_join_open_groups_without_hiding_an_inspected_step() {
+    fn out_of_order_results_keep_one_group_and_an_inspected_step_open() {
         let entries = vec![
             Entry::new("prompt".into(), EntryKind::User, "Fix it".into(), true),
             tool("read", 1000, 2000),
@@ -490,11 +494,12 @@ mod tests {
             session,
             index,
         );
-        assert_eq!(
-            before.iter().map(Row::len).collect::<Vec<_>>(),
-            [1, 3, 1, 0, 1, 1, 1]
-        );
-        assert_eq!(before[2].start(), 4);
+        let Row::FoldedWork { group: running, .. } = &before[1] else {
+            panic!()
+        };
+        assert_eq!(running.counts.len(), 7);
+        assert_eq!(running.open_keys.len(), 2);
+        assert_eq!(before[5].start(), 4);
         app.sessions[index].conversation.apply(
             Provider::OpenCode,
             "session.tool.success",
@@ -511,6 +516,8 @@ mod tests {
         let Row::FoldedWork { group, .. } = &after[1] else {
             panic!()
         };
+        assert_eq!(group.key, running.key);
+        assert_eq!(group.counts.len(), running.counts.len());
         assert_eq!(group.duration_ms, Some(13000));
         assert_eq!(group.open_keys.len(), 2);
         assert_eq!(
@@ -520,7 +527,7 @@ mod tests {
     }
 
     #[test]
-    fn cache_reuses_rows_until_the_disclosure_changes() {
+    fn cache_reuses_rows_until_the_disclosure_or_grouping_preference_changes() {
         let entries = turn();
         let raw = Rc::new(rows(&entries));
         let (app, index) = app(entries);
@@ -528,20 +535,25 @@ mod tests {
         let mut cache = Cache::default();
         let mut expanded = HashSet::new();
 
-        let (first, first_version) = cache.get_or_build(index, session, &raw, 7, &expanded);
-        let (second, second_version) = cache.get_or_build(index, session, &raw, 7, &expanded);
+        let (first, first_version) = cache.get_or_build(index, session, &raw, 7, &expanded, true);
+        let (second, second_version) = cache.get_or_build(index, session, &raw, 7, &expanded, true);
         assert!(Rc::ptr_eq(&first, &second));
         assert_eq!(first_version, second_version);
 
         expanded.insert((index, key(session, &session.conversation.entries[1])));
-        let (open, open_version) = cache.get_or_build(index, session, &raw, 7, &expanded);
+        let (open, open_version) = cache.get_or_build(index, session, &raw, 7, &expanded, true);
         assert!(!Rc::ptr_eq(&first, &open));
         assert_ne!(first_version, open_version);
         assert_eq!(open[1].len(), 0);
         let (open_again, open_again_version) =
-            cache.get_or_build(index, session, &raw, 7, &expanded);
+            cache.get_or_build(index, session, &raw, 7, &expanded, true);
         assert!(Rc::ptr_eq(&open, &open_again));
         assert_eq!(open_version, open_again_version);
+
+        let (flat, flat_version) = cache.get_or_build(index, session, &raw, 7, &expanded, false);
+        assert_ne!(flat_version, open_version);
+        assert_eq!(flat.len(), raw.len());
+        assert!(flat.iter().all(|r| matches!(r, Row::Entry(_))));
     }
 
     #[test]
@@ -589,14 +601,26 @@ mod tests {
         let expanded = HashSet::new();
         let (raw, rows_hash) = rows_cache.get_or_build(index, &app.sessions[index], false);
         assert!(app.sessions[index].conversation.entries.len() > 32);
-        let (live, live_version) =
-            folds.get_or_build(index, &app.sessions[index], &raw, rows_hash, &expanded);
+        let (live, live_version) = folds.get_or_build(
+            index,
+            &app.sessions[index],
+            &raw,
+            rows_hash,
+            &expanded,
+            true,
+        );
         assert_eq!(live[1].len(), 34);
         let (same_raw, same_hash) = rows_cache.get_or_build(index, &app.sessions[index], false);
         assert!(Rc::ptr_eq(&raw, &same_raw));
         assert_eq!(rows_hash, same_hash);
-        let (same_live, same_live_version) =
-            folds.get_or_build(index, &app.sessions[index], &raw, rows_hash, &expanded);
+        let (same_live, same_live_version) = folds.get_or_build(
+            index,
+            &app.sessions[index],
+            &raw,
+            rows_hash,
+            &expanded,
+            true,
+        );
         assert!(Rc::ptr_eq(&live, &same_live));
         assert_eq!(live_version, same_live_version);
 
@@ -607,14 +631,21 @@ mod tests {
             &other_raw,
             other_hash,
             &expanded,
+            true,
         );
 
         app.sessions[index].conversation.set_working(false);
         let (idle_raw, idle_hash) = rows_cache.get_or_build(index, &app.sessions[index], false);
         assert!(Rc::ptr_eq(&raw, &idle_raw));
         assert_eq!(rows_hash, idle_hash);
-        let (idle, idle_version) =
-            folds.get_or_build(index, &app.sessions[index], &idle_raw, idle_hash, &expanded);
+        let (idle, idle_version) = folds.get_or_build(
+            index,
+            &app.sessions[index],
+            &idle_raw,
+            idle_hash,
+            &expanded,
+            true,
+        );
         assert!(Rc::ptr_eq(&live, &idle));
         assert_eq!(live_version, idle_version);
 
@@ -624,6 +655,7 @@ mod tests {
             &other_raw,
             other_hash,
             &expanded,
+            true,
         );
         assert!(Rc::ptr_eq(&other_fold, &other_again));
         assert_eq!(other_version, other_again_version);
@@ -638,6 +670,7 @@ mod tests {
             &active_raw,
             active_hash,
             &expanded,
+            true,
         );
         assert_eq!(idle_version, active_version);
         assert!(Rc::ptr_eq(&idle, &active));

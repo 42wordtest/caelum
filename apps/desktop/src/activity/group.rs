@@ -1,4 +1,4 @@
-//! One disclosure for a run of completed work. Open steps stay separate virtual rows.
+//! One disclosure for consecutive work. Open steps stay separate virtual rows.
 use crate::{Workspace, theme::Density, ui};
 use caelum_core::application::presentation;
 use rune::{El, col, el, row, text};
@@ -28,18 +28,20 @@ pub(crate) struct Counts {
     thoughts: usize,
     reads: usize,
     tools: usize,
+    running: bool,
 }
 
-/// A message, live step or failure ends the run. Leave short runs inline.
+/// Count a step on arrival so finishing it only changes the running state.
 pub(crate) fn runs<T>(
     rows: &[T],
-    step: impl Fn(&T) -> Option<Step>,
+    step: impl Fn(&T) -> Option<(Step, bool)>,
 ) -> impl Iterator<Item = (Range<usize>, Option<Counts>)> {
     let mut start = 0;
     std::iter::from_fn(move || {
         rows.get(start)?;
         let mut counts = Counts::default();
-        for kind in rows[start..].iter().map_while(&step) {
+        for (kind, running) in rows[start..].iter().map_while(&step) {
+            counts.running |= running;
             match kind {
                 Step::Thought => counts.thoughts += 1,
                 Step::Read => counts.reads += 1,
@@ -90,14 +92,28 @@ impl Disclosure {
         k: &Kit,
         padding: f32,
         density: Density,
+        working: bool,
         anchor: String,
         toggle: impl Fn(&mut Workspace, &Self) + 'static,
     ) -> El {
         let open = self.expanded();
         let label = self.counts.label();
-        let elapsed = self.duration_ms.map(presentation::duration);
         let action = if open { "Hide" } else { "Show" };
         let help = format!("{action} {} steps", self.counts.len());
+        let (status, description) = if working && self.counts.running {
+            (
+                Some(ui::busy_text("Running", k.ty.small, k)),
+                format!("Running · {help}"),
+            )
+        } else if let Some(ms) = self.duration_ms {
+            let time = presentation::duration(ms);
+            (
+                Some(ui::caption(&time, k)),
+                format!("Worked for {time} · {help}"),
+            )
+        } else {
+            (None, help.clone())
+        };
         let group = self.clone();
         let button = k
             .interactive(
@@ -120,15 +136,12 @@ impl Disclosure {
                             .truncate()
                             .help_when_truncated(&label),
                     )
-                    .children(elapsed.as_ref().map(|time| ui::caption(time, k))),
+                    .children(status),
             )
             .role("button")
             .key(&anchor)
             .label(label)
-            .description(match elapsed {
-                Some(time) => format!("Worked for {time} · {help}"),
-                None => help.clone(),
-            })
+            .description(description)
             .help(help)
             .expanded(open)
             .focusable(true)

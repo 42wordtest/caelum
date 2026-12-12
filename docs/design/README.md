@@ -91,14 +91,15 @@ has changed. Closing review restores the reading position and focus.
 | --- | --- |
 | ![Recorded diff beside its reply](previews/rune-dark-turn-summary-diff.png) | ![Compact review of all edited files](previews/rune-light-turn-summary-review-small.png) |
 
-Three or more consecutive completed steps share a disclosure. Counts separate
-thoughts, file reads and other tool calls. Elapsed time sits on the right when
-available. A guide connects the expanded steps. Running calls and failures
-stay visible outside the group.
+Three or more consecutive steps share a disclosure. Thoughts, reads and other
+tool calls count when they start. The row shows **Running** until the last
+step finishes, then elapsed time when available. A guide connects expanded
+steps. Failures stay visible outside the group. Turn off **Group tool calls
+and thoughts** in **Settings → Appearance** to see individual rows.
 
 | While a command runs | Expanded steps |
 | --- | --- |
-| ![Completed steps above a running test](previews/rune-dark-work-fold-live-small.png) | ![Individual steps and the inline patch](previews/rune-light-work-fold-expanded.png) |
+| ![A running test counted in the group](previews/rune-dark-work-fold-live-small.png) | ![Individual steps and the inline patch](previews/rune-light-work-fold-expanded.png) |
 
 Thread tabs shrink to 132 points before scrolling. When they no longer fit, a
 chevron next to **+** lists open threads by title, checkout and provider.

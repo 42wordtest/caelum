@@ -89,6 +89,7 @@ impl Workspace {
             ui_font,
             code_font,
             home_background,
+            group_tool_calls,
             peaceful_mode,
             dim_inactive_split,
             session_scope,
@@ -120,6 +121,7 @@ impl Workspace {
             || *ui_font != saved.ui_font
             || *code_font != saved.code_font
             || *home_background != saved.home_background
+            || *group_tool_calls != saved.group_tool_calls
             || *peaceful_mode != saved.peaceful_mode
             || *dim_inactive_split != saved.dim_inactive_split
             || *session_scope != saved.session_scope

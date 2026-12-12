@@ -211,6 +211,13 @@ const SEARCH_ENTRIES: &[SearchEntry] = &[
     },
     SearchEntry {
         page: Page::Appearance,
+        title: "Group tool calls and thoughts",
+        terms: "appearance transcript activity grouping tools reads reasoning collapse fold expand steps summary",
+        target: Target::Row("group-tool-calls-switch"),
+        available: None,
+    },
+    SearchEntry {
+        page: Page::Appearance,
         title: "Peaceful mode",
         terms: "appearance peaceful hide tool calls reasoning",
         target: Target::Row("peaceful-mode-switch"),

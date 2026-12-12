@@ -98,6 +98,7 @@ impl Preferences {
         self.ui_font.clear();
         self.code_font.clear();
         self.home_background = "default".into();
+        self.group_tool_calls = true;
         self.peaceful_mode = false;
         self.dim_inactive_split = true;
     }

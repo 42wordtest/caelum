@@ -289,6 +289,23 @@ fn actions(s: &Workspace, k: &Kit, layers: &mut Vec<El>) -> El {
         .key("appearance-actions-trigger")
 }
 
+fn switch_row(
+    title: &str,
+    detail: &str,
+    key: &str,
+    enabled: bool,
+    toggle: fn(&mut Preferences),
+    k: &Kit,
+) -> El {
+    let control = Switch::new(enabled)
+        .label(title)
+        .hide_label()
+        .on_toggle(move |s: &mut Workspace| toggle(&mut live_mut(s).app.preferences))
+        .build(k)
+        .key(key);
+    crate::settings::setting_row(title, detail, row().justify_end().child(control), k)
+}
+
 pub(crate) fn appearance_settings(s: &Workspace, k: &Kit, layers: &mut Vec<El>) -> El {
     let preferences = &live(s).app.preferences;
     let active_family = preferences.theme_family_for(k.dark);
@@ -401,17 +418,6 @@ pub(crate) fn appearance_settings(s: &Workspace, k: &Kit, layers: &mut Vec<El>) 
                 }),
         );
     }
-    let translucent = row().justify_end().child(
-        Switch::new(preferences.translucent_sidebar)
-            .label("Translucent sidebar")
-            .hide_label()
-            .on_toggle(|s: &mut Workspace| {
-                let p = &mut live_mut(s).app.preferences;
-                p.translucent_sidebar = !p.translucent_sidebar;
-            })
-            .build(k)
-            .key("translucent-sidebar-switch"),
-    );
     content = content
         .child(ui::divider(k))
         .child(crate::settings::setting_row("Density", "", densities, k))
@@ -425,10 +431,12 @@ pub(crate) fn appearance_settings(s: &Workspace, k: &Kit, layers: &mut Vec<El>) 
             k,
         ))
         .child(ui::divider(k))
-        .child(crate::settings::setting_row(
+        .child(switch_row(
             "Translucent sidebar",
             "",
-            translucent,
+            "translucent-sidebar-switch",
+            preferences.translucent_sidebar,
+            |p| p.translucent_sidebar = !p.translucent_sidebar,
             k,
         ));
     let mut scopes = ui::segmented_track().label("Sidebar sessions");
@@ -497,28 +505,6 @@ pub(crate) fn appearance_settings(s: &Workspace, k: &Kit, layers: &mut Vec<El>) 
             .key(format!("home-bg-{id}")),
         );
     }
-    let peaceful = row().justify_end().child(
-        Switch::new(preferences.peaceful_mode)
-            .label("Peaceful mode")
-            .hide_label()
-            .on_toggle(|s: &mut Workspace| {
-                let p = &mut live_mut(s).app.preferences;
-                p.peaceful_mode = !p.peaceful_mode;
-            })
-            .build(k)
-            .key("peaceful-mode-switch"),
-    );
-    let dim_split = row().justify_end().child(
-        Switch::new(preferences.dim_inactive_split)
-            .label("Dim inactive split pane")
-            .hide_label()
-            .on_toggle(|s: &mut Workspace| {
-                let p = &mut live_mut(s).app.preferences;
-                p.dim_inactive_split = !p.dim_inactive_split;
-            })
-            .build(k)
-            .key("dim-inactive-split-switch"),
-    );
     content
         .child(ui::divider(k))
         .child(
@@ -543,17 +529,30 @@ pub(crate) fn appearance_settings(s: &Workspace, k: &Kit, layers: &mut Vec<El>) 
             k,
         ))
         .child(ui::divider(k))
-        .child(crate::settings::setting_row(
-            "Peaceful mode",
-            "Hide tool calls and reasoning in conversations.",
-            peaceful,
+        .child(switch_row(
+            "Group tool calls and thoughts",
+            "",
+            "group-tool-calls-switch",
+            preferences.group_tool_calls,
+            |p| p.group_tool_calls = !p.group_tool_calls,
             k,
         ))
         .child(ui::divider(k))
-        .child(crate::settings::setting_row(
+        .child(switch_row(
+            "Peaceful mode",
+            "Hide tool calls and reasoning in conversations.",
+            "peaceful-mode-switch",
+            preferences.peaceful_mode,
+            |p| p.peaceful_mode = !p.peaceful_mode,
+            k,
+        ))
+        .child(ui::divider(k))
+        .child(switch_row(
             "Dim inactive split pane",
             "Fade the unfocused pane while working in split view.",
-            dim_split,
+            "dim-inactive-split-switch",
+            preferences.dim_inactive_split,
+            |p| p.dim_inactive_split = !p.dim_inactive_split,
             k,
         ))
 }
