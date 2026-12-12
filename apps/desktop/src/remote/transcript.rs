@@ -42,10 +42,10 @@ fn entries(t: &Thread) -> &[Message] {
     t.continuation().map_or(&[], |c| c.chat.messages.as_slice())
 }
 
-fn reply_key(thread: &str, line: &Line, index: usize) -> String {
+fn line_id(thread: &str, line: &Line, index: usize) -> String {
     match &line.key {
-        Some(key) => format!("copy-remote-{thread}-line-{key}"),
-        None => format!("copy-remote-{thread}-line-{index}"),
+        Some(key) => format!("remote-{thread}-line-{key}"),
+        None => format!("remote-{thread}-line-{index}"),
     }
 }
 
@@ -247,13 +247,18 @@ pub(super) fn view(
                                 l.partial && following,
                                 reduced,
                                 line_owner(&builders, &rows_owner, l, line_index),
-                                reply_key(&rows_owner, l, line_index),
+                                format!("copy-{}", line_id(&rows_owner, l, line_index)),
                             )
                         };
                         let body = match e {
-                            Entry::User(v) => {
-                                user(s, &kit, v, history_owner(&builders, &rows_owner, i))
-                            }
+                            Entry::User(v) => user(
+                                s,
+                                &kit,
+                                density,
+                                &format!("remote-{rows_owner}-history-{i}"),
+                                v,
+                                history_owner(&builders, &rows_owner, i),
+                            ),
                             Entry::Reply(v, who, partial) => reply(
                                 s,
                                 &kit,
@@ -275,6 +280,8 @@ pub(super) fn view(
                                 Speaker::You => user(
                                     s,
                                     &kit,
+                                    density,
+                                    &line_id(&rows_owner, l, line_index),
                                     &l.text,
                                     line_owner(&builders, &rows_owner, l, line_index),
                                 ),
@@ -330,8 +337,23 @@ pub(super) fn view(
         .scroll_bar(k)
 }
 
-fn user(s: &Workspace, k: &Kit, message: &str, owner: impl Hash) -> El {
-    ui::user_message_markdown(crate::diagrams::markdown(s, k, owner, message), k)
+fn user(
+    s: &Workspace,
+    k: &Kit,
+    density: theme::Density,
+    id: &str,
+    message: &str,
+    owner: impl Hash,
+) -> El {
+    ui::prompt(
+        s,
+        k,
+        density,
+        id,
+        message.to_owned(),
+        |source| crate::diagrams::markdown(s, k, owner, source),
+        None,
+    )
 }
 
 #[allow(clippy::too_many_arguments)]

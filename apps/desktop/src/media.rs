@@ -21,6 +21,7 @@ use std::{
 const MAX_DECODED_ENTRIES: usize = 32;
 const MAX_DECODED_BYTES: usize = 64 * 1024 * 1024;
 const MAX_HASH_CACHE: usize = 64;
+pub(crate) const THUMBNAIL_WIDTH: f32 = 420.;
 
 type Decoded = HashMap<blake3::Hash, (u64, Option<Result<Image, String>>)>;
 
@@ -314,7 +315,9 @@ pub fn thumbnail(s: &Workspace, k: &Kit, project: &str, media: &Media, trigger: 
     rune::el()
         .w_full()
         .h(170.0)
-        .max_w(420.0)
+        // Give a content-sized prompt a preferred width even without a caption.
+        .aspect_ratio(image.size().map_or(1., |[w, h]| w as f32 / h as f32))
+        .max_w(THUMBNAIL_WIDTH)
         .radius(8.0)
         .fill(ui::tonal_fill(k))
         .clip_rounded(8.0)

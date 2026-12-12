@@ -214,7 +214,15 @@ fn transcript(
         );
     }
     for (i, turn) in s.active().turns.iter().enumerate() {
-        let user = ui::user_message(&turn.prompt, k);
+        let user = ui::prompt(
+            s,
+            k,
+            theme::density(Default::default()),
+            &format!("sample-{i}"),
+            turn.prompt.clone(),
+            |text| rune_kit::Markdown::new(text),
+            None,
+        );
         let mut entry = col()
             .key(format!("turn-{i}"))
             .w_full()

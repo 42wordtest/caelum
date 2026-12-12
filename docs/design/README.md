@@ -5,6 +5,11 @@ uses a centred reading column on a black or white canvas. The composer aligns
 with the edges of the conversation. At Comfortable density, prose is 15/24 pt,
 controls are 13/20 pt and metadata is 12/16 pt.
 
+[Your messages](previews/rune-light-messages.png) fit their contents and align
+with the right edge of the composer. Replies start on the left. Line breaks,
+code and attachments stay together. [**Copy message**](previews/rune-dark-user-copy.png)
+appears on hover or keyboard focus and copies the original Markdown.
+
 The desktop bundles Inter for the interface and conversation and OpenMono for
 code, diffs, terminal output, branch names and timestamps. Both have native
 font fallbacks. Rune supplies native text editing, animated
@@ -450,7 +455,7 @@ shows the fit-to-width view; expand the diagram to inspect its labels.
 
 | User messages and attachments | Command output reader |
 | --- | --- |
-| ![Native user messages](previews/rune-light-messages.png) | ![Native command output](previews/rune-dark-shell-output-small.png) |
+| ![Short and formatted messages with file and image attachments](previews/rune-light-messages.png) | ![Native command output](previews/rune-dark-shell-output-small.png) |
 
 | Searchable worktree base | Merge method menu |
 | --- | --- |

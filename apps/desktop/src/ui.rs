@@ -2,6 +2,7 @@
 mod composer;
 pub(crate) mod navigation;
 pub(crate) mod picker;
+mod prompt;
 pub(crate) mod slider;
 pub(crate) mod tabs;
 pub(crate) mod titlebar;
@@ -10,6 +11,7 @@ pub(crate) mod workspace;
 pub(crate) use composer::{
     composer, composer_card, composer_dock, composer_editor, composer_surface,
 };
+pub(crate) use prompt::prompt;
 use rune::{El, Icon, TextStyle, col, icon, row, text};
 use rune_kit::{Kit, shell::SidebarRow};
 
@@ -728,39 +730,6 @@ pub fn selected_row(element: El, selected: bool, k: &Kit) -> El {
     } else {
         element
     }
-}
-
-pub fn user_message(message: &str, k: &Kit) -> El {
-    user_message_markdown(rune_kit::Markdown::new(message), k)
-}
-
-pub fn user_message_markdown(markdown: rune_kit::Markdown, k: &Kit) -> El {
-    prompt(
-        crate::theme::density(caelum_core::application::TranscriptDensity::Comfortable),
-        k,
-    )
-    .child(markdown.selectable(true).render(&user_markdown(k)))
-}
-
-pub fn user_markdown(k: &Kit) -> rune_kit::MarkdownStyle {
-    crate::theme::markdown(k)
-        .body_font(TextStyle {
-            weight: 500.0,
-            ..k.ty.body
-        })
-        .code_block_padding(10.0, 12.0)
-        .list(18.0, 3.0)
-}
-
-pub fn prompt(density: crate::theme::Density, k: &Kit) -> El {
-    col()
-        .w_full()
-        .min_w(0.0)
-        .gap(density.bubble_gap)
-        .px(density.bubble_px)
-        .py(density.bubble_py)
-        .border_sides([0.0, 0.0, 0.0, 2.0], k.c.border_strong)
-        .fill(k.c.layer_01)
 }
 
 pub fn activity_color(

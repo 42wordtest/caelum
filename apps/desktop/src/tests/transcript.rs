@@ -7,64 +7,116 @@ mod relocation;
 mod scroll;
 
 #[test]
-fn prompts_share_the_reading_column_group_images_and_copy_the_original_markdown() {
+fn prompts_fit_their_content_align_with_the_composer_and_copy_original_markdown() {
     let mut rt = design_runtime("messages", (1280.0, 1000.0));
     let clipboard = rune::clipboard::memory();
     rt.use_clipboard(&clipboard);
-    let bubbles: Vec<_> = rt
-        .elements()
-        .into_iter()
-        .filter(|e| {
-            e.key
-                .as_ref()
-                .is_some_and(|k| k.starts_with("user-bubble-"))
-                && !e.exiting
-        })
-        .collect();
-    assert_eq!(bubbles.len(), 3);
-    let short = bubbles
-        .iter()
-        .find(|b| b.key.as_ref().unwrap().contains("short"))
-        .unwrap();
-    let draft = element(&rt, "message-composer");
-    assert!((short.rect[0] - draft.rect[0]).abs() < 1.);
-    assert!((short.rect[2] - draft.rect[2]).abs() < 1.);
-    assert!(
-        bubbles
-            .iter()
-            .all(|b| (b.rect[0] + b.rect[2] - (short.rect[0] + short.rect[2])).abs() < 1.0)
-    );
-    let formatted = rt
-        .elements()
-        .into_iter()
-        .find(|e| {
-            e.key
-                .as_ref()
-                .is_some_and(|k| k.starts_with("copy-user-") && k.contains("formatted"))
-        })
-        .unwrap()
-        .key
-        .unwrap();
-    let (x, y) = rt.find(&formatted).unwrap();
+    let [left, _, width, _] = element(&rt, "message-composer").rect;
+    let short = element(&rt, "user-bubble-0-opencode-short");
+    let formatted = "user-bubble-0-opencode-formatted";
+    let prompt = element(&rt, formatted);
+    let files = element(&rt, "user-bubble-0-opencode-attachment");
+    assert!(short.rect[2] < width / 2. && short.rect[2] < prompt.rect[2]);
+    for bubble in [&short, &prompt, &files] {
+        let [x, _, w, _] = bubble.rect;
+        assert!(x > left && (x + w - left - width).abs() < 1., "{bubble:?}");
+    }
+    let copy = "copy-user-0-opencode-formatted";
+    let action = element(&rt, copy);
+    assert!(action.opacity < 0.01);
+    assert!(action.rect[0] >= left && action.rect[0] + action.rect[2] < prompt.rect[0]);
+    let (x, y) = rt.find(formatted).unwrap();
     rt.pointer_move(x, y);
     advance(&mut rt, 0.2);
-    click(&mut rt, &formatted);
+    assert!(element(&rt, copy).opacity > 0.99);
+    click(&mut rt, copy);
+    assert_eq!(element(&rt, formatted).rect, prompt.rect);
     assert!(clipboard.text().unwrap().contains("**session owner**"));
     assert!(clipboard.text().unwrap().contains("```rust"));
-    assert!(
-        rt.elements()
-            .iter()
-            .any(|e| e.role == "img" && e.path.contains("user-bubble-"))
-    );
+
+    rt.pointer_move(0., 0.);
+    let other = "copy-user-0-opencode-short";
+    rt.update(|_, tx| tx.focus(other, true));
+    advance(&mut rt, 0.3);
+    assert!(element(&rt, other).focused && element(&rt, other).opacity > 0.99);
+    assert!(element(&rt, copy).opacity > 0.99, "copy acknowledgement");
+    assert!(rt.find("copy-user-0-opencode-attachment").is_none());
+    let image = element(&rt, "live-image-0-opencode-attachment-0");
+    assert!(image.path.starts_with(&files.path) && image.visible[2] > 100.);
     let file = rt
         .elements()
         .into_iter()
         .find(|e| e.text.as_deref() == Some("src/session.rs"))
         .expect("grouped file label");
     assert!(
-        file.path.contains("user-bubble-") && file.visible[2] > 60.0,
+        file.path.starts_with(&files.path) && file.visible[2] > 60.0,
         "{file:?}"
     );
+}
+
+#[test]
+fn narrow_prompts_preserve_line_breaks_and_fit_long_tokens_and_attachments() {
+    let mut rt = design_runtime("messages", (632., 900.));
+    let [left, _, width, _] = element(&rt, "message-composer").rect;
+    let files = element(&rt, "user-bubble-0-opencode-attachment");
+    let path = element(&rt, "live-attachment-0-opencode-attachment-1");
+    assert!(files.rect[0] >= left && files.rect[2] <= width);
+    assert!(path.rect[0] > files.rect[0] && path.rect[0] + path.rect[2] < left + width);
+
+    let lines = "First line\nSecond line";
+    let token = "a1b2c3d4".repeat(16);
+    rt.update(|s, _| {
+        crate::live::live_mut(s).app.sessions[0].conversation.history(
+            caelum_core::application::Provider::OpenCode,
+            &[serde_json::json!({"id":"wrap", "type":"user", "text":format!("{lines}\n\n{token}")})],
+            false,
+        );
+    });
+    advance(&mut rt, 0.5);
+    let [x, _, w, _] = element(&rt, "user-bubble-0-opencode-wrap").rect;
+    let copy = element(&rt, "copy-user-0-opencode-wrap").rect;
+    assert!(copy[0] >= left && copy[0] + copy[2] < x && x + w <= left + width + 1.);
+    for text in [lines, &token] {
+        let block = rt
+            .elements()
+            .into_iter()
+            .find(|e| e.text.as_deref() == Some(text))
+            .unwrap();
+        assert!(block.rect[3] > 32., "{block:?}");
+        assert!(block.rect[0] > x && block.rect[0] + block.rect[2] < x + w);
+    }
+}
+
+#[test]
+fn an_image_sent_without_a_caption_is_visible_and_inspectable() {
+    let mut rt = design_runtime("empty", (800., 620.));
+    rt.update(|s, _| {
+        let image = caelum_core::application::Attachment::image(
+            "Caelum.png".into(),
+            include_bytes!("../../assets/icon.png"),
+        )
+        .unwrap();
+        crate::live::live_mut(s).app.attach(0, image);
+    });
+    advance(&mut rt, 0.3);
+    click(&mut rt, "send");
+    advance(&mut rt, 0.5);
+    let image = rt
+        .elements()
+        .into_iter()
+        .find(|e| {
+            !e.exiting
+                && e.path.contains("user-bubble-")
+                && e.label.as_deref() == Some("Inspect Caelum.png")
+        })
+        .expect("sent thumbnail");
+    assert!(
+        image.visible[2] > 100. && image.visible[3] > 100.,
+        "{image:?}"
+    );
+    click(&mut rt, image.key.as_deref().unwrap());
+    advance(&mut rt, 0.4);
+    assert!(element(&rt, "image-canvas").visible[3] > 100.);
 }
 
 #[test]
@@ -484,4 +536,9 @@ fn remote_transcript_renders_mermaid_in_user_and_assistant_messages_and_copies_t
         clipboard.text().as_deref().map(String::as_str),
         Some(message.as_str())
     );
+    let prompt = "copy-user-remote-checkout-example-line-0";
+    reveal(&mut rt, prompt);
+    click(&mut rt, prompt);
+    assert_eq!(element(&rt, prompt).label.as_deref(), Some("Copied"));
+    assert_eq!(clipboard.text().unwrap().as_str(), message);
 }

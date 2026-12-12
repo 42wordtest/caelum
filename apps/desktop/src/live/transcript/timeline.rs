@@ -143,26 +143,15 @@ pub(super) fn timeline_row(
             EntryKind::User => {
                 let (_, files) = caelum_core::application::split_context(&entry.text);
                 let message = caelum_core::application::presentation::entry_text(entry);
-                let mut bubble = ui::prompt(density, k)
-                    .pr(if message.is_empty() {
-                        density.bubble_px
-                    } else {
-                        38.0
-                    })
-                    .key(format!("user-bubble-{index}-{row_id}"));
-                if !message.trim().is_empty() {
-                    bubble = bubble.child(
-                        crate::diagrams::transcript(s, k, prefix, index, &row_id, &message)
-                            .selectable(true)
-                            .on_link_tx(move |s: &mut Workspace, url, tx| {
-                                crate::panels::open_link(s, index, url, tx)
-                            })
-                            .on_link_secondary(move |s: &mut Workspace, url, at, tx| {
-                                crate::context::link(s, index, url, at, tx)
-                            })
-                            .render(&ui::user_markdown(k)),
-                    );
-                }
+                let markdown = |text: &str| {
+                    crate::diagrams::transcript(s, k, prefix, index, &row_id, text)
+                        .on_link_tx(move |s: &mut Workspace, url, tx| {
+                            crate::panels::open_link(s, index, url, tx)
+                        })
+                        .on_link_secondary(move |s: &mut Workspace, url, at, tx| {
+                            crate::context::link(s, index, url, at, tx)
+                        })
+                };
                 let mut attachments = col().w_full().gap(6.0);
                 let has_files = !files.is_empty() || !entry.media.is_empty();
                 for (i, file) in files.into_iter().enumerate() {
@@ -184,12 +173,10 @@ pub(super) fn timeline_row(
                         k.interactive(
                             row()
                                 .w_full()
-                                .max_w(600.0)
+                                .center_y()
                                 .gap(7.0)
-                                .px(8.0)
                                 .py(5.0)
-                                .radius(6.0)
-                                .fill(ui::tonal_fill(k))
+                                .radius(k.radius.md)
                                 .child(crate::composer::attachment_symbol(&file, 13.0, k))
                                 .child(
                                     text(format!(
@@ -199,7 +186,8 @@ pub(super) fn timeline_row(
                                     ))
                                     .font(k.ty.small)
                                     .color(k.c.text_muted)
-                                    .truncate()
+                                    .truncate_middle()
+                                    .help_when_truncated(file.label())
                                     .min_w(0.0),
                                 ),
                         )
@@ -227,16 +215,6 @@ pub(super) fn timeline_row(
                         format!("{prefix}-image-{index}-{row_id}-{i}"),
                     ));
                 }
-                if has_files {
-                    bubble = bubble.child(attachments);
-                }
-                let copy_key = format!("copy-user-{index}-{row_id}");
-                let feedback_key = copy_key.clone();
-                let focused = s.copy_feedback.is_active(&copy_key, s.clock)
-                    || live
-                        .focus_key
-                        .as_ref()
-                        .is_some_and(|key| key.ends_with(&copy_key));
                 if caelum_core::application::presentation::steering(
                     &session.conversation.entries,
                     start,
@@ -245,30 +223,20 @@ pub(super) fn timeline_row(
                         text("↳ Steering conversation")
                             .font(k.ty.small)
                             .color(k.c.text_faint)
-                            .self_start()
-                            .pl(4.0)
+                            .self_end()
+                            .pr(density.bubble_px)
                             .key(format!("steering-{index}-{row_id}")),
                     );
                 }
-                if !message.is_empty() {
-                    bubble = bubble.child(
-                        crate::copy_feedback::button(s, &copy_key, "Copy message")
-                            .on_press_tx(move |s: &mut Workspace, tx| {
-                                crate::copy_feedback::text(
-                                    s,
-                                    tx,
-                                    feedback_key.clone(),
-                                    message.clone(),
-                                );
-                            })
-                            .build(k)
-                            .key(copy_key)
-                            .pin(None, Some(7.0), Some(7.0), None)
-                            .group_motion(k.motion.control, k.motion.control)
-                            .group_opacity(if focused { 1.0 } else { 0.0 }, 1.0),
-                    );
-                }
-                item = item.hover_group().child(bubble);
+                item = item.child(ui::prompt(
+                    s,
+                    k,
+                    density,
+                    &format!("{index}-{row_id}"),
+                    message,
+                    markdown,
+                    has_files.then_some(attachments),
+                ));
             }
             EntryKind::Assistant => {
                 // The active provider already lives in the composer. Identify a handoff
