@@ -1,8 +1,8 @@
 //! Terminal pane drawing: header, tab strip, live screen and resize edge.
-use rune::{Cursor, Drag, El, Phase, TextStyle, Tx, col, row, text};
+use rune::{Cursor, Drag, El, Phase, Tx, col, row, text};
 use rune_kit::{Kit, ScrollBar, glyphs};
 
-use crate::{Workspace, live::live_mut, quiet_button, ui};
+use crate::{Workspace, live::live_mut, quiet_button, terminal, ui};
 
 use super::{
     SCREEN_PAD_X, SCREEN_PAD_Y, active_id, availability, close_terminal, grid, hide, new_terminal,
@@ -39,7 +39,7 @@ fn status_label(message: impl Into<String>, color: rune::Color, k: &Kit) -> El {
         .wrap()
 }
 
-pub(crate) fn pane(s: &Workspace, k: &Kit, available_width: f32) -> El {
+pub(crate) fn pane(s: &Workspace, k: &Kit, available_width: f32, scale: f32) -> El {
     let Some(l) = s.live.as_ref() else {
         return rune::el();
     };
@@ -197,23 +197,18 @@ pub(crate) fn pane(s: &Workspace, k: &Kit, available_width: f32) -> El {
 
     let focused = l.focus_key.as_deref() == Some("terminal-screen");
     let screen = if let Some(tab) = active {
-        let mono = TextStyle {
-            size: 13.0,
-            line_height: crate::terminal::CELL_H,
-            ..k.ty.mono
-        };
-        let cell_width = rune::text::measure("0", &[], mono, None).0;
+        let cells = terminal::Cells::new(k, scale);
         // Changing tabs or code fonts needs a fresh measurement even at the same pane width.
         col()
             .key(format!(
                 "terminal-viewport-{}-{}",
                 tab.id.0,
-                cell_width.to_bits()
+                cells.width.to_bits()
             ))
             .w_full()
             .grow(1.0)
             .min_h(0.0)
-            .child(terminal_screen(tab, &mono, cell_width, focused, k))
+            .child(terminal_screen(tab, cells, focused, k))
     } else {
         col().w_full().grow(1.0).min_h(0.0)
     };
@@ -312,35 +307,7 @@ fn terminal_surface(header: El, status: Option<El>, screen: El, k: &Kit) -> El {
     k.elevate(surface, &k.elevation.md)
 }
 
-fn terminal_screen(
-    tab: &crate::terminal::Tab,
-    mono: &TextStyle,
-    cell_width: f32,
-    focused: bool,
-    k: &Kit,
-) -> El {
-    let mut parser = tab.session.parser();
-    let max_scroll = parser.screen().scrollback_len();
-    let scroll = tab.scrollback_rows.round().clamp(0.0, max_scroll as f32) as usize;
-    parser.screen_mut().set_scrollback(scroll);
-    let screen = parser.screen();
-    let (rows, cols) = screen.size();
-    let (cursor_row, cursor_col) = screen.cursor_position();
-    let view = crate::terminal::ScreenView {
-        screen,
-        cols: cols.get(),
-        cursor_row,
-        cursor_col,
-        cursor_visible: scroll == 0 && !screen.hide_cursor() && !tab.session.has_exited(),
-        focused,
-        mono,
-        k,
-    };
-    let mut lines = col().w_full().gap(0.0);
-    for row in 0..rows.get() {
-        lines = lines.child(view.line(row).key(format!("terminal-line-{row}")));
-    }
-    drop(parser);
+fn terminal_screen(tab: &terminal::Tab, cells: terminal::Cells, focused: bool, k: &Kit) -> El {
     let owner = tab.owner.clone();
     let id = tab.id;
     let key_owner = owner.clone();
@@ -362,7 +329,7 @@ fn terminal_screen(
         .on_wheel(move |s: &mut Workspace, ev, _| scroll_terminal(s, &wheel_owner, id, ev.dy))
         .on_key(move |s: &mut Workspace, ev, tx| terminal_key(s, &key_owner, id, ev, tx))
         .on_layout_tx(move |s: &mut Workspace, rect, tx| {
-            resize(s, &layout_owner, id, grid(rect, cell_width, tx.scale()));
+            resize(s, &layout_owner, id, grid(rect, cells.width, tx.scale()));
         })
         .on_focus_change(move |s: &mut Workspace, focused, _| {
             let state = &mut live_mut(s).panels.terminal;
@@ -380,6 +347,6 @@ fn terminal_screen(
             live_mut(s).panels.terminal.focused = Some((press_owner.clone(), id));
         })
         .scroll(rune::ScrollSpec { stick_bottom: true })
-        .child(lines)
+        .child(terminal::screen(tab, cells, focused, k))
         .scroll_bar(k)
 }

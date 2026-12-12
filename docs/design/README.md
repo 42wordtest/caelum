@@ -63,6 +63,9 @@ The [terminal](previews/rune-dark-terminal-single-small.png) groups the checkout
 name, tabs and shell in one rounded pane. A soft shadow separates the pane from
 the [light canvas](previews/rune-light-terminal-single.png), and its bottom edge
 aligns with the composer. Hover over the left edge to reveal the resize grip.
+In [full-screen programs such as `btop`](previews/rune-dark-terminal-btop.png),
+backgrounds fill each cell and borders meet across rows. The program's colours
+also carry over to the [light workspace](previews/rune-light-terminal-btop.png).
 
 Recorded edits sit above the reply actions and timing. Three or more files fold
 into one row. A file opens in the adjacent inspector, or as a page below 1100

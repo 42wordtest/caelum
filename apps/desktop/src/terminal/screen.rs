@@ -1,102 +1,235 @@
-//! ANSI cell painting for the terminal grid.
-use rune::{Color, El, Span, TextStyle, text};
+//! Paint VT cells at the same pitch the PTY was sized for.
+use std::rc::Rc;
+
+use rune::{Color, El, GridRow, Shape, Span, TextStyle, col, grid, text};
 use rune_kit::Kit;
+
+mod graphics;
+#[cfg(test)]
+mod tests;
 
 pub(crate) const CELL_H: f32 = 20.0;
 
-pub(crate) struct ScreenView<'a> {
-    pub screen: &'a vt100::Screen,
-    pub cols: u16,
-    pub cursor_row: u16,
-    pub cursor_col: u16,
-    pub cursor_visible: bool,
-    pub focused: bool,
-    pub mono: &'a TextStyle,
-    pub k: &'a Kit,
+#[derive(Clone, Copy)]
+pub(crate) struct Cells {
+    font: TextStyle,
+    pub width: f32,
+    scale: f32,
 }
 
-impl ScreenView<'_> {
-    pub(crate) fn line(&self, row: u16) -> El {
-        let mut last = 0usize;
-        for col in 0..self.cols {
-            let Some(cell) = self.screen.cell(row, col) else {
-                continue;
-            };
-            if cell.is_wide_continuation() {
-                continue;
+impl Cells {
+    pub(crate) fn new(k: &Kit, scale: f32) -> Self {
+        let mut font = TextStyle {
+            size: 13.0,
+            line_height: CELL_H,
+            features: "'kern' 0, 'liga' 0, 'clig' 0, 'calt' 0",
+            ..k.ty.mono
+        };
+        // A proportional code font cannot define a terminal column.
+        if !matches!(rune::text::ascii_metrics(font), Some((_, _, true))) {
+            font.family = rune::Family::Named(crate::theme::families().1);
+        }
+        Self {
+            font,
+            width: rune::text::advance("0", font),
+            scale,
+        }
+    }
+}
+
+pub(crate) fn screen(tab: &super::Tab, cells: Cells, focused: bool, k: &Kit) -> El {
+    let scroll = tab.scrollback_rows.round() as usize;
+    let version = (
+        tab.id,
+        tab.session.revision(),
+        tab.session.has_exited(),
+        scroll,
+        focused,
+        cells.font,
+        cells.width.to_bits(),
+        rune::text::font_epoch(),
+        &k.c,
+    );
+    rune::memo("terminal-grid", version, || {
+        let mut parser = tab.session.parser();
+        parser.screen_mut().set_scrollback(scroll);
+        let screen = parser.screen();
+        let (rows, cols) = screen.size();
+        let cursor =
+            (screen.scrollback() == 0 && !screen.hide_cursor() && !tab.session.has_exited())
+                .then(|| screen.cursor_position());
+        let mut painted = Vec::with_capacity(rows.get().into());
+        let mut lines = col().w_full().selection_group(true);
+        for y in 0..rows.get() {
+            let caret = cursor
+                .filter(|&(row, _)| y == row)
+                .map(|(_, x)| x.min(cols.get() - 1));
+            let (row, source) = line(screen, y, cells, caret, focused, k);
+            painted.push(Rc::new(row));
+            lines = lines.child(source);
+        }
+        col()
+            .w_full()
+            .child(
+                grid(cols.get(), cells.width, CELL_H, painted)
+                    .pin(Some(0.0), Some(0.0), Some(0.0), Some(0.0))
+                    .a11y_hidden(),
+            )
+            .child(lines)
+    })
+}
+
+fn line(
+    screen: &vt100::Screen,
+    row: u16,
+    cells: Cells,
+    cursor: Option<u16>,
+    focused: bool,
+    k: &Kit,
+) -> (GridRow, El) {
+    let cols = screen.size().1.get();
+    let mut line = String::with_capacity(cols.into());
+    let mut source = SelectableLine::default();
+    let mut spans: Vec<Span> = Vec::new();
+    let mut fills: Vec<(u16, u16, Color)> = Vec::new();
+    let mut pinned = Vec::new();
+    let mut shape = Shape::new();
+    let mut previous = None;
+    for col in 0..cols {
+        let Some(cell) = screen.cell(row, col) else {
+            break;
+        };
+        if cell.is_wide_continuation() {
+            continue;
+        }
+        let end = (col + if cell.is_wide() { 2 } else { 1 }).min(cols);
+        let caret = cursor.is_some_and(|x| (col..end).contains(&x));
+        let (style, background) = style(cell, caret, focused, k);
+        // A background is a run of whole cells, independent of changes of ink
+        // or font. This includes erased spaces and both halves of wide cells.
+        if let Some(bg) = background {
+            match fills.last_mut() {
+                Some((_, to, color)) if *to == col && *color == bg => *to = end,
+                _ => fills.push((col, end, bg)),
             }
-            if !cell.contents().trim().is_empty()
-                || cell.bgcolor() != vt100::Color::Default
-                || cell.inverse()
+        }
+        let value = cell.contents();
+        source.push(value, end - col, cells);
+        // One ASCII byte per column. Fallback fonts and multi-codepoint cells
+        // get their own origin and never change the advance of the next cell.
+        if value.len() <= 1 {
+            line.push_str(if value.is_empty() { " " } else { value });
+        } else {
+            line.push_str(if end - col == 2 { "  " } else { " " });
+            if !graphics::draw(&mut shape, value, cells, col, style.fg) {
+                pinned.push((col, end - col, value, style));
+            }
+        }
+        if previous == Some(style)
+            && let Some(span) = spans.last_mut()
+        {
+            span.end = end.into();
+        } else {
+            spans.push(style.span(col, end));
+            previous = Some(style);
+        }
+    }
+    let mut painted = GridRow::new(line, spans, cells.font).shape(shape);
+    for (from, to, bg) in fills {
+        painted = painted.fill(from, to, bg);
+    }
+    for (col, width, value, style) in pinned {
+        let mut font = cells.font;
+        if style.bold {
+            font.weight = 600.0;
+        }
+        font.italic = style.italic;
+        painted = painted.cell(col, width, value, font, style.fg);
+    }
+    (painted, source.view(row, cells, k))
+}
+
+/// Rune's grid paints cells but doesn't provide native text selection. Keep
+/// the original UTF-8 over it for hit testing, accessibility and copy.
+#[derive(Default)]
+struct SelectableLine {
+    text: String,
+    spaces: usize,
+    spans: Vec<Span>,
+}
+
+impl SelectableLine {
+    fn push(&mut self, value: &str, width: u16, cells: Cells) {
+        // Preserve spaces written by the shell, but omit unused trailing cells.
+        if value.is_empty() {
+            self.spaces += 1;
+            return;
+        }
+        self.text.extend(std::iter::repeat_n(' ', self.spaces));
+        self.spaces = 0;
+        let start = self.text.len();
+        self.text.push_str(value);
+        if value.len() <= 1 {
+            return;
+        }
+        // Match hit targets to columns even where fallback glyphs (e.g. Braille
+        // or CJK) have a different natural advance from the monospace face.
+        let advance = rune::text::advance(value, cells.font);
+        let target = f32::from(width) * cells.width;
+        if advance > 0.0 && (advance - target).abs() > 0.001 {
+            let size = cells.font.size * target / advance;
+            if let Some(last) = self.spans.last_mut()
+                && last.end as usize == start
+                && last.size == Some(size)
             {
-                last = usize::from(col) + 1;
-            }
-        }
-        if self.cursor_row == row && self.cursor_visible {
-            last = last.max(usize::from(self.cursor_col) + 1);
-        }
-        let mut line = String::new();
-        let mut spans: Vec<(usize, usize, CellStyle)> = Vec::new();
-        for col in 0..last as u16 {
-            let Some(cell) = self.screen.cell(row, col) else {
-                continue;
-            };
-            if cell.is_wide_continuation() {
-                continue;
-            }
-            let cursor = self.cursor_visible && self.cursor_row == row && self.cursor_col == col;
-            let style = style(cell, cursor, self.focused, self.k);
-            let start = line.len();
-            if cell.contents().is_empty() {
-                line.push(' ');
+                last.end = self.text.len() as u32;
             } else {
-                line.push_str(cell.contents());
-            }
-            match spans.last_mut() {
-                Some((_, end, previous)) if *previous == style => *end = line.len(),
-                _ => spans.push((start, line.len(), style)),
+                self.spans
+                    .push(Span::new(start, self.text.len()).size(size));
             }
         }
-        let spans: Vec<Span> = spans
-            .into_iter()
-            .map(|(start, end, style)| {
-                let mut span = Span::new(start, end).color(style.fg);
-                if style.bold {
-                    span = span.weight(600.0);
-                }
-                if style.italic {
-                    span = span.italic();
-                }
-                if style.underline {
-                    span = span.underline(style.fg);
-                }
-                if let Some(bg) = style.bg {
-                    span = span.bg(bg, 0.0);
-                }
-                span
-            })
-            .collect();
-        text(line)
-            .font(*self.mono)
-            .color(self.k.c.text_base)
+    }
+
+    fn view(self, row: u16, cells: Cells, k: &Kit) -> El {
+        text(self.text)
+            .key(format!("terminal-line-{row}"))
+            .font(cells.font)
+            .spans(self.spans)
+            .color(Color::TRANSPARENT)
+            .selection_color(k.selection())
             .nowrap()
-            .spans(spans)
             .selectable(true)
             .w_full()
             .h(CELL_H)
+            .clip_rounded(0.0)
     }
 }
 
 #[derive(Clone, Copy, PartialEq)]
 struct CellStyle {
     fg: Color,
-    bg: Option<Color>,
     bold: bool,
     italic: bool,
     underline: bool,
 }
 
-fn style(cell: &vt100::Cell, cursor: bool, focused: bool, k: &Kit) -> CellStyle {
+impl CellStyle {
+    fn span(self, col: u16, end: u16) -> Span {
+        let mut span = Span::new(col.into(), end.into()).color(self.fg);
+        if self.bold {
+            span = span.bold();
+        }
+        if self.italic {
+            span = span.italic();
+        }
+        if self.underline {
+            span = span.underline(self.fg);
+        }
+        span
+    }
+}
+
+fn style(cell: &vt100::Cell, cursor: bool, focused: bool, k: &Kit) -> (CellStyle, Option<Color>) {
     let mut fg = ansi(cell.fgcolor(), k).unwrap_or(k.c.text_base);
     let mut bg = ansi(cell.bgcolor(), k);
     if cell.inverse() {
@@ -117,13 +250,13 @@ fn style(cell: &vt100::Cell, cursor: bool, focused: bool, k: &Kit) -> CellStyle 
             fg = k.c.layer_01;
         }
     }
-    CellStyle {
+    let ink = CellStyle {
         fg,
-        bg,
         bold: cell.bold(),
         italic: cell.italic(),
         underline: cell.underline(),
-    }
+    };
+    (ink, bg)
 }
 
 fn ansi(color: vt100::Color, k: &Kit) -> Option<Color> {
@@ -167,5 +300,11 @@ fn indexed(index: u8) -> Color {
 }
 
 fn rgb(red: u8, green: u8, blue: u8) -> Color {
-    rune::color::hex(&format!("#{red:02x}{green:02x}{blue:02x}")).unwrap_or(Color::WHITE)
+    let channel = |c: u8| rune::color::srgb_decode(f32::from(c) / 255.0);
+    Color {
+        r: channel(red),
+        g: channel(green),
+        b: channel(blue),
+        a: 1.0,
+    }
 }
