@@ -17,7 +17,8 @@ impl Feed {
     }
 
     pub(super) fn for_screen(app: &Workspace, screen: Screen, focused: Option<usize>) -> Self {
-        if screen == Screen::Home {
+        let scope = app.preferences.session_scope;
+        if screen == Screen::Home && scope == SessionScope::CurrentProject {
             return match &app.home.draft.project {
                 Some(path) => Self::Project(path.clone()),
                 None => Self::General,
@@ -35,7 +36,6 @@ impl Feed {
         }
         // A narrow window can hide the last focused split. Scope the list to
         // the conversation actually shown, preserving the split for later.
-        let scope = app.preferences.session_scope;
         let project = if scope == SessionScope::CurrentProject
             && let Some(session) = focused.and_then(|i| app.sessions.get(i))
         {

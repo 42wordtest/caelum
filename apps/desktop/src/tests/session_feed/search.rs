@@ -2,6 +2,32 @@ use super::*;
 use crate::live::{live, live_mut};
 
 #[test]
+fn home_keeps_folded_projects_searchable_across_draft_destinations() {
+    let mut rt = design_runtime("session-feed-colours", (1280., 1000.));
+    let glance = "thread-group-project-/projects/glance";
+    click(&mut rt, glance);
+    click(&mut rt, "nav-home");
+    advance(&mut rt, 0.3);
+    assert_current_project(&rt, "General", "");
+    assert_eq!(element(&rt, glance).expanded, Some(false));
+    assert!(rt.find("live-session-3").is_some());
+
+    fill(&mut rt, "home-draft", "Keep this draft");
+    click(&mut rt, "home-destination-trigger");
+    click(&mut rt, &launch_key("/projects/rune"));
+    advance(&mut rt, 0.3);
+    assert_current_project(&rt, "rune", "/projects/rune");
+    assert_eq!(element(&rt, glance).expanded, Some(false));
+    assert!(rt.find("live-session-8").is_some());
+    assert!(rt.find("live-session-0").is_some());
+
+    click(&mut rt, "search-sessions");
+    fill(&mut rt, "session-search", "glance");
+    assert!(rt.find("live-session-6").is_some());
+    assert_eq!(live(&rt.state).home.editor.text, "Keep this draft");
+}
+
+#[test]
 fn session_search_navigates_distant_results_without_switching_until_enter() {
     let mut rt = design_runtime("session-feed-many", (800., 620.));
     click(&mut rt, "search-sessions");

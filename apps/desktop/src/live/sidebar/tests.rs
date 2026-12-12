@@ -243,8 +243,9 @@ fn polling_tracks_the_home_destination_independently_of_the_active_project() {
 }
 
 #[test]
-fn home_refresh_discovers_and_reloads_only_the_destination_group() {
+fn current_project_refresh_on_home_discovers_and_reloads_only_the_destination_group() {
     let mut app = Workspace::default();
+    app.preferences.session_scope = SessionScope::CurrentProject;
     for path in ["/destination", "/linked", "/other"] {
         add_project(&mut app, path);
         let index = app.new_session(Scope {

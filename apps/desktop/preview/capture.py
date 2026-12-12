@@ -91,6 +91,9 @@ interactions = {
         {"t": 0.5, "type": "key", "name": "End"},
         {"t": 0.65, "type": "key", "name": "Enter"},
     ]),
+    "home-all-projects": ("session-feed-colours", [
+        {"t": 0.25, "key": "nav-home"}, {"t": 0.5, "type": "move", "x": 0, "y": 0},
+    ]),
     "home-continue-on-vm": ("home-draft", [{"t": 0.25, "key": "composer-target"}, {"t": 0.5, "key": "continue-on-vm"}]),
     "remote-handoff-new": ("remote-handoff", [{"t": 0.25, "key": "handoff-new-vm"}]),
     "question-invalid": ("questions", [{"t": 0.25, "key": "question-fixture-target-0"}, {"t": 0.5, "key": "question-submit-fixture"}]),
@@ -409,6 +412,7 @@ EXPECTATIONS = {
     "composer-inbox-scrolled": Expect((("button", "7 queued"),), texts=("Summarize the changes for the pull request.",)),
     # Let Home's background decode during real frames, as it does at launch.
     "home": Expect((("image", "Caelum"), ("form", "Start a new session"))),
+    "home-all-projects": Expect((("form", "Start a new session"), ("button", "General threads"), ("button", "rune threads"))),
     "home-empty": Expect((("image", "Caelum"), ("textbox", "Home message"))),
     "home-draft": Expect((("button", "Remove src/workspace.rs"),), texts=("Help me make a little room",)),
     "home-continue-on-vm": Expect(

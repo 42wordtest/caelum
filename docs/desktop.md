@@ -24,9 +24,15 @@ draft text there. Attachments stay on this device.
 Right-click a project in the picker to reorder or close it. Closing retains
 its sessions, drafts, attachments, queues and running work.
 
-The sidebar shows all open projects by default. Pinned sessions come first
-and show their project names. Other sessions, including those on worktrees
-and VMs, sit under [project headings](design/previews/rune-light-session-feed.png)
+The sidebar defaults to **All projects**. [Home](design/previews/rune-dark-home-all-projects.png)
+shows the same groups as conversations, even when the draft targets **General**.
+Choose **Settings → Appearance → Sidebar sessions → Current project** to
+show just the selected project and its worktrees. On Home this setting follows
+the draft destination.
+
+Pinned sessions come first and show their project names. Other sessions,
+including those on worktrees and VMs, sit under
+[project headings](design/previews/rune-light-session-feed.png)
 in activity order. General and standalone SSH checkouts count as groups too.
 With just one project, the headings show time periods instead.
 
@@ -48,9 +54,7 @@ or a dot for unread replies, in that order. Hover over the heading for a
 breakdown. The number on the right counts all sessions in the group.
 Search includes sessions under folded headings.
 
-Change **Settings → Appearance → Sidebar sessions** to **Current project** to
-follow the selected project and its worktrees. On Home the feed follows the
-draft destination. **⌘F** searches session titles, projects, providers, branches
+**⌘F** searches session titles, projects, providers, branches
 and worktrees within the feed; **⌘K** opens the command palette. Closed
 projects and archived sessions stay out of the active feed. Recent activity is
 saved, and streaming tokens or selecting a session do not change its recency.

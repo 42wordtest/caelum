@@ -161,7 +161,8 @@ On [Home](previews/rune-dark-home.png), the geometric Caelum wordmark takes
 its colour from the active theme. Choosing a project or worktree
 in the sidebar or [launcher](previews/rune-light-home-projects-small.png) (⇧⌘N)
 targets the unsent draft. The composer shows the destination; choosing
-**General** in the launcher clears it.
+**General** in the launcher clears it. With [**All projects**](previews/rune-dark-home-all-projects.png)
+selected, Home keeps the same project order and folded groups as conversations.
 In the project switcher, click the count to see a project’s worktrees and VMs,
 or press → to expand and ← to collapse with the search field empty. A query
 such as `rune fix/ navigation` finds a branch inside a folded project. The

@@ -3,7 +3,7 @@ use crate::{
     live::{live, live_mut},
     panels::Screen,
 };
-use caelum_core::application::{Attachment, Command, Event, Provider, Reply};
+use caelum_core::application::{Attachment, Command, Event, Provider, Reply, SessionScope};
 
 const DESTINATION: &str = "home-destination-trigger";
 
@@ -358,10 +358,12 @@ fn general_chat_starts_from_home_and_attaches_to_a_project_from_heading() {
     );
     assert!(rt.find("attach-project").is_none());
 
-    // Returning to Home with General selected shows only General chats in the sidebar;
-    // selecting the attached project shows that project's sessions in the sidebar.
     click(&mut rt, "nav-home");
     assert_destination(&rt, "General");
+    assert!(rt.find(&format!("live-session-{index}")).is_some());
+
+    rt.update(|s, _| live_mut(s).app.preferences.session_scope = SessionScope::CurrentProject);
+    advance(&mut rt, 0.2);
     assert!(rt.find(&format!("live-session-{index}")).is_none());
 
     choose_destination(&mut rt, &crate::code_view::source_key(&target, "launch"));
