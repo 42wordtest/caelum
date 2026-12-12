@@ -103,7 +103,14 @@ fn assert_visible_once(rt: &Runtime<Workspace>, text: &str) {
 fn closing_a_text_tab_reloads_the_image_if_it_was_evicted() {
     let mut rt = design_runtime("files-image", (800., 620.));
     click(&mut rt, &tab("src/main.rs"));
-    let data = live_mut(&mut rt.state)
+    // Evict the decoded image too, then let the production decoder wake the idle view.
+    let (wake, ready) = std::sync::mpsc::channel();
+    let l = live_mut(&mut rt.state);
+    l.fixture = false;
+    l.media = crate::media::State::new(std::sync::Arc::new(move || {
+        let _ = wake.send(());
+    }));
+    let data = l
         .app
         .services
         .images
@@ -112,7 +119,16 @@ fn closing_a_text_tab_reloads_the_image_if_it_was_evicted() {
     click(&mut rt, &format!("close-{}", tab("src/main.rs")));
     assert!(rt.find("media-image").is_none());
     complete_preview(&mut rt, IMAGE, Ok(TaskReply::Image(data)));
-    assert!(rt.find("media-image").is_some());
+    let deadline = std::time::Instant::now() + std::time::Duration::from_secs(5);
+    loop {
+        ready
+            .recv_timeout(deadline.saturating_duration_since(std::time::Instant::now()))
+            .expect("a completed image must wake the Files inspector");
+        advance(&mut rt, 0.3);
+        if rt.find("media-image").is_some() {
+            break;
+        }
+    }
 }
 
 #[test]
