@@ -220,6 +220,7 @@ fn native_personal_provider_turn() {
                 "Run over the personal SSH transport.".into(),
                 Options::default(),
                 Vec::new(),
+                None,
             ),
         )
         .unwrap();

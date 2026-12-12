@@ -56,7 +56,7 @@ fn merge(conversation: &mut Conversation, mut history: Vec<Entry>, older: bool) 
     let mut live = std::mem::take(&mut conversation.entries);
     let mut before = conversation.handoff_rows(&mut live, &mut history);
     let ids: HashSet<_> = history.iter().map(|entry| entry.id.as_str()).collect();
-    let optimistic = if older || !live.iter().any(|entry| entry.optimistic()) {
+    let optimistic = if older || !live.iter().any(needs_adoption) {
         BTreeMap::new()
     } else {
         adoptions(&live, &history)
@@ -250,6 +250,12 @@ fn same_codex_item(live: &Entry, snapshot: &Entry) -> bool {
     }
 }
 
+// Prompts with an assigned OpenCode ID already participate in the normal
+// ID merge. Matching their content could consume another client's send.
+fn needs_adoption(entry: &Entry) -> bool {
+    entry.optimistic() && !entry.id.starts_with("opencode-")
+}
+
 fn adoptions(live: &[Entry], history: &[Entry]) -> BTreeMap<usize, usize> {
     let positions: HashMap<_, _> = live
         .iter()
@@ -264,7 +270,7 @@ fn adoptions(live: &[Entry], history: &[Entry]) -> BTreeMap<usize, usize> {
         .iter()
         .enumerate()
         .rev()
-        .filter(|(_, e)| e.optimistic())
+        .filter(|(_, e)| needs_adoption(e))
     {
         if let Some((history_index, byte_end)) = merged_acp {
             if let Some(pos) = acp_merged_match(&history[history_index], entry, byte_end) {
@@ -460,7 +466,11 @@ fn merge_entry(mut snapshot: Entry, mut current: Entry) -> Entry {
         overlay_metadata(&mut snapshot.metadata, &current.metadata);
     }
     if snapshot.complete() {
-        if snapshot.kind() == EntryKind::Tool && snapshot.output.is_empty() {
+        if snapshot.kind() == EntryKind::User && current.optimistic() && snapshot.media.is_empty() {
+            // An inbox receipt confirms the ID, but may omit or resize the
+            // images. Keep the submitted attachments until history supplies media.
+            snapshot.text = current.text;
+        } else if snapshot.kind() == EntryKind::Tool && snapshot.output.is_empty() {
             snapshot.output = current.output;
         } else if snapshot.kind() == EntryKind::Compaction {
             let same_status = snapshot.status() == current.status();

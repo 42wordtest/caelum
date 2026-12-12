@@ -478,6 +478,7 @@ fn vm_routing_refuses_opencode_operations_even_with_a_codex_session_key() {
             "draft".into(),
             Options::default(),
             Vec::new(),
+            None,
         ),
         Command::Commands(key.scope.clone()),
         Command::Shells(key.clone()),
