@@ -82,6 +82,14 @@ impl OpenCodeProvider {
         server: &OpenCodeServer,
         choices: &mut ProviderChoices,
     ) -> Result<(), OpenCodeError> {
+        if choices.agents.iter().any(|a| a.id == ORCHESTRATOR_AGENT_ID)
+            || choices
+                .subagents
+                .iter()
+                .any(|a| a.id == ORCHESTRATOR_AGENT_ID)
+        {
+            return Ok(());
+        }
         let query = [(
             "location[directory]",
             project.path().to_string_lossy().into_owned(),
@@ -95,20 +103,20 @@ impl OpenCodeProvider {
             .as_deref()
             .and_then(|text| serde_json::from_str::<Value>(&strip_jsonc(text)).ok())
             .unwrap_or_default();
-        let entry = &config["agents"][ORCHESTRATOR_AGENT_ID];
+        // A configured agent can arrive after the built-ins. Discovery must
+        // never replace its permissions, even if it inherits Code Mode.
+        let entry = entries
+            .as_array()
+            .and_then(|docs| {
+                docs.iter()
+                    .rev()
+                    .find_map(|doc| doc["info"]["agents"].get(ORCHESTRATOR_AGENT_ID))
+            })
+            .unwrap_or(&config["agents"][ORCHESTRATOR_AGENT_ID]);
         if entry["hidden"] == true || entry["disabled"] == true {
             return Ok(());
         }
-        if orchestrator_already_configured(entry) {
-            if choices.agents.iter().any(|a| a.id == ORCHESTRATOR_AGENT_ID)
-                || choices
-                    .subagents
-                    .iter()
-                    .any(|a| a.id == ORCHESTRATOR_AGENT_ID)
-            {
-                return Ok(());
-            }
-        } else {
+        if entry.is_null() {
             let updated = patch_orchestrator_preset(raw.as_deref(), true)?;
             self.write_config_file(&path, &updated)?;
             server.request_json(Method::POST, "/api/location/reload", &[], None)?;
@@ -198,22 +206,6 @@ impl OpenCodeProvider {
             || thread::sleep(RELOAD_SETTLE_INTERVAL),
         )
     }
-}
-
-fn orchestrator_already_configured(entry: &Value) -> bool {
-    let is_all = entry.get("mode").and_then(Value::as_str) == Some("all");
-    let denies = |action: &str| {
-        entry
-            .get("permissions")
-            .and_then(Value::as_array)
-            .is_some_and(|rules| {
-                rules.iter().any(|rule| {
-                    rule.get("action").and_then(Value::as_str) == Some(action)
-                        && rule.get("effect").and_then(Value::as_str) == Some("deny")
-                })
-            })
-    };
-    is_all && denies("edit") && denies("shell") && denies("execute")
 }
 
 fn wait_for_settled<T>(
@@ -398,12 +390,13 @@ pub(super) fn patch_orchestrator_preset(
             Value::String(ORCHESTRATOR_DESCRIPTION.into()),
         );
         entry.insert("system".into(), Value::String(ORCHESTRATOR_SYSTEM.into()));
+        // OpenCode's `execute` is the Code Mode runtime. Nested tools still
+        // enforce their own permissions, including the shell and edit denies.
         entry.insert(
             "permissions".into(),
             json!([
                 { "action": "edit", "resource": "*", "effect": "deny" },
                 { "action": "shell", "resource": "*", "effect": "deny" },
-                { "action": "execute", "resource": "*", "effect": "deny" },
                 { "action": "subagent", "resource": "*", "effect": "allow" },
                 { "action": "subagent", "resource": ORCHESTRATOR_AGENT_ID, "effect": "deny" },
                 { "action": "question", "resource": "*", "effect": "allow" }
@@ -599,27 +592,19 @@ mod tests {
         let enabled = patch_orchestrator_preset(Some(&initial), true).unwrap();
         let parsed: Value = serde_json::from_str(&enabled).unwrap();
         assert_eq!(parsed["agents"]["orchestrator"]["mode"], "all");
-        assert!(orchestrator_already_configured(
-            &parsed["agents"]["orchestrator"]
-        ));
         assert!(parsed["agents"]["orchestrator"]["system"]
             .as_str()
             .unwrap()
             .contains("<background-result>"));
-        assert_eq!(
-            parsed["agents"]["orchestrator"]["permissions"]
-                .as_array()
-                .unwrap()
-                .len(),
-            6
-        );
-        let legacy_all = json!({
-            "mode": "all",
-            "permissions": [
-                { "action": "subagent", "resource": "*", "effect": "allow" }
-            ]
-        });
-        assert!(!orchestrator_already_configured(&legacy_all));
+        let rules = parsed["agents"]["orchestrator"]["permissions"]
+            .as_array()
+            .unwrap();
+        assert!(rules.iter().all(|rule| rule["action"] != "execute"));
+        for (action, resource) in [("shell", "*"), ("edit", "*"), ("subagent", "orchestrator")] {
+            assert!(rules.contains(&json!({
+                "action": action, "resource": resource, "effect": "deny"
+            })));
+        }
         assert_eq!(
             parsed["agents"]["general"]["model"],
             "opencode-go/deepseek-v4.1-flash#max"

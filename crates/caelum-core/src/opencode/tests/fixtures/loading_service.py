@@ -58,7 +58,12 @@ class Handler(BaseHTTPRequestHandler):
             }]
             self.reply({'data': data})
         elif url.path == '/api/config':
-            self.reply([{'type': 'document', 'path': os.path.join(os.getcwd(), 'opencode.jsonc')}])
+            checkout = query['location[directory]'][0]
+            entries = [{'type': 'document', 'path': os.path.join(os.getcwd(), 'opencode.jsonc')}]
+            if os.path.basename(checkout) == 'project-agent':
+                entries.append({'type': 'document', 'path': os.path.join(checkout, 'opencode.json'),
+                                'info': {'agents': {'orchestrator': {'mode': 'all'}}}})
+            self.reply(entries)
         elif url.path == '/api/agent':
             checkout = os.path.basename(query['location[directory]'][0])
             with lock:

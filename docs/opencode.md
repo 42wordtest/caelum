@@ -89,6 +89,22 @@ Service discovery reads `${XDG_STATE_HOME:-~/.local/state}/opencode/service.json
 
 OpenCode's managed v2 server always uses Basic authentication: when `OPENCODE_SERVER_PASSWORD` is unset, the CLI generates a random password and prints it during startup. Caelum captures that startup password privately and authenticates using OpenCode's default `opencode` username. If `OPENCODE_SERVER_PASSWORD` is set for Caelum, the managed server inherits and reuses it instead. You do not need to configure a password manually. Authentication failures and HTTP/API errors appear in the relevant session or provider surface.
 
+### Code Mode
+
+OpenCode exposes [Code Mode](https://opencode.ai/docs/tools/#execute) through
+`execute`. Caelum's Orchestrator preset inherits that permission while denying
+shell commands, edits and recursive delegation. Loading the agent picker
+respects existing agent definitions.
+
+Older presets added `{"action":"execute","resource":"*","effect":"deny"}` to
+`agents.orchestrator.permissions` in the global `opencode.json(c)`. To restore
+Code Mode for that agent, remove just that rule. The setting is shared with
+other OpenCode clients.
+
+On OpenCode 2.5.1, the `agent()` and `llm()` JavaScript helpers require a
+separate opt-in: set `codemode_agents` to `true` in the existing `experimental`
+object. Use `/reload` in OpenCode to reload the plugin.
+
 ## Protocol behavior
 
 Type `$` in the Home or session composer to choose an OpenCode skill for the active checkout. Tab or Enter completes the skill ID. You can also type the exact ID yourself, for example `$review check this diff`. Caelum sends matching IDs as native skill attachments and keeps the text as written, including in queued prompts.

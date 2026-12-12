@@ -10,7 +10,7 @@ struct Service {
 impl Service {
     fn new() -> Self {
         let directory = TestDirectory::new();
-        for name in ["fast", "slow", "fresh", "hidden"] {
+        for name in ["fast", "slow", "fresh", "hidden", "project-agent"] {
             fs::create_dir(directory.0.join(name)).unwrap();
         }
         let script = directory.0.join("service.py");
@@ -109,6 +109,40 @@ fn configured_orchestrator_can_register_after_the_builtin_agents() {
     assert_eq!(counts["agents"]["hidden"], 3, "hidden is a settled result");
     assert_eq!(counts["models"], 2, "only the agents need to be retried");
     assert_eq!(fs::read_to_string(path).unwrap(), original);
+    provider.shutdown();
+}
+
+#[test]
+fn agent_discovery_respects_custom_code_mode_permissions() {
+    let service = Service::new();
+    let provider = service.provider();
+    let path = service.directory.0.join("opencode.jsonc");
+    for (checkout, effect) in [("fresh", "allow"), ("fast", "deny")] {
+        let config = json!({
+            "experimental": {"codemode_agents": true},
+            "agents": {"orchestrator": {
+                "mode": "all", "system": "Custom coordinator",
+                "permissions": [{"action": "execute", "resource": "*", "effect": effect}]
+            }}
+        });
+        let original = format!("// Keep the user's rules\n{config}\n");
+        fs::write(&path, &original).unwrap();
+        let choices = provider.choices(service.project(checkout).path()).unwrap();
+        assert!(choices.agents.iter().any(|a| a.id == "orchestrator"));
+        assert_eq!(fs::read_to_string(&path).unwrap(), original);
+    }
+    provider.shutdown();
+}
+
+#[test]
+fn a_project_orchestrator_does_not_install_global_permissions() {
+    let service = Service::new();
+    let provider = service.provider();
+    let choices = provider
+        .choices(service.project("project-agent").path())
+        .unwrap();
+    assert!(choices.agents.iter().any(|a| a.id == "orchestrator"));
+    assert!(!service.directory.0.join("opencode.jsonc").exists());
     provider.shutdown();
 }
 
