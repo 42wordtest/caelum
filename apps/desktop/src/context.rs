@@ -390,9 +390,21 @@ pub fn overlay(s: &Workspace, k: &Kit, layers: &mut Vec<El>) {
         ),
     };
     let switcher = matches!(opened.anchor, Anchor::Tabs { .. });
-    menu = menu
-        .open(true)
-        .min_width(if switcher { 320.0 } else { 232.0 });
+    let threads = matches!(
+        opened.anchor,
+        Anchor::Tabs {
+            menu: "thread-switcher",
+            ..
+        }
+    );
+    menu = menu.open(true).min_width(if threads {
+        // Leave the title its usual room beside the project, status and shortcut.
+        376.0
+    } else if switcher {
+        320.0
+    } else {
+        232.0
+    });
     for entry in &opened.menu.0 {
         let Some(item) = entry else {
             menu = menu.separator();
@@ -427,6 +439,9 @@ pub fn overlay(s: &Workspace, k: &Kit, layers: &mut Vec<El>) {
         if let Some(shortcut) = item.shortcut {
             row = row.shortcut(ui::shortcut(shortcut));
         }
+        if threads {
+            row = ui::tabs::menu_row(live(s), k, &item.id, row);
+        }
         menu = menu.item(row);
     }
 
@@ -438,6 +453,11 @@ pub fn overlay(s: &Workspace, k: &Kit, layers: &mut Vec<El>) {
         .modal(true, close)
         .on_key(|s: &mut Workspace, event, _| key(s, event))
         .focus_return(&opened.origin);
+    let surface = if threads {
+        surface.on_key_preview(ui::tabs::shortcut)
+    } else {
+        surface
+    };
     layers.push(if switcher {
         surface.max_w(400.0)
     } else {

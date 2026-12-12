@@ -1,5 +1,6 @@
 use super::Live;
 use crate::Workspace;
+use caelum_core::application::FeedSession;
 use rune::{El, ScrollPos, Tx, col, icon, row, text};
 use rune_kit::{Kit, glyphs};
 use std::{cell::Cell, rc::Rc};
@@ -16,19 +17,26 @@ pub(super) fn set_far_from_bottom(s: &mut Workspace, index: usize, far: bool) ->
 }
 
 #[allow(clippy::too_many_arguments)]
-pub(super) fn wrap_with_jump(
+pub(crate) fn wrap_with_jump(
     body: El,
-    transcript_key: String,
-    prefix: &str,
-    index: usize,
+    live: &Live,
+    prefix: &'static str,
+    owner: FeedSession,
     far_from_bottom: bool,
     working: bool,
     bottom: f32,
     k: &Kit,
 ) -> El {
     let pill = far_from_bottom.then(|| {
-        let label = if working { "New activity" } else { "Latest" };
-        let pill_w = if working { 116.0 } else { 82.0 };
+        let index = match &owner {
+            FeedSession::Local(i) => i.to_string(),
+            FeedSession::Vm(link) => link.thread.clone(),
+        };
+        let transcript_key = format!("{prefix}-transcript-{index}");
+        let marker = live.catchup.get(&owner);
+        let activity = marker.map_or(working, |m| !m.reached);
+        let label = if activity { "New activity" } else { "Latest" };
+        let pill_w = if activity { 116.0 } else { 82.0 };
         let left =
             rune::memo::window_layout(&transcript_key).map(|r| ((r[2] - pill_w) / 2.0).max(12.0));
         k.interactive(
@@ -48,7 +56,15 @@ pub(super) fn wrap_with_jump(
         .label(format!("Jump to {label}"))
         .focusable(true)
         .focus_ring(1.5, 0.0, k.c.border_focus)
-        .on_press_tx(move |_: &mut Workspace, tx| tx.scroll_to_bottom(transcript_key.clone()))
+        .on_press_tx(move |s: &mut Workspace, tx| {
+            let catchup = &mut super::live_mut(s).catchup;
+            if let Some(mark) = catchup.get(&owner).filter(|m| !m.reached) {
+                mark.jump(prefix, &owner, tx);
+            } else {
+                catchup.clear(&owner);
+                tx.scroll_to_bottom(transcript_key.clone());
+            }
+        })
         .transition(rune::Transition::offset(0.0, 6.0).combined(rune::Transition::opacity()))
         .transition_motion(
             rune::Curve::tween(0.14, rune::Easing::EASE_OUT),
@@ -208,10 +224,10 @@ impl Live {
         } else {
             let position = self.reading_position(index);
             let key = format!("{prefix}-transcript-{index}");
-            if position.offset[1] >= position.max[1] - 1.0 {
-                tx.scroll_to_bottom_instant(key);
-            } else {
+            if position.offset[1] < position.max[1] - 1.0 {
                 tx.scroll_to_y(key, position.offset[1]);
+            } else if self.catchup.local(index).is_none_or(|mark| mark.reached) {
+                tx.scroll_to_bottom_instant(key);
             }
         }
     }

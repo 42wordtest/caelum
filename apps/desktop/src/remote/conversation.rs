@@ -17,6 +17,7 @@ pub(super) struct Editors {
     draft: TextEdit,
     recovery: TextEdit,
     pub(super) reading: Rc<Cell<ScrollPos>>,
+    pub(super) far_from_bottom: bool,
     draft_scroll: Rc<Cell<ScrollPos>>,
     pub(super) summary: Option<String>,
     pub(super) open_work: HashSet<String>,
@@ -64,10 +65,16 @@ pub(super) fn restore(l: &mut Live, tx: &mut Tx) -> bool {
         if previous.is_none_or(|(owner, _)| owner != key) {
             let p = e.reading.get();
             let region = format!("remote-transcript-{key}");
-            if p.offset[1] >= p.max[1] - 1.0 {
-                tx.scroll_to_bottom_instant(region);
-            } else {
+            if p.offset[1] < p.max[1] - 1.0 {
                 tx.scroll_to_y(region, p.offset[1]);
+            } else if l
+                .app
+                .selected_feed_session()
+                .as_ref()
+                .and_then(|id| l.catchup.get(id))
+                .is_none_or(|mark| mark.reached)
+            {
+                tx.scroll_to_bottom_instant(region);
             }
         }
         if dock == Dock::Draft {

@@ -361,6 +361,21 @@ fn undo_opens_the_captured_checkpoint_review_and_only_restores_turn_files() {
     use caelum_core::application::{Command, Task};
 
     let mut rt = design_runtime("turn-summary", (1280.0, 900.0));
+    let undo = "turn-summary-undo-0-reply";
+    let review = "turn-summary-review-0-reply";
+    advance(&mut rt, 0.6);
+    assert!(element(&rt, undo).opacity < 0.01);
+    let before = element(&rt, review);
+    assert!(before.opacity > 0.99);
+    let (x, y) = rt.find(review).unwrap();
+    rt.pointer_move(x, y);
+    advance(&mut rt, 0.4);
+    assert!(element(&rt, undo).opacity > 0.99);
+    assert_eq!(element(&rt, review).rect, before.rect);
+    rt.pointer_move(0., 0.);
+    rt.update(|_, tx| tx.focus(undo, true));
+    advance(&mut rt, 0.4);
+    assert!(element(&rt, undo).focused && element(&rt, undo).opacity > 0.99);
     click(&mut rt, "turn-summary-undo-0-reply");
     assert_eq!(
         crate::live::live(&rt.state).panels.overlay(),

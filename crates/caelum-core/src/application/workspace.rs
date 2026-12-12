@@ -379,6 +379,7 @@ pub struct Workspace {
     pub project_roots: std::collections::BTreeMap<String, String>,
     pub sessions: Vec<Session>,
     pub selected: Option<usize>,
+    pub open_tabs: Vec<super::FeedSession>,
     pub active_project: Option<String>,
     pub choices: HashMap<Scope, ProviderChoices>,
     pub skills: HashMap<Scope, Result<Vec<crate::opencode::Skill>, String>>,

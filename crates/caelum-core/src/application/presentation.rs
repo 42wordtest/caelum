@@ -22,6 +22,7 @@ pub use excerpt::latest_assistant_message;
 pub use excerpt::latest_message;
 pub use progress::TurnPreview;
 pub(crate) use tool_hint::tool_detail;
+pub use tool_hint::{running_step, tool_action};
 pub use turn_context::{completed_at, relative, steering, turn_prompt, turn_start};
 pub use turn_summary::{turn_summary, TurnCheck, TurnFile, TurnSummary};
 

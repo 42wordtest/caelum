@@ -137,7 +137,7 @@ pub(super) fn threads(
                 let active = group.current(current);
                 col()
                     .w_full()
-                    .pl(18.)
+                    .pl(14. + row::GUIDE_CLEARANCE)
                     .child(
                         el().w(1.)
                             .fill(if active {
@@ -189,15 +189,9 @@ fn window(
                         count,
                         folded,
                     } => group::header(live(s), group, *count, folded.as_ref(), None, &kit),
-                    Item::Thread(FeedSession::Local(index)) => session::view(
-                        s,
-                        &kit,
-                        *index,
-                        i,
-                        builders.len(),
-                        projects,
-                        switcher.as_deref(),
-                    ),
+                    Item::Thread(FeedSession::Local(index)) => {
+                        session::view(s, &kit, *index, i, &builders, projects, switcher.as_deref())
+                    }
                     Item::Thread(FeedSession::Vm(link)) => vm::view(
                         s,
                         &kit,

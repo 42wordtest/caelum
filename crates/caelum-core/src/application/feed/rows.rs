@@ -3,7 +3,10 @@ use crate::remote::{Thread, Turn, VmLink};
 use std::cmp::Reverse;
 
 /// Feed identity never depends on a row position, title, or provider conversation ID.
-#[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
+#[derive(
+    Clone, Debug, PartialEq, Eq, PartialOrd, Ord, Hash, serde::Serialize, serde::Deserialize,
+)]
+#[serde(rename_all = "camelCase")]
 pub enum FeedSession {
     Local(usize),
     Vm(VmLink),

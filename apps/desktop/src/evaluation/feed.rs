@@ -275,6 +275,18 @@ pub(super) fn scene(state: &mut Workspace, name: &str) -> bool {
     true
 }
 
+pub(super) fn catchup(s: &mut Workspace) {
+    scene(s, "thread-tabs");
+    let l = crate::live::live_mut(s);
+    let model = l.app.sessions[0].options.model.clone();
+    conversation(
+        l,
+        "Each conversation now restores its draft and reading position. If you were following the latest message, you’ll land on the first new reply.\n\nAll **18 session tests** passed, including switching tabs during a reply.",
+    );
+    l.app.sessions[0].options.model = model;
+    l.catchup.preview(0, "reply");
+}
+
 pub(super) fn solo(s: &mut Workspace) {
     s.sidebar.set_open(false);
     let l = crate::live::live_mut(s);

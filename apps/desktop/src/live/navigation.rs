@@ -7,7 +7,7 @@ impl Live {
     pub(crate) fn sync_tabs(&mut self) {
         let active = self.app.selected_feed_session();
         let allow = matches!(self.panels.screen, Screen::Conversation | Screen::Remote);
-        self.tabs.sync(&self.app, active.as_ref(), allow);
+        self.tabs.sync(&mut self.app, active.as_ref(), allow);
         self.panels
             .history
             .retain(|entry| crate::panels::history_is_open(&self.app, entry));

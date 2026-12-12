@@ -235,6 +235,7 @@ impl Workspace {
                         .rev()
                         .take_while(|l| l.speaker != Speaker::You)
                     {
+                        line.finish_step();
                         line.partial = false;
                         if line.speaker == Speaker::Tool(ToolState::Running) {
                             line.speaker = Speaker::Tool(ToolState::Reported);

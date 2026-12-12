@@ -10,6 +10,9 @@ pub(super) fn preview(s: &mut Workspace, ev: &KeyEvent, tx: &mut Tx) -> bool {
     if ui::tabs::dismiss_preview(s, tx) && ev.key == Key::Escape {
         return true;
     }
+    if ui::tabs::shortcut(s, ev, tx) {
+        return true;
+    }
     const CHORD: rune::Chord =
         rune::Chord::new(rune::ChordKey::Char('`')).with(rune::ChordMod::Ctrl);
     if !CHORD.matches_tx(ev, tx) {

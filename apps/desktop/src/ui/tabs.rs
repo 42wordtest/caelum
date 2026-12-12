@@ -6,6 +6,9 @@
 
 mod layout;
 mod preview;
+mod switching;
+
+pub(crate) use switching::{menu_row, shortcut};
 
 use std::{collections::HashMap, time::Duration};
 
@@ -118,6 +121,7 @@ enum Preview {
 #[derive(Default)]
 pub struct State {
     open: Vec<Open>,
+    recent: Vec<FeedSession>,
     drag: TabDragState,
     locked_widths: Vec<f32>,
     preview: Preview,
@@ -125,10 +129,37 @@ pub struct State {
 }
 
 impl State {
+    pub(crate) fn restore(&mut self, app: &Application) {
+        self.open = app
+            .open_tabs
+            .iter()
+            .filter_map(|id| Open::from_feed(app, id))
+            .collect();
+        self.recent.clear();
+    }
+
+    fn remember(&self, app: &mut Application) {
+        if self.open.len() != app.open_tabs.len()
+            || self
+                .open
+                .iter()
+                .zip(&app.open_tabs)
+                .any(|(tab, id)| !tab.matches(id))
+        {
+            app.open_tabs.clear();
+            app.open_tabs.extend(self.open.iter().map(Open::feed));
+        }
+    }
+
     /// Drop tabs whose conversations vanished or were archived, then open the active
     /// conversation if the titlebar is showing it. Recency never enters here: order is the
     /// order the user opened (or dragged) the tabs in.
-    pub(crate) fn sync(&mut self, app: &Application, active: Option<&FeedSession>, allow: bool) {
+    pub(crate) fn sync(
+        &mut self,
+        app: &mut Application,
+        active: Option<&FeedSession>,
+        allow: bool,
+    ) {
         let mut open: Vec<Open> = Vec::with_capacity(self.open.len() + 1);
         let linked: Vec<VmLink> = if self.open.iter().any(|tab| matches!(tab, Open::Vm(_))) {
             (0..app.sessions.len())
@@ -186,6 +217,14 @@ impl State {
             && let Some(tab) = Open::from_feed(app, active)
         {
             self.open.push(tab);
+        }
+        self.remember(app);
+        self.recent.retain(|id| app.open_tabs.contains(id));
+        if let Some(active) = active.filter(|id| allow && app.open_tabs.contains(id))
+            && self.recent.last() != Some(active)
+        {
+            self.recent.retain(|id| id != active);
+            self.recent.push(active.clone());
         }
     }
 
@@ -269,6 +308,8 @@ pub(crate) fn close(s: &mut Workspace, id: &str) {
         let l = live_mut(s);
         let active = l.app.selected_feed_session();
         let outcome = l.tabs.close(id, active.as_ref());
+        l.tabs.remember(&mut l.app);
+        l.schedule();
         if !outcome.was_active {
             return;
         }
@@ -283,7 +324,10 @@ pub(crate) fn close(s: &mut Workspace, id: &str) {
 }
 
 pub(crate) fn reorder(s: &mut Workspace, reorder: TabReorder) {
-    live_mut(s).tabs.reorder(&reorder);
+    let l = live_mut(s);
+    l.tabs.reorder(&reorder);
+    l.tabs.remember(&mut l.app);
+    l.schedule();
 }
 
 pub(crate) fn new_thread(s: &mut Workspace) {
@@ -415,11 +459,7 @@ fn labels<'a>(l: &'a crate::live::Live, selected: Option<usize>, k: &Kit) -> Vec
             group
         })
         .collect();
-    let font = rune::TextStyle {
-        weight: k.ty.ui_medium.weight,
-        tracking: 0.,
-        ..k.ty.ui_compact
-    };
+    let font = layout::font(k);
     l.tabs
         .open
         .iter()
@@ -454,7 +494,9 @@ fn item<'a>(
 ) -> TabItem<'a, Workspace> {
     let l = live(s);
     let badge = l.feed.project_badge(&l.app, label.group, k).size(16., 16.);
-    let mut item = TabItem::new(label.tab.id(), label.text)
+    let text = layout::shorten(&label, width, k);
+    let shortened = text != label.text;
+    let mut item = TabItem::new(label.tab.id(), text)
         .status(label.status)
         .avatar(badge)
         .closable(true);
@@ -467,6 +509,8 @@ fn item<'a>(
     item.decorate(move |mut slot, _| {
         if label.text != label.title {
             slot = slot.label(format!("{} · {}", label.text, label.title));
+        } else if shortened {
+            slot = slot.label(label.title);
         }
         slot.w(width)
             .offset(shift, 0.)
@@ -545,7 +589,7 @@ pub(crate) fn strip(s: &Workspace, k: &Kit, viewport: Option<f32>) -> El {
         .select_on_drag_start(false)
         .drag_state(&l.tabs.drag, |s: &mut Workspace| &mut live_mut(s).tabs.drag)
         .close_icon(&glyphs::CLOSE)
-        .busy_indicator(|k| ui::busy_icon(&ui::MATRIX, 12., k))
+        .busy_indicator(switching::ring)
         .close_tab_stop(true)
         .words(TabWords {
             close: "Close tab",

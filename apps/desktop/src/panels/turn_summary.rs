@@ -362,23 +362,32 @@ fn recorded_actions(
     {
         let checkpoint_id = checkpoint.id.clone();
         let summary = Rc::clone(summary);
-        actions.push(inline_action(
-            k,
-            "Undo",
-            &format!("turn-summary-undo-{index}-{row_id}"),
-            "Review and restore the edits recorded for this turn",
-            move |s: &mut Workspace| {
-                let edits = summary
-                    .files
-                    .iter()
-                    .map(|file| caelum_core::checkpoints::TurnEdit {
-                        path: file.path.clone(),
-                        patch: file.patch.clone(),
-                    })
-                    .collect();
-                crate::commands::open_turn_checkpoint(s, index, &checkpoint_id, edits);
-            },
-        ));
+        let undo_key = format!("turn-summary-undo-{index}-{row_id}");
+        let focused = live(s)
+            .focus_key
+            .as_ref()
+            .is_some_and(|key| key.ends_with(&undo_key));
+        actions.push(
+            inline_action(
+                k,
+                "Undo",
+                &undo_key,
+                "Review and restore the edits recorded for this turn",
+                move |s: &mut Workspace| {
+                    let edits = summary
+                        .files
+                        .iter()
+                        .map(|file| caelum_core::checkpoints::TurnEdit {
+                            path: file.path.clone(),
+                            patch: file.patch.clone(),
+                        })
+                        .collect();
+                    crate::commands::open_turn_checkpoint(s, index, &checkpoint_id, edits);
+                },
+            )
+            .group_opacity(if focused { 1. } else { 0. }, 1.)
+            .group_motion(k.motion.control, k.motion.control),
+        );
     }
     if summary
         .files
@@ -388,13 +397,17 @@ fn recorded_actions(
         let summary = Rc::clone(summary);
         let trigger = format!("turn-summary-review-{index}-{row_id}");
         let key = trigger.clone();
-        actions.push(inline_action(
-            k,
-            "Review",
-            &key,
-            "Open every recorded diff from this turn",
-            move |s| super::recorded::open(s, index, &summary, None, &trigger),
-        ));
+        actions.push(
+            inline_action(
+                k,
+                "Review",
+                &key,
+                "Open every recorded diff from this turn",
+                move |s| super::recorded::open(s, index, &summary, None, &trigger),
+            )
+            .fill(ui::tonal_fill(k))
+            .color(k.c.text_base),
+        );
     }
     actions
 }

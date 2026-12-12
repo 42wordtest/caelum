@@ -12,6 +12,21 @@ fn busy_child_names_its_parent_without_displacing_activity_or_row_actions() {
     assert!(rt.find("session-pull-request-0").is_some());
     assert!(rt.find(&format!("session-pull-request-{child}")).is_none());
     let label = row_text(&rt, child, &format!("Child of {title}"));
+    let row = element(&rt, &format!("live-session-{child}"));
+    let indicator = rt
+        .elements()
+        .into_iter()
+        .find(|e| {
+            !e.exiting
+                && e.path.starts_with(&row.path)
+                && e.key.as_deref() == Some("session-indicator")
+        })
+        .unwrap();
+    assert!(indicator.rect[0] + indicator.rect[2] < row.rect[0]);
+    assert_eq!(indicator.rect[2], indicator.visible[2]);
+    assert!(rt.find("child-connector").is_some());
+    let parent = element(&rt, "live-session-0");
+    assert!(parent.rect[1] + parent.rect[3] <= row.rect[1] + 1.);
     assert!(label.visible[2] >= 80.);
     assert!(!row_text(&rt, child, "Replying…").text_cut);
     let (x, y) = rt.find(&key).unwrap();
@@ -46,6 +61,31 @@ fn busy_child_names_its_parent_without_displacing_activity_or_row_actions() {
     click_row(&mut rt, "live-session-0");
     click(&mut rt, &key);
     assert_eq!(live(&rt.state).app.selected, Some(child));
+}
+
+#[test]
+fn consecutive_checks_nest_together_until_one_is_pinned() {
+    let mut rt = design_runtime("session-feed-child", (800., 620.));
+    let child = live(&rt.state).app.selected.unwrap();
+    rt.update(|s, _| {
+        let sessions = &mut live_mut(s).app.sessions;
+        sessions[1].origin = sessions[child].origin.clone();
+        sessions[1].title = "Check Linux packaging".into();
+        sessions[1].last_activity = sessions[child].last_activity;
+        sessions[1].conversation.set_working(true);
+    });
+    advance(&mut rt, 0.4);
+    let nested = |rt: &Runtime<Workspace>, index| {
+        let path = element(rt, &format!("live-session-{index}")).path;
+        rt.elements().iter().any(|e| {
+            !e.exiting && e.path.starts_with(&path) && e.key.as_deref() == Some("child-connector")
+        })
+    };
+    assert!(nested(&rt, 1) && nested(&rt, child));
+    rt.update(|s, _| live_mut(s).app.sessions[1].pinned = true);
+    advance(&mut rt, 0.4);
+    assert!(!nested(&rt, 1) && nested(&rt, child));
+    assert!(element(&rt, "live-session-1").rect[1] < element(&rt, "live-session-0").rect[1]);
 }
 
 #[test]

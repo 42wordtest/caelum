@@ -104,6 +104,7 @@ fn every_persisted_field_participates_in_change_detection() {
         ("projects", json!([{"name":"Project","path":"/a"}])),
         ("sessions", json!([])),
         ("selected", json!(0)),
+        ("open_tabs", json!([{"local":1}])),
         ("remembered", json!({"/a":1})),
         ("remembered_checkouts", json!({"/a":1})),
         ("managed_worktrees", json!(["/a/tree"])),
@@ -115,8 +116,11 @@ fn every_persisted_field_participates_in_change_detection() {
 
 #[test]
 fn projection_handles_forgotten_indices_and_live_file_overrides() {
+    use crate::application::FeedSession::Local;
     let mut app = workspace();
     app.sessions[1].archive_fixture(ArchiveFixture::Forgotten);
+    app.open_tabs = vec![Local(2), Local(1), Local(0)];
+    assert_eq!(app.snapshot().open_tabs, [Local(1), Local(0)]);
     app.remembered.insert("/forgotten".into(), 1);
     app.remembered.insert("/invalid".into(), usize::MAX);
     app.remembered_checkouts.insert("/forgotten".into(), 1);

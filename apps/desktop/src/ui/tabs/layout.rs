@@ -11,6 +11,38 @@ const MIN_WIDTH: f32 = 100.;
 const WITH_SLOT: f32 = 38. + 20.;
 const FADE: f32 = 16.;
 
+pub(super) fn font(k: &rune_kit::Kit) -> rune::TextStyle {
+    rune::TextStyle {
+        weight: k.ty.ui_medium.weight,
+        tracking: 0.,
+        ..k.ty.ui_compact
+    }
+}
+
+// The slot is shared by close and activity. Reserve it even at rest so
+// hovering or starting work never changes which words are visible.
+pub(super) fn shorten<'a>(
+    label: &Label<'a>,
+    width: f32,
+    k: &rune_kit::Kit,
+) -> std::borrow::Cow<'a, str> {
+    let room = width - WITH_SLOT;
+    let title = label.text;
+    if label.text_width <= room {
+        return title.into();
+    }
+    let font = font(k);
+    let mut last = None;
+    for (i, _) in title.match_indices(char::is_whitespace) {
+        let prefix = title[..i].trim_end();
+        if rune::text::measure(prefix, &[], font, None).0 + font.size > room {
+            break;
+        }
+        last = Some(prefix);
+    }
+    last.map_or_else(|| title.into(), |prefix| format!("{prefix}…").into())
+}
+
 pub(super) struct Layout {
     pub widths: Vec<f32>,
     pub crowded: bool,

@@ -4,7 +4,7 @@ use crate::{
     live::{live, live_mut},
     theme, ui,
 };
-use caelum_core::application::presentation::Outcome;
+use caelum_core::application::{FeedSession, presentation::Outcome};
 use caelum_core::remote::{
     Checkout, Job, Line, Message, Phase, Speaker, Thread, ToolState, Turn, TurnEnd,
 };
@@ -66,7 +66,7 @@ fn line_visible(line: &Line, peaceful: bool) -> bool {
         }
 }
 
-fn line_key(line: &Line, index: usize) -> Cow<'_, str> {
+pub(crate) fn line_key(line: &Line, index: usize) -> Cow<'_, str> {
     line.key
         .as_deref()
         .map_or_else(|| format!("slot-{index}").into(), Cow::Borrowed)
@@ -110,10 +110,18 @@ fn rows(s: &Workspace, id: &str, thread: &Thread) -> Vec<Entry> {
             rows.extend(run.map(Entry::Line));
             continue;
         };
+        let steps = &lines[run.clone()];
+        let duration_ms = steps
+            .iter()
+            .filter_map(|l| l.started_at)
+            .min()
+            .zip(steps.iter().filter_map(|l| l.ended_at).max())
+            .and_then(|(first, last)| last.checked_sub(first))
+            .filter(|ms| *ms > 0);
         let group = Disclosure {
             key: line_key(&lines[run.start], run.start).into_owned(),
             counts,
-            duration_ms: None,
+            duration_ms,
             open_keys: run
                 .clone()
                 .map(|i| line_key(&lines[i], i))
@@ -175,10 +183,19 @@ pub(super) fn view(
     let peaceful = live(s).app.preferences.peaceful_mode;
     let density = theme::density(live(s).app.preferences.density);
     let owner = c.thread.editor_key(id);
+    let session = FeedSession::Vm(caelum_core::remote::VmLink {
+        checkout: id.to_owned(),
+        thread: owner.to_owned(),
+    });
     let visible = Rc::new(rows(s, id, &c.thread));
     let count = visible.len();
     let mut identities = DefaultHasher::new();
     owner.hash(&mut identities);
+    live(s)
+        .catchup
+        .get(&session)
+        .map(|mark| &mark.reply)
+        .hash(&mut identities);
     peaceful.hash(&mut identities);
     density.preset.hash(&mut identities);
     for entry in visible.iter() {
@@ -253,6 +270,7 @@ pub(super) fn view(
     let thread = owner.to_owned();
     let rows_owner = thread.clone();
     let mut viewport = viewport;
+    let mut far = false;
     if l.remote
         .mounted
         .as_ref()
@@ -260,13 +278,24 @@ pub(super) fn view(
         && let Some(e) = l.remote.editors.get(owner)
     {
         let position = e.reading.clone();
-        viewport = viewport.on_scroll_offset(move |p| position.set(p));
+        let key = thread.clone();
+        far = e.far_from_bottom;
+        viewport = viewport
+            .on_scroll_offset(move |p| position.set(p))
+            .on_far_from_bottom_if(160., None, move |s: &mut Workspace, far| {
+                let Some(editor) = live_mut(s).remote.editors.get_mut(&key) else {
+                    return false;
+                };
+                std::mem::replace(&mut editor.far_from_bottom, far) != far
+            });
     }
     let key_lines = visible.clone();
     let tail = count + usize::from(pending.is_some());
-    viewport
+    let rows_session = session.clone();
+    let viewport = viewport
         .child(
             col()
+                .key(format!("remote-rows-{owner}"))
                 .w_full()
                 .max_w(crate::theme::READING_WIDTH)
                 .growth(rune::GrowthSpec::default())
@@ -368,11 +397,27 @@ pub(super) fn view(
                             Entry::Work(ref group) => {
                                 let id = builders.clone();
                                 let owner = rows_owner.clone();
+                                let running = group
+                                    .counts
+                                    .running
+                                    .filter(|_| following)
+                                    .and_then(|i| c.thread.lines.get(i))
+                                    .map(|line| group::Running {
+                                        label: if line.speaker == Speaker::ReasoningSummary {
+                                            "Thinking".into()
+                                        } else {
+                                            caelum_core::application::presentation::tool_action(
+                                                &line.text,
+                                                line.tool_detail.as_deref(),
+                                            )
+                                        },
+                                        started_at: line.started_at,
+                                    });
                                 return group.view(
                                     &kit,
                                     padding,
                                     density,
-                                    following,
+                                    running,
                                     format!("vm-work-{owner}-{}", group.key),
                                     move |s, group| toggle(s, &id, &owner, group),
                                 );
@@ -437,7 +482,14 @@ pub(super) fn view(
                                 }
                             }
                         };
-                        let body = col().w_full().px(padding).py(density.row_py).child(body);
+                        let mut content = col().w_full().px(padding).py(density.row_py);
+                        if let Entry::Line(index) = *e
+                            && let Some(mark) = live(s).catchup.get(&rows_session)
+                            && mark.reply == line_key(&c.thread.lines[index], index)
+                        {
+                            content = content.child(mark.divider(rows_session.clone(), &kit));
+                        }
+                        let body = content.child(body);
                         if matches!(e, Entry::Step(_)) {
                             group::nested(body, padding, density, &kit)
                         } else {
@@ -447,7 +499,17 @@ pub(super) fn view(
                 )
                 .virtual_rows_version(identities.finish()),
         )
-        .scroll_bar(k)
+        .scroll_bar(k);
+    crate::live::wrap_with_jump(
+        viewport,
+        l,
+        "remote",
+        session,
+        far,
+        following,
+        (clearance + 12.).max(16.),
+        k,
+    )
 }
 
 fn user(

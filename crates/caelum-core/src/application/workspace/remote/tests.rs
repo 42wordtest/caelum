@@ -465,12 +465,8 @@ fn reopening_reattaches_to_the_saved_run_without_reposting_the_prompt() {
             model: None,
             cursor: Some("after".into()),
             lines: vec![Line {
-                key: None,
-                tool_detail: None,
-                tool_source: None,
-                speaker: Speaker::Codex,
-                text: "Part".into(),
                 partial: true,
+                ..Line::new(Speaker::Codex, "Part")
             }],
             more: false,
             status: RunStatus::Running,
@@ -499,14 +495,7 @@ fn reopening_reattaches_to_the_saved_run_without_reposting_the_prompt() {
                 Outcome::Page(Page {
                     model: Some("gpt-5-codex".into()),
                     cursor: Some("end".into()),
-                    lines: vec![Line {
-                        key: None,
-                        tool_detail: None,
-                        tool_source: None,
-                        speaker: Speaker::Codex,
-                        text: "Full reply".into(),
-                        partial: false,
-                    }],
+                    lines: vec![Line::new(Speaker::Codex, "Full reply")],
                     more: false,
                     status: RunStatus::Ended(TurnEnd::Finished),
                 }),

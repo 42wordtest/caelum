@@ -362,7 +362,7 @@ interactions = {
 }
 scenes += ("worktree-create", "shell-output", "shells-many", "messages", "archive", "overview", "overview-empty", "overview-blocked", "overview-long", "overview-stale")
 scenes += ("composer-options", "composer-commands", "composer-long-command", "composer-split", "files-tabs", "files-browse", "files-search", "tools-collapsed", "merge-ready", "merge-blocked", "merge-pending", "merge-conflicts", "merge-behind", "merge-draft", "merge-merged", "merge-closed")
-scenes += ("terminal", "vercel-solo", "vercel-workspace", "thread-tabs")
+scenes += ("terminal", "vercel-solo", "vercel-workspace", "thread-tabs", "thread-catchup")
 scenes += ("merge-auto-enabled", "merge-auto-error")
 scenes += ("overview-cached", "overview-image")
 scenes += ("provider-timeout", "provider-rejection")
@@ -439,6 +439,7 @@ EXPECTATIONS = {
     ),
     "home-projects": Expect((("dialog", "Choose a destination"), ("button", "Use project caelum for this draft"))),
     "thread-tabs": Expect(texts=("All projects", "work/session-4")),
+    "thread-catchup": Expect(texts=("New since 19:42", "Review")),
     "thread-switcher": Expect((("menu", "Open threads"), ("menuitemcheckbox", "Keep keyboard focus in the editor"))),
     "thread-preview": Expect((("tooltip", "Ship the refreshed landing page"),), texts=("Thinking…",)),
     "split-switcher": Expect((("menu", "Split panes"), ("menuitemcheckbox", "Review keyboard navigation"), ("menuitemcheckbox", "Keep keyboard focus in the editor"))),
@@ -574,7 +575,7 @@ EXPECTATIONS = {
     "markdown-preview": Expect(MERMAID),
     "work-fold": Expect((("button", "1 thought · 1 read · 2 tool calls"),), texts=("1m 13s",)),
     "work-fold-expanded": Expect((("button", "1 thought · 1 read · 2 tool calls"), ("button", "Read src/retry.rs"))),
-    "work-fold-live": Expect((("button", "1 thought · 2 reads · 3 tool calls"),), collapsed="live-work-fold-opencode-work-reasoning-0"),
+    "work-fold-live": Expect((("button", "1 thought · 2 reads · 3 tool calls"),), texts=("Running cargo test --workspace",), collapsed="live-work-fold-opencode-work-reasoning-0"),
     "work-fold-off": Expect((("button", "Run cargo test --workspace"),), texts=("Running retry tests",)),
     "settings-search-grouping": Expect((("switch", "Group tool calls and thoughts"),)),
     "work-fold-exit": Expect((("button", "Run python3 -c …"),), texts=("Failed · exit 1", "48.0s")),
@@ -614,7 +615,7 @@ def capture_plan(binary, output, only=()):
                     *(["--chrome"] if label in ("window-chrome", "window-chrome-collapsed") else []),
                     "--scale", "1", "--at", "1.8" if label == "patch-expanded" else "1", "--size",
                     "800x620" if compact or scene in ("compact", "crowded") else
-                    "1512x950" if scene == "thread-tabs" else "1280x1000",
+                    "1512x950" if scene in ("thread-tabs", "thread-catchup") else "1280x1000",
                     *(["--scene", scene] if scene else []),
                     "--snap", str(output / f"{name}.png"),
                     "--tree", str(output / f"{name}.json"),

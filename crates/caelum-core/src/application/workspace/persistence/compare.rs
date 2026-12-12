@@ -16,6 +16,7 @@ impl Workspace {
             projects,
             sessions,
             selected,
+            open_tabs,
             preferences,
             remembered,
             remembered_checkouts,
@@ -69,6 +70,7 @@ impl Workspace {
                 .zip(sessions)
                 .all(|(s, saved)| s.matches_saved(saved))
             && self.selected.and_then(saved_index) == *selected
+            && self.saved_tabs(saved_index).eq(open_tabs.iter().cloned())
             && self.managed_worktrees == *managed_worktrees
             && self.project_roots == *project_roots
             && remembered_matches(&self.remembered, remembered)

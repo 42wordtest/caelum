@@ -108,10 +108,12 @@ pub(super) fn fold(
     }
     let mut out = Vec::with_capacity(rows.len());
     for (run, counts) in group::runs(rows, |r| step(entries, r)) {
-        let Some(counts) = counts else {
+        let Some(mut counts) = counts else {
             out.extend(rows[run].iter().cloned().map(Row::Entry));
             continue;
         };
+        // Hidden rows and multi-entry steps can separate row and entry offsets.
+        counts.running = counts.running.map(|i| rows[i].start);
         let start = rows[run.start].start;
         let mut open_keys = Vec::new();
         if !open.is_empty() {

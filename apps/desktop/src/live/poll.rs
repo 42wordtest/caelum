@@ -93,6 +93,7 @@ impl Live {
         if had_events {
             crate::completion::sync(self);
         }
+        changed |= self.sync_catchup(tx);
         changed |= crate::remote::sync(self, tx);
         changed |= crate::remote::native::poll(self);
         changed |= self.app.acknowledge();

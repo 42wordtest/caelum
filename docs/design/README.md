@@ -48,9 +48,11 @@ all projects.
 distinguish it from projects with the same initial. Sticky project headings
 follow activity until you [drag a heading](previews/rune-dark-session-feed-drag-small.png)
 or use the [project menu](previews/rune-light-session-feed-reorder-small.png).
-Threads stay in activity order within each group. While the pointer or keyboard
-focus is in the list, status updates keep their position. Pinned threads stay above
-the groups and show the project name, as do search results.
+Threads follow activity within each group. When a [child session](previews/rune-dark-session-feed-child-small.png)
+and its parent are adjacent, the child sits just below the parent with an
+indented title. While the pointer or keyboard focus is in the list, status
+updates keep their position. Pinned threads stay above the groups and show
+the project name, as do search results.
 [Folded groups](previews/rune-light-overview-sidebar-folded-small.png) keep one
 indicator beside the name, prioritizing waiting, then running, then unread
 sessions. Hover reveals the counts. The total stays on the right.
@@ -61,8 +63,9 @@ project, branch, machine and checkout path. The first available result is
 highlighted. Use ↑/↓ to browse and Enter to switch in the focused pane.
 [Session rows](previews/rune-dark-session-feed-details-small.png) share one
 line for activity, drafts and queued messages. Status dots and spinners sit on
-the group guide. The PR number and matching branch sit below the title. Long
-branch names keep both ends visible. Hover over the title for the provider and model.
+the group guide, clear of the selected row. The PR number and matching branch
+sit below the title. Long branch names keep both ends visible. Hover over the
+title for the provider and model.
 [SSH](previews/rune-dark-ssh-session-hover-small.png) and
 [VM](previews/rune-light-vm-session-sidebar-small.png) sessions show the machine
 name beneath the title. Hover for the project and branch, plus the address
@@ -85,8 +88,9 @@ In [full-screen programs such as `btop`](previews/rune-dark-terminal-btop.png),
 backgrounds fill each cell and borders meet across rows. The program's colours
 also carry over to the [light workspace](previews/rune-light-terminal-btop.png).
 
-Recorded edits sit above the reply actions and timing. Three or more files fold
-into one row. A file opens in the adjacent inspector, or as a page below 1100
+Recorded edits and **Review** stay visible above the reply actions and timing.
+Hover over the reply or tab through its actions to reveal **Undo** when available.
+Three or more files fold into one row. A file opens in the adjacent inspector, or as a page below 1100
 points. **Review all** carries the selected lines into a full-window review.
 The draft accepts the original patch or selected lines even if the checkout
 has changed. Closing review restores the reading position and focus.
@@ -96,9 +100,10 @@ has changed. Closing review restores the reading position and focus.
 | ![Recorded diff beside its reply](previews/rune-dark-turn-summary-diff.png) | ![Compact review of all edited files](previews/rune-light-turn-summary-review-small.png) |
 
 Three or more consecutive steps share a disclosure. Thoughts, reads and other
-tool calls count when they start. The row shows **Running** until the last
-step finishes, then elapsed time when available. A guide connects expanded
-steps. Failures stay visible outside the group. Turn off **Group tool calls
+tool calls count when they start. The row names the latest active step and
+shows elapsed time when available. Once the work finishes, the time covers
+the entire group. A guide connects expanded steps. Failures stay visible
+outside the group. Turn off **Group tool calls
 and thoughts** in **Settings → Appearance** to see individual rows.
 
 | While a command runs | Expanded steps |
@@ -108,17 +113,29 @@ and thoughts** in **Settings → Appearance** to see individual rows.
 [Thread tabs](previews/rune-dark-thread-tabs.png) match the sidebar badges.
 The active title gets space first. Inactive tabs use the project name unless
 several open threads share that project. Those threads and **General** chats
-keep their session titles. Tabs scroll when they no longer fit. Closing tabs
-holds the next close button under the pointer until it leaves the strip.
+keep their session titles. Shortened titles prefer whole words. Tabs scroll
+when they no longer fit. Closing tabs holds the next close button under the
+pointer until it leaves the strip. Open tabs keep their order across launches.
 
 A [delayed preview](previews/rune-light-thread-preview.png) shows the session
 title above the checkout, branch and provider, followed by live activity or the
 latest reply. When labels shorten, a chevron next to **+** lists open threads
-by title, checkout, branch and provider.
+by title, checkout, branch and provider, with project badges and shortcuts.
+Hollow rings indicate running work, solid dots mark unread replies and amber
+dots mark requests. ⌘1–9 selects a tab, ⌃Tab returns to the previous open
+thread and ⇧⌘J jumps to the next question or approval.
 SSH threads include the host and folder. The clock opens the selected
 thread’s timeline. Files uses the same switcher for
 crowded tabs or duplicate names, with parent folders below the filenames.
 Long filenames shorten in the middle, keeping the start and extension together.
+
+When you return to a thread, **New since** marks the first reply that changed
+while you were away. If you were reading earlier messages, **New activity**
+takes you to the divider. **Latest** skips to the end.
+
+| Returning to a conversation | Compact window |
+| --- | --- |
+| ![First new reply with seven tabs](previews/rune-dark-thread-catchup.png) | ![New reply and recorded changes](previews/rune-light-thread-catchup-small.png) |
 
 The leaf beside the clock changes from [outlined](previews/rune-dark-work-fold-exit-small.png)
 to [filled](previews/rune-dark-work-fold-exit-peaceful-small.png) when **Peaceful mode**

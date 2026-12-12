@@ -394,10 +394,16 @@ Your draft stays in the editor, and earlier replies keep their original provider
 
 Look in the VM transcript while a turn runs. **Working on VM…** means the turn
 is active but hasn’t reported a more specific action. Three or more consecutive
-steps share a row that counts each call when it starts.
+steps share a row that counts each call when it starts. The row shows the
+latest active step and how long Caelum has seen it running. When the group
+finishes, the timer shows the total observed duration.
 [Expand the row](design/previews/rune-dark-vm-work-expanded-small.png) to see live
 steps, or turn off **Group tool calls and thoughts** in **Settings → Appearance**.
 Failed calls stay visible.
+
+When you return to a VM conversation, **New since** marks the first reply
+that arrived or continued while you were away. If you were reading earlier
+messages, **New activity** takes you to that reply. **Latest** jumps to the end.
 
 Tool calls show their name, status and, when available, the file or executable.
 Click a tool row to see its command and text result or error. An open call updates

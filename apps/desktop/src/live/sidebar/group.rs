@@ -292,11 +292,23 @@ pub(super) fn build(
         buckets[i].1.push(session);
     }
     let mut items = Vec::new();
-    for (group, sessions) in buckets {
+    for (group, mut sessions) in buckets {
         if sessions.is_empty() {
             continue;
         }
         let open = !state.collapsed.contains(&group);
+        // A newer check can sort immediately above its parent. Keep adjacent
+        // pairs together in reading order without moving any unrelated row.
+        if open && !matches!(group, Group::Time(Temporal::Pinned | Temporal::Archived)) {
+            for i in (1..sessions.len()).rev() {
+                if let (FeedSession::Local(child), FeedSession::Local(parent)) =
+                    (&sessions[i - 1], &sessions[i])
+                    && app.origin_parent_session(*child) == Some(*parent)
+                {
+                    sessions.swap(i - 1, i);
+                }
+            }
+        }
         items.push(Item::Header {
             group,
             count: sessions.len(),

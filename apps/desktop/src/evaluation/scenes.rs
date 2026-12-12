@@ -230,6 +230,7 @@ pub(crate) const SCENES: &[Scene] = &[
     ("session-feed-empty", |s| scene(s, "session-feed-empty")),
     ("session-feed-many", |s| scene(s, "session-feed-many")),
     ("thread-tabs", |s| scene(s, "thread-tabs")),
+    ("thread-catchup", super::feed::catchup),
     ("messages", |s| scene(s, "messages")),
     ("archive", |s| scene(s, "archive")),
     ("overview", |s| scene(s, "overview")),

@@ -112,10 +112,12 @@ fn live_groups_reveal_running_work_on_demand_and_keep_focus_on_completion() {
         button.label.as_deref(),
         Some("1 thought · 2 reads · 3 tool calls")
     );
-    assert_eq!(
-        button.description.as_deref(),
-        Some("Running · Show 6 steps")
-    );
+    assert!(button.description.as_deref().is_some_and(|description| {
+        description.starts_with("Running cargo test --workspace · ")
+            && description.ends_with("s · Show 6 steps")
+    }));
+    assert!(visible_text(&rt, "Running cargo test --workspace"));
+    assert!(!element(&rt, "running-time").text_cut);
     assert_eq!(button.expanded, Some(false));
     for tool in ["read", "test", "run", "patch", "verify"] {
         assert!(rt.find(&format!("tool-0-opencode-tool-{tool}")).is_none());
@@ -144,6 +146,7 @@ fn live_groups_reveal_running_work_on_demand_and_keep_focus_on_completion() {
     advance(&mut rt, 0.4);
     assert_eq!(element(&rt, &anchor).label, button.label);
     assert!(visible_text(&rt, "1m 25s"));
+    assert!(rt.find("running-time").is_none());
     assert_eq!(element(&rt, &anchor).expanded, Some(true));
     assert!(element(&rt, &anchor).focused);
     key(&mut rt, Key::Text(" ".into()), Mods::default());
@@ -157,6 +160,38 @@ fn live_groups_reveal_running_work_on_demand_and_keep_focus_on_completion() {
     click(&mut rt, "peaceful-mode-toggle");
     advance(&mut rt, 0.3);
     assert_eq!(element(&rt, &anchor).expanded, Some(false));
+}
+
+#[test]
+fn long_running_commands_yield_to_counts_and_elapsed_time_in_a_narrow_pane() {
+    let mut rt = design_runtime("work-fold-live", (800., 620.));
+    rt.update(|s, _| {
+        let entries = &mut s.live.as_mut().unwrap().app.sessions[0].conversation.entries;
+        let step = entries.iter_mut().find(|e| e.id == "opencode-tool-verify").unwrap();
+        step.input = serde_json::json!({"command": format!("cargo test --workspace -- {}", "abcde".repeat(20))}).to_string();
+    });
+    advance(&mut rt, 0.4);
+    let group = fold_button(&rt);
+    let label = rt
+        .elements()
+        .into_iter()
+        .find(|e| e.path.starts_with(&group.path) && e.text == group.label)
+        .unwrap();
+    let action = element(&rt, "running-step");
+    let time = element(&rt, "running-time");
+    assert!(
+        !label.text_cut && !time.text_cut && action.text_cut,
+        "label {:?} {}, time {:?} {}, action {:?} {} {:?}",
+        label.rect,
+        label.text_cut,
+        time.rect,
+        time.text_cut,
+        action.rect,
+        action.text_cut,
+        action.text
+    );
+    assert!(action.rect[2] > 72. && action.rect[0] + action.rect[2] <= time.rect[0]);
+    assert!(time.rect[0] + time.rect[2] <= group.rect[0] + group.rect[2]);
 }
 
 #[test]
@@ -203,6 +238,9 @@ fn collapsed_group_counts_at_start_and_only_breaks_out_a_failed_call() {
         });
         advance(&mut rt, 0.1);
         let current = element(&rt, &anchor);
+        if event == "session.tool.called" {
+            assert!(visible_text(&rt, "Reading src/new.rs"));
+        }
         assert_eq!(current.label.as_deref(), Some(expected), "{event}");
         assert_eq!(current.expanded, Some(false));
         assert_eq!(current.rect, group.rect);

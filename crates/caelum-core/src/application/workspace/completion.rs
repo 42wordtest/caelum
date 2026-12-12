@@ -299,6 +299,7 @@ impl Workspace {
                     self.project_roots = snapshot.project_roots;
                     if self.sessions.is_empty() {
                         self.projects = snapshot.projects;
+                        self.open_tabs = snapshot.open_tabs;
                         self.sessions = snapshot
                             .sessions
                             .into_iter()

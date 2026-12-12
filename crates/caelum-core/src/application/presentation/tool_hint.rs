@@ -77,7 +77,7 @@ pub(crate) fn tool_detail(name: &str, input: &Value, root: Option<&str>) -> Opti
     }
 }
 
-pub(super) fn tool_action(name: &str, detail: Option<&str>) -> String {
+pub fn tool_action(name: &str, detail: Option<&str>) -> String {
     let (verb, fallback) = match name.to_ascii_lowercase().as_str() {
         "read" | "read_file" => ("Reading", "Reading a file"),
         "edit" | "filechange" | "apply_patch" | "patch" => ("Editing", "Editing files"),
@@ -89,4 +89,31 @@ pub(super) fn tool_action(name: &str, detail: Option<&str>) -> String {
         _ => return format!("Using {}", super::excerpt(name)),
     };
     detail.map_or_else(|| fallback.into(), |detail| format!("{verb} {detail}"))
+}
+
+/// The short invocation shown inside the transcript. Don't build a full
+/// `Tool` (including its patch and potentially large output) for a folded row.
+pub fn running_step(entry: &super::Entry, root: &str) -> String {
+    if entry.kind() == super::EntryKind::Reasoning {
+        return "Thinking".into();
+    }
+    let input = (entry.input.len() <= 8192)
+        .then(|| serde_json::from_str::<Value>(&entry.input).ok())
+        .flatten();
+    if super::tool_label(entry) == "Run" {
+        let command = match input.as_ref() {
+            Some(Value::String(s)) => Some(s.as_str()),
+            Some(v) => v["command"].as_str().or_else(|| v["cmd"].as_str()),
+            None if entry.name == "commandExecution" => Some(entry.input.as_str()),
+            None => None,
+        };
+        if let Some(command) = command.filter(|c| !c.trim().is_empty()) {
+            let command = super::hide_shell_ids(
+                &command[..command.floor_char_boundary(command.len().min(1024))],
+            );
+            return tool_action(&entry.name, Some(&heading("Run", command).0));
+        }
+    }
+    let detail = input.and_then(|v| tool_detail(&entry.name, &v, Some(root)));
+    tool_action(&entry.name, detail.as_deref())
 }

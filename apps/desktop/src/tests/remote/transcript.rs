@@ -6,6 +6,47 @@ use caelum_core::remote::{
 
 const VM: &str = "checkout-example";
 
+#[test]
+fn returning_to_a_managed_thread_marks_the_first_new_reply_not_its_tools() {
+    let mut rt = design_runtime("", (800., 620.));
+    rt.update(|s, _| {
+        crate::remote::scene(s, "remote-work");
+        thread(s)
+            .lines
+            .push(Line::new(Speaker::You, "Check the result"));
+    });
+    advance(&mut rt, 0.4);
+    let id = live(&rt.state).app.selected_feed_session().unwrap();
+    rt.update(|s, _| crate::live::select_session(s, 0));
+    advance(&mut rt, 0.3);
+    rt.update(|s, _| {
+        let lines = &mut thread(s).lines;
+        lines.push(Line::new(Speaker::Tool(ToolState::Complete), "Read"));
+        lines.extend((0..32).map(|i| Line {
+            key: Some(format!("check-{i}")),
+            ..Line::new(Speaker::Pi, format!("Check {i} passed."))
+        }));
+        crate::live::select_history(s, &id);
+    });
+    advance(&mut rt, 0.4);
+    assert_eq!(
+        rt.scroll_at_bottom("remote-transcript-checkout-example"),
+        Some(false),
+        "{:?}",
+        live(&rt.state).remote.reading(VM)
+    );
+    let marker = element(&rt, "new-since");
+    assert!(marker.path.contains("remote-line-checkout-example-check-0"));
+    assert!(marker.visible[3] >= marker.rect[3] - 1.);
+    click(&mut rt, "remote-jump-latest-checkout-example");
+    advance(&mut rt, 0.6);
+    assert_eq!(
+        rt.scroll_at_bottom("remote-transcript-checkout-example"),
+        Some(true)
+    );
+    assert!(rt.find("new-since").is_none());
+}
+
 fn thread(s: &mut Workspace) -> &mut caelum_core::remote::Thread {
     &mut live_mut(s)
         .app
@@ -235,6 +276,7 @@ fn quiet_thinking_and_tool_phases_use_real_activity_and_refresh_an_open_result()
     rt.update(|s, _| {
         crate::remote::scene(s, "remote-working");
         thread(s).lines.truncate(1);
+        thread(s).last_activity = Some(1);
     });
     advance(&mut rt, 0.2);
     assert!(rt.find("remote-progress-checkout-example").is_some());
@@ -256,6 +298,8 @@ fn quiet_thinking_and_tool_phases_use_real_activity_and_refresh_an_open_result()
     click(&mut rt, "vm-summary-checkout-example-thought");
     assert!(has(&rt, "A second paragraph."));
     click(&mut rt, "vm-summary-checkout-example-thought");
+    let first_step = thread(&mut rt.state).lines.last_mut().unwrap();
+    first_step.started_at = Some(caelum_core::application::presentation::now() - 73_000);
     let call = |state| Line {
         key: Some("call".into()),
         tool_detail: Some("cargo".into()),
@@ -270,9 +314,30 @@ fn quiet_thinking_and_tool_phases_use_real_activity_and_refresh_an_open_result()
     };
     page(
         &mut rt,
-        vec![summary(false), call(ToolState::Running)],
+        vec![
+            summary(false),
+            Line::new(Speaker::Tool(ToolState::Complete), "Read"),
+            call(ToolState::Running),
+        ],
         RunStatus::Running,
     );
+    let group = "vm-work-checkout-example-thought";
+    assert!(has(&rt, "Running cargo"));
+    let started = thread(&mut rt.state)
+        .lines
+        .last()
+        .unwrap()
+        .started_at
+        .unwrap();
+    assert!(Some(started) > thread(&mut rt.state).last_activity);
+    page(&mut rt, vec![call(ToolState::Running)], RunStatus::Running);
+    assert_eq!(
+        thread(&mut rt.state).lines.last().unwrap().started_at,
+        Some(started)
+    );
+    assert!(!element(&rt, "running-time").text_cut);
+    click(&mut rt, group);
+    advance(&mut rt, 0.3);
     click(&mut rt, "vm-tool-checkout-example-call");
     let first = tool_read(&mut rt);
     page(
@@ -280,6 +345,14 @@ fn quiet_thinking_and_tool_phases_use_real_activity_and_refresh_an_open_result()
         vec![call(ToolState::Complete)],
         RunStatus::Ended(TurnEnd::Finished),
     );
+    let steps = &thread(&mut rt.state).lines[1..4];
+    let duration = steps[2].ended_at.unwrap() - steps[0].started_at.unwrap();
+    assert!(duration >= 73_000);
+    assert!(has(
+        &rt,
+        &caelum_core::application::presentation::duration(duration)
+    ));
+    assert!(rt.find("running-time").is_none());
     let second = tool_read(&mut rt);
     complete(&mut rt, first, Ok(result("old excerpt")));
     assert!(

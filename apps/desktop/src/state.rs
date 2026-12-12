@@ -336,12 +336,20 @@ pub fn poll(s: &mut Workspace, now: f64, tx: &mut Tx) -> bool {
     }
     let sidebar_visible = s.sidebar_visible();
     if let Some(live) = &mut s.live {
+        let tick = live.clock.trunc() != now.trunc();
         live.clock = now;
         if !sidebar_visible {
             live.feed.hidden();
         }
         crate::remote::native::ensure_terminal(live);
         let mut changed = live.poll(tx);
+        if live.app.preferences.group_tool_calls
+            && !live.app.preferences.peaceful_mode
+            && live.visible_work()
+        {
+            changed |= tick;
+            tx.wake_after(Duration::from_secs(1));
+        }
         if s.inspector.is_open() && live.panels.inspector == crate::panels::Screen::Files {
             changed |= crate::panels::poll_files(live, tx);
         }

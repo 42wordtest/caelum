@@ -1,16 +1,33 @@
 use super::{live, row::Child};
 use crate::{Workspace, quiet_button, ui};
-use caelum_core::application::presentation::ActivityKind;
+use caelum_core::application::{FeedSession, Workspace as Application, presentation::ActivityKind};
 use caelum_protocol::{GitHubPullRequest, SessionOrigin};
 use rune::{El, icon, row};
 use rune_kit::{ControlSize, Kit, glyphs};
+
+// Consecutive checks share a parent. Stop at an unrelated session or
+// heading so we never draw a connector to a different project or time group.
+fn below_parent(app: &Application, before: &[super::Item], parent: usize) -> bool {
+    for item in before.iter().rev() {
+        let Some(FeedSession::Local(i)) = item.thread() else {
+            break;
+        };
+        if *i == parent {
+            return true;
+        }
+        if app.origin_parent_session(*i) != Some(parent) {
+            break;
+        }
+    }
+    false
+}
 
 pub(super) fn view(
     s: &Workspace,
     k: &Kit,
     index: usize,
     position: usize,
-    count: usize,
+    items: &[super::Item],
     projects: bool,
     switcher: Option<&str>,
 ) -> El {
@@ -287,6 +304,7 @@ pub(super) fn view(
             || (badge.is_some() && narrow);
         Child {
             key: format!("session-child-{index}"),
+            adjacent: !mixed && parent.is_some_and(|p| below_parent(app, &items[..position], p)),
             label: (!compact).then(|| match title {
                 Some(title) => format!("Child of {title}"),
                 None => format!("Child · {source}"),
@@ -337,7 +355,7 @@ pub(super) fn view(
         mark,
         actions: Some((actions, action_visible)),
     }
-    .build(k, selected, position, count)
+    .build(k, selected, position, items.len())
     .description(description)
     .key(format!("live-session-{index}"))
     .on_press(move |s: &mut Workspace| {

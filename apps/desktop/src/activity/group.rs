@@ -28,7 +28,7 @@ pub(crate) struct Counts {
     thoughts: usize,
     reads: usize,
     tools: usize,
-    running: bool,
+    pub running: Option<usize>,
 }
 
 /// Count a step on arrival so finishing it only changes the running state.
@@ -41,7 +41,9 @@ pub(crate) fn runs<T>(
         rows.get(start)?;
         let mut counts = Counts::default();
         for (kind, running) in rows[start..].iter().map_while(&step) {
-            counts.running |= running;
+            if running {
+                counts.running = Some(start + counts.len());
+            }
             match kind {
                 Step::Thought => counts.thoughts += 1,
                 Step::Read => counts.reads += 1,
@@ -82,6 +84,11 @@ pub(crate) struct Disclosure {
     pub open_keys: Vec<String>,
 }
 
+pub(crate) struct Running {
+    pub label: String,
+    pub started_at: Option<u64>,
+}
+
 impl Disclosure {
     pub(crate) fn expanded(&self) -> bool {
         !self.open_keys.is_empty()
@@ -92,7 +99,7 @@ impl Disclosure {
         k: &Kit,
         padding: f32,
         density: Density,
-        working: bool,
+        running: Option<Running>,
         anchor: String,
         toggle: impl Fn(&mut Workspace, &Self) + 'static,
     ) -> El {
@@ -100,11 +107,36 @@ impl Disclosure {
         let label = self.counts.label();
         let action = if open { "Hide" } else { "Show" };
         let help = format!("{action} {} steps", self.counts.len());
-        let (status, description) = if working && self.counts.running {
-            (
-                Some(ui::busy_text("Running", k.ty.small, k)),
-                format!("Running · {help}"),
-            )
+        let active = running.is_some();
+        let (status, description) = if let Some(running) = running {
+            let time = running.started_at.map(|start| {
+                let ms = presentation::now().saturating_sub(start);
+                if ms < 60_000 {
+                    format!("{}s", ms / 1000)
+                } else {
+                    presentation::duration(ms)
+                }
+            });
+            let mut description = running.label.clone();
+            if let Some(time) = &time {
+                description.push_str(&format!(" · {time}"));
+            }
+            let status = row()
+                .center_y()
+                .justify_end()
+                .gap(8.)
+                .min_w(56.)
+                .grow(1.)
+                .child(
+                    ui::caption(&running.label, k)
+                        .key("running-step")
+                        .min_w(0.)
+                        .shrink()
+                        .truncate()
+                        .help_when_truncated(&running.label),
+                )
+                .children(time.map(|value| ui::caption(value, k).key("running-time")));
+            (Some(status), format!("{description} · {help}"))
         } else if let Some(ms) = self.duration_ms {
             let time = presentation::duration(ms);
             (
@@ -114,6 +146,13 @@ impl Disclosure {
         } else {
             (None, help.clone())
         };
+        let counts = text(&label)
+            .font(k.ty.small_medium)
+            .color(if open { k.c.text_base } else { k.c.text_muted })
+            .group_color(k.c.text_base)
+            .min_w(0.)
+            .truncate()
+            .help_when_truncated(&label);
         let group = self.clone();
         let button = k
             .interactive(
@@ -126,16 +165,11 @@ impl Disclosure {
                     .radius(k.radius.md)
                     .hover_group()
                     .child(ui::disclosure(open, k).size(18., 18.).mx(-3.))
-                    .child(
-                        text(&label)
-                            .font(k.ty.small_medium)
-                            .color(if open { k.c.text_base } else { k.c.text_muted })
-                            .group_color(k.c.text_base)
-                            .min_w(0.)
-                            .grow(1.)
-                            .truncate()
-                            .help_when_truncated(&label),
-                    )
+                    .child(if active {
+                        counts.shrink()
+                    } else {
+                        counts.grow(1.)
+                    })
                     .children(status),
             )
             .role("button")

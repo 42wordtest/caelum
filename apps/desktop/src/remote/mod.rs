@@ -16,6 +16,7 @@ mod stats;
 mod status;
 mod threads;
 mod transcript;
+pub(crate) use transcript::line_key;
 
 pub(crate) use changes::{inspector, open as open_changes, select as select_changes};
 pub(crate) use checkout::enter_new;
@@ -75,6 +76,12 @@ pub(crate) struct State {
     mounted: Option<(String, setup::Dock)>,
     review: changes::Panel,
     checked_deadlines: std::collections::HashSet<(caelum_core::remote::MachineId, i64)>,
+}
+
+impl State {
+    pub(crate) fn reading(&self, owner: &str) -> Option<rune::ScrollPos> {
+        self.editors.get(owner).map(|editor| editor.reading.get())
+    }
 }
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]

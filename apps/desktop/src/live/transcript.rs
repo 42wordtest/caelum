@@ -97,6 +97,8 @@ pub fn transcript_for(
     );
     let mut version = DefaultHasher::new();
     fold_version.hash(&mut version);
+    let marker = live.catchup.local(index);
+    marker.map(|m| &m.reply).hash(&mut version);
     density.preset.hash(&mut version);
     (clearance.round() as u32).hash(&mut version);
     let count = visible.len();
@@ -108,7 +110,7 @@ pub fn transcript_for(
     let far_from_bottom = live.reading[index].far_from_bottom;
     let working = session.working();
     let container = col()
-        .key(transcript_key.clone())
+        .key(transcript_key)
         .role("region")
         .label(if split {
             "Split conversation"
@@ -160,11 +162,25 @@ pub fn transcript_for(
                     let item = row.checked_sub(1).and_then(|i| rows.get(i));
                     let entries = match item {
                         Some(FoldedRow::FoldedWork { group, .. }) => {
+                            let app = &crate::live::live(s).app;
+                            let session = &app.sessions[index];
+                            let running = group
+                                .counts
+                                .running
+                                .filter(|_| working)
+                                .and_then(|i| session.conversation.entries.get(i))
+                                .map(|entry| crate::activity::group::Running {
+                                    label: caelum_core::application::presentation::running_step(
+                                        entry,
+                                        &app.checkout_directory(&session.scope.project),
+                                    ),
+                                    started_at: entry.started_at,
+                                });
                             return group.view(
                                 &kit,
                                 padding,
                                 density,
-                                working,
+                                running,
                                 format!("{prefix}-{}", group.key),
                                 move |s, group| work_fold::toggle(s, index, group),
                             );
@@ -240,9 +256,9 @@ pub fn transcript_for(
     };
     super::reading::wrap_with_jump(
         body,
-        transcript_key,
+        live,
         prefix,
-        index,
+        caelum_core::application::FeedSession::Local(index),
         far_from_bottom,
         working,
         (transcript_clearance(live) + 12.0).max(16.0),

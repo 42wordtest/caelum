@@ -1,6 +1,7 @@
 use super::*;
 
 mod bookkeeping;
+mod catchup;
 mod fold;
 mod identity;
 mod relocation;

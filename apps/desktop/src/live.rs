@@ -7,6 +7,7 @@ pub(crate) use approval_rules::{
     approval_detail, background as background_approval, open as open_rules, view as rules_view,
 };
 mod attention;
+pub(crate) mod catchup;
 mod composer;
 mod events;
 mod heading;
@@ -26,7 +27,7 @@ pub use composer::composer;
 pub(crate) use heading::{browse_button, heading, session_badges, session_heading};
 pub(crate) use menus::archive_disabled;
 pub use menus::{delete_confirmation, new_general_session, overlays};
-pub(crate) use reading::Bookmark;
+pub(crate) use reading::{Bookmark, wrap_with_jump};
 pub use runtime::setup;
 pub(crate) use sidebar::SESSION_ROW_HEIGHT;
 pub use sidebar::on_key as sidebar_key;
@@ -106,6 +107,7 @@ pub struct Live {
     focus_observation: Cell<Option<(u64, bool)>>,
     pub archive_hovered: bool,
     reading: Vec<reading::Place>,
+    pub(crate) catchup: catchup::State,
     density_applied: caelum_core::application::TranscriptDensity,
     density_reanchor: bool,
     density_hidden: bool,
@@ -179,6 +181,7 @@ impl Live {
             focus_observation: Cell::new(None),
             archive_hovered: false,
             reading: Vec::new(),
+            catchup: Default::default(),
             density_applied: caelum_core::application::TranscriptDensity::Comfortable,
             density_reanchor: false,
             density_hidden: false,
@@ -345,6 +348,9 @@ impl Live {
         crate::worktree::discard_stale(self);
         let worktree = crate::worktree::Completion::capture(self, &event);
         self.app.apply(event);
+        if restoring {
+            self.tabs.restore(&self.app);
+        }
         if shell_output {
             crate::shells::remember_tails(self);
         }

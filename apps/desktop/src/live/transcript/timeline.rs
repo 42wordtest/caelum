@@ -239,6 +239,15 @@ pub(super) fn timeline_row(
                 ));
             }
             EntryKind::Assistant => {
+                if let Some(mark) = live
+                    .catchup
+                    .local(index)
+                    .filter(|mark| mark.reply == row_id)
+                {
+                    item = item.child(
+                        mark.divider(caelum_core::application::FeedSession::Local(index), k),
+                    );
+                }
                 // The active provider already lives in the composer. Identify a handoff
                 // or a live response without repeating that heading on every answer.
                 item = item

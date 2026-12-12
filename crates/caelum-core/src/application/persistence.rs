@@ -302,6 +302,8 @@ pub struct Snapshot {
     pub projects: Vec<ProjectInfo>,
     pub sessions: Vec<SavedSession>,
     pub selected: Option<usize>,
+    #[serde(default)]
+    pub open_tabs: Vec<super::FeedSession>,
     pub preferences: Preferences,
     #[serde(default)]
     pub remembered: BTreeMap<String, usize>,

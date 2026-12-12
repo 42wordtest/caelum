@@ -74,7 +74,8 @@ follow-ups. A dot marks unread replies. Hover over the session title for the
 provider, selected model and activity, or a PR number for its title and branch.
 
 Sessions started with **Fix in child session** show [**Child of** and the parent
-title](design/previews/rune-dark-session-feed-child-small.png). Hover over the
+title](design/previews/rune-dark-session-feed-child-small.png). When a child
+appears next to its parent, its title is indented under the parent. Hover over the
 arrow or label for the [full parent title, PR, check and branch](design/previews/rune-light-session-feed-child-hover-small.png).
 Search for `child #95` to find child sessions from PR #95, even after a rename.
 
@@ -103,7 +104,13 @@ the previous layout.
 as the sidebar. The active tab gets priority for its full session title.
 An inactive tab shows the project name if it’s the only open tab from that
 project. Open a second tab from the project and both show session titles.
-**General** chats always keep their titles.
+**General** chats always keep their titles. Caelum restores open tabs in their
+last order on restart. A ring means work is running, a solid dot marks an
+unread reply and an amber dot means the agent needs your input.
+
+Press **⌘1–9** (**Ctrl+1–9** on Linux) to select a tab by position. **Ctrl+Tab**
+switches back to the previous open tab. **⇧⌘J** (**Ctrl+Shift+J** on Linux)
+jumps to the next question or approval across projects.
 
 Pause over a tab to [preview its latest reply or activity](design/previews/rune-light-thread-preview-small.png)
 with the session title, checkout, branch and provider. When labels don’t fit, the
@@ -111,6 +118,12 @@ with the session title, checkout, branch and provider. When labels don’t fit, 
 lists the open threads. Closing a tab keeps the session
 in the sidebar. The clock beside the tabs opens **Timeline** to find a prompt
 or reply without replacing your draft.
+
+When you return, [**New since**](design/previews/rune-dark-thread-catchup.png)
+marks the first reply that arrived or continued while you were away. If you
+were at the end, Caelum takes you there. If you were reading earlier messages,
+your place is preserved. Click **New activity** to reach the first new reply,
+then **Latest** to skip to the end. The divider clears once you’ve caught up.
 
 **Needs input** appears on a session row when its agent has a question or approval
 waiting. In the open conversation, the same label appears beside the session title.
@@ -174,7 +187,9 @@ fills in the duration when that prompt is outside the current history page.
 
 When a third consecutive step starts, the transcript groups the steps in one row:
 [**1 thought · 2 reads · 3 tool calls**](design/previews/rune-dark-work-fold-live-small.png).
-New calls count as soon as they start. Click the row or focus it and press Space
+New calls count as soon as they start. The row shows the current action, such
+as **Running cargo test --workspace**, and elapsed time when available.
+Click the row or focus it and press Space
 to [see each step](design/previews/rune-light-work-fold-expanded.png), including
 live output. Failed and interrupted calls, background commands and subagents stay
 separate.
@@ -209,7 +224,8 @@ supplies no summary. It shows running, completed, failed and interrupted states;
 click a summary-bearing divider to read and copy its formatted context summary.
 
 After a turn, open a file under the reply to inspect its [recorded change](design/previews/rune-dark-turn-summary-diff.png).
-Three or more files fold into one row. **Review** opens the whole turn;
+Three or more files fold into one row. Hover over the reply or tab through its actions
+to reveal **Undo** when a checkpoint is available. **Review** opens the whole turn;
 **Review all** expands the inspector around the selected file. On narrow windows,
 even a single file opens as a page. These patches come from the turn, so later
 edits in the checkout only affect **Changes**.

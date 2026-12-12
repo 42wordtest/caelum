@@ -7,6 +7,9 @@ pub(super) const HEIGHT: f32 = 54.0;
 pub(super) const BRANCH_WIDTH: f32 = 248.;
 const GLYPH: f32 = 14.;
 const GUTTER: f32 = 8.;
+// Keep the entire status mark and its guide mask outside the row's hover,
+// focus and selection surfaces, including at the rounded top left corner.
+pub(super) const GUIDE_CLEARANCE: f32 = GLYPH / 2. + 1.;
 
 pub(super) fn key(session: &FeedSession) -> String {
     match session {
@@ -19,6 +22,7 @@ pub(super) struct Child {
     pub key: String,
     pub label: Option<String>,
     pub help: String,
+    pub adjacent: bool,
 }
 
 pub(super) struct Card<'a> {
@@ -93,13 +97,26 @@ impl Card<'_> {
             if let Some(mark) = self.mark.take() {
                 heading = heading.child(
                     indicator
-                        .absolute(-19., if compact { 6. } else { 0. })
+                        .key("session-indicator")
+                        .absolute(
+                            -GUTTER - GUIDE_CLEARANCE - GLYPH / 2.,
+                            if compact { 6. } else { 0. },
+                        )
                         .fill(k.c.bg_deep)
                         .child(mark),
                 );
             }
         } else {
             heading = heading.child(indicator.children(self.mark.take()));
+        }
+        if let Some(child) = self.child.as_ref().filter(|child| child.adjacent) {
+            heading = heading.child(
+                rune::icon(&ui::REPLY, GLYPH)
+                    .key("child-connector")
+                    .color(k.c.icon_muted)
+                    .help(&child.help)
+                    .a11y_hidden(),
+            );
         }
         let heading = heading.child(
             text(title)
@@ -203,12 +220,12 @@ impl Card<'_> {
             meta = meta
                 .help(child.help)
                 .help_side(Side::Right)
-                .child(
+                .children((!child.adjacent).then(|| {
                     rune::icon(&ui::REPLY, GLYPH)
                         .color(k.c.icon_muted)
                         .mr(GUTTER - gap)
-                        .a11y_hidden(),
-                )
+                        .a11y_hidden()
+                }))
                 .child(if show_parent { label.truncate() } else { label })
                 .children(self.owner.is_some().then(separator));
         } else if let Some(endpoint) = self.machine {

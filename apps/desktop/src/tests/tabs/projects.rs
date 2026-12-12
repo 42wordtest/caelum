@@ -20,19 +20,17 @@ fn seven_threads_fit_beside_the_sidebar_on_a_laptop() {
     for (i, expected) in [
         (0, title),
         (4, "website"),
-        (8, "Workshop notes for the next release"),
+        (8, "Workshop…"),
         (3, "rune"),
         (7, "singularity"),
-        (9, "Weekly release notes"),
+        (9, "Weekly…"),
         (6, "glance"),
     ] {
         let slot = tab(&rt, i).unwrap();
         assert!(slot.visible[2] >= slot.rect[2] - 1., "{slot:?}");
         let text = label(&rt, i);
         assert_eq!(text.text.as_deref(), Some(expected));
-        if i != 8 && i != 9 {
-            assert!(!text.text_cut, "{expected}");
-        }
+        assert!(!text.text_cut, "{expected}");
     }
     let website = tab(&rt, 4).unwrap();
     assert!(website.rect[2] < tab(&rt, 0).unwrap().rect[2]);
@@ -56,6 +54,15 @@ fn seven_threads_fit_beside_the_sidebar_on_a_laptop() {
         element(&rt, "thread-switcher-1").label.as_deref(),
         Some("Ship the refreshed landing page")
     );
+    for i in 0..7 {
+        let row = element(&rt, &format!("thread-switcher-{i}"));
+        assert!(
+            rt.elements()
+                .iter()
+                .any(|e| e.path.starts_with(&row.path) && e.text == row.label && !e.text_cut),
+            "{row:?}"
+        );
+    }
 }
 
 #[test]
@@ -116,7 +123,7 @@ fn project_labels_follow_selection_and_count_only_open_siblings() {
     rt.update(|s, _| crate::live::select_session(s, 1));
     advance(&mut rt, 0.4);
     let first = "Application-wide design improvements";
-    assert_eq!(label(&rt, 0).text.as_deref(), Some(first));
+    assert_eq!(tab(&rt, 0).unwrap().label.as_deref(), Some(first));
     assert_eq!(label(&rt, 4).text.as_deref(), Some("website"));
     assert_eq!(
         label(&rt, 1).text.as_deref(),
@@ -124,7 +131,7 @@ fn project_labels_follow_selection_and_count_only_open_siblings() {
     );
     click(&mut rt, "t-local-4");
     advance(&mut rt, 0.4);
-    assert_eq!(label(&rt, 0).text.as_deref(), Some(first));
+    assert_eq!(tab(&rt, 0).unwrap().label.as_deref(), Some(first));
     close_tab(&mut rt, 1);
     assert_eq!(label(&rt, 0).text.as_deref(), Some("caelum"));
     assert_eq!(live(&rt.state).app.sessions[0].title, first);
@@ -148,4 +155,108 @@ fn keyboard_input_dismisses_the_preview_until_the_pointer_moves_to_another_tab()
     advance(&mut rt, 0.6);
     assert!(rt.find("thread-preview").is_none());
     assert_eq!(live(&rt.state).app.selected, Some(0));
+}
+
+#[test]
+fn numbered_shortcuts_and_previous_thread_follow_the_visible_tab_order() {
+    let mut rt = design_runtime("thread-tabs", (1512., 950.));
+    let cmd = Mods {
+        cmd: true,
+        ..Default::default()
+    };
+    let ctrl = Mods {
+        ctrl: true,
+        ..Default::default()
+    };
+    click(&mut rt, "live-draft-0");
+    key(&mut rt, Key::Command('3'), cmd);
+    assert_eq!(live(&rt.state).app.selected, Some(8));
+    key(&mut rt, Key::Command('1'), cmd);
+    advance(&mut rt, 0.3);
+    click(&mut rt, "thread-switcher-trigger");
+    let website = element(&rt, "thread-switcher-1");
+    for key in ["project-badge", "thread-working"] {
+        assert!(
+            rt.elements()
+                .iter()
+                .any(|e| e.path.starts_with(&website.path) && e.key.as_deref() == Some(key))
+        );
+    }
+    assert!(
+        rt.elements()
+            .iter()
+            .any(|e| e.path.starts_with(&website.path)
+                && e.text.as_deref() == Some(crate::ui::shortcut("⌘2").as_ref()))
+    );
+    key(&mut rt, Key::Command('2'), cmd);
+    assert_eq!(live(&rt.state).app.selected, Some(4));
+    for expected in [0, 4] {
+        key(&mut rt, Key::Tab, ctrl);
+        assert_eq!(live(&rt.state).app.selected, Some(expected));
+    }
+    close_tab(&mut rt, 8);
+    key(&mut rt, Key::Tab, ctrl);
+    assert_eq!(live(&rt.state).app.selected, Some(0));
+    key(&mut rt, Key::Command('3'), cmd);
+    assert_eq!(live(&rt.state).app.selected, Some(3));
+}
+
+#[test]
+fn next_request_opens_questions_and_approvals_across_projects_and_wraps() {
+    let mut rt = design_runtime("conversation-overview", (1280., 850.));
+    let cmd_shift = Mods {
+        cmd: true,
+        shift: true,
+        ..Default::default()
+    };
+    for expected in [1, 4, 1] {
+        key(&mut rt, Key::Command('j'), cmd_shift);
+        advance(&mut rt, 0.3);
+        assert_eq!(live(&rt.state).app.selected, Some(expected));
+        let request = if expected == 1 {
+            "question-submit-retry-choice"
+        } else {
+            "allow-once-preview-site"
+        };
+        assert!(rt.find(request).is_some());
+    }
+}
+
+#[test]
+fn saved_working_set_restores_the_dragged_order_without_reopening_closed_tabs() {
+    use caelum_core::application::{Command, Event, FeedSession::Local, Reply};
+    let mut rt = design_runtime("thread-tabs", (1512., 950.));
+    close_tab(&mut rt, 7);
+    let (x, y) = rt.find("t-local-4").unwrap();
+    let (end, _) = rt.find("t-local-6").unwrap();
+    rt.pointer_down(x, y);
+    rt.pointer_move(x + 20., y);
+    rt.pointer_move(end, y);
+    rt.pointer_up(end, y);
+    advance(&mut rt, 0.4);
+    let saved = serde_json::to_vec(&live(&rt.state).app.snapshot()).unwrap();
+    rt.update(|s, _| {
+        let l = live_mut(s);
+        l.app = Default::default();
+        l.tabs = Default::default();
+        l.app.enable_store("/unused-in-test".into());
+        let load = l
+            .app
+            .commands()
+            .into_iter()
+            .find(|(_, c)| matches!(c, Command::Load(_)))
+            .unwrap()
+            .0;
+        l.apply(Event::Completed(
+            load,
+            Ok(Reply::Snapshot(Some(
+                serde_json::from_slice(&saved).unwrap(),
+            ))),
+        ));
+    });
+    advance(&mut rt, 0.4);
+    assert_eq!(live(&rt.state).app.selected, Some(4));
+    assert_eq!(live(&rt.state).app.open_tabs, [0, 8, 3, 9, 6, 4].map(Local));
+    assert!(tab(&rt, 7).is_none());
+    assert!(tab(&rt, 6).unwrap().rect[0] < tab(&rt, 4).unwrap().rect[0]);
 }
