@@ -94,14 +94,6 @@ fn polish_scene(state: &mut Workspace, name: &str) -> bool {
             conversation.history(Provider::OpenCode, &[json!({"id":"work","type":"assistant","content":[
                 {"id":"run","type":"tool","name":if search {"grep"} else {"bash"},"state":{"status":if failed {"error"} else if running {"running"} else {"completed"},"input":if search {json!({"pattern":"restore_draft"})} else {json!({"command":"cargo test --workspace","timeout":120000,"description":"Run the workspace tests"})},"metadata":{"durationMs":2500,"exit":if failed {Some(101)} else {None}},"error":if failed {Some("A workspace test failed. Open the output for details.")} else {None},"content":[{"type":"text","text":output}]}}
             ]})], false);
-            if failed {
-                conversation
-                    .entries
-                    .iter_mut()
-                    .find(|e| e.id == "opencode-tool-run")
-                    .unwrap()
-                    .output = output;
-            }
             conversation.set_working(running);
             if !failed && !running {
                 l.expanded.insert((0, "opencode-tool-run".into()));

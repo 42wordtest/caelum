@@ -4,7 +4,7 @@ use caelum_core::application::Entry;
 use caelum_core::application::presentation::{self, TurnFile, TurnSummary};
 use caelum_core::checkpoints::check_turn_patch_format;
 use rune::{El, col, icon, row, text};
-use rune_kit::Kit;
+use rune_kit::{ButtonVariant, Kit, glyphs};
 
 use crate::live::{live, live_mut};
 use crate::{Workspace, quiet_button, theme, ui};
@@ -319,33 +319,19 @@ fn summary(s: &Workspace, k: &Kit, index: usize, position: usize, row_id: &str) 
         if open {
             strip = strip.child(file_list(s, k, index, row_id, &summary));
         }
-    } else if let [file] = summary.files.as_slice() {
+    } else if !summary.files.is_empty() {
         strip = strip
             .child(
                 row()
                     .w_full()
                     .center_y()
                     .gap(6.0)
-                    .child(file_row(s, k, index, row_id, 0, &summary, file).grow(1.))
+                    .child(file_list(s, k, index, row_id, &summary).grow(1.).min_w(0.))
                     .children(recorded),
             )
             .children(checks);
     } else {
-        if !summary.files.is_empty() {
-            strip = strip.child(file_list(s, k, index, row_id, &summary));
-        }
-        if checks.is_some() || !recorded.is_empty() {
-            strip = strip.child(
-                row()
-                    .w_full()
-                    .flex_wrap()
-                    .center_y()
-                    .gap(4.0)
-                    .children(checks)
-                    .child(rune::el().grow(1.0))
-                    .children(recorded),
-            );
-        }
+        strip = strip.children(checks);
     }
     Some(strip)
 }
@@ -373,12 +359,9 @@ fn recorded_actions(
             .as_ref()
             .is_some_and(|key| key.ends_with(&undo_key));
         actions.push(
-            inline_action(
-                k,
-                "Undo",
-                &undo_key,
-                "Review and restore the edits recorded for this turn",
-                move |s: &mut Workspace| {
+            ui::Button::new("Undo")
+                .variant(ButtonVariant::GhostMuted)
+                .on_press(move |s: &mut Workspace| {
                     let edits = summary
                         .files
                         .iter()
@@ -388,10 +371,15 @@ fn recorded_actions(
                         })
                         .collect();
                     crate::commands::open_turn_checkpoint(s, index, &checkpoint_id, edits);
-                },
-            )
-            .group_opacity(if focused { 1. } else { 0. }, 1.)
-            .group_motion(k.motion.control, k.motion.control),
+                })
+                .build(k)
+                .key(undo_key)
+                .help("Review and restore the edits recorded for this turn")
+                .h(26.)
+                .px(6.)
+                .self_center()
+                .group_opacity(if focused { 1. } else { 0. }, 1.)
+                .group_motion(k.motion.control, k.motion.control),
         );
     }
     if summary
@@ -403,15 +391,21 @@ fn recorded_actions(
         let trigger = format!("turn-summary-review-{index}-{row_id}");
         let key = trigger.clone();
         actions.push(
-            inline_action(
-                k,
-                "Review",
-                &key,
-                "Open every recorded diff from this turn",
-                move |s| super::recorded::open(s, index, &summary, None, &trigger),
-            )
-            .fill(ui::tonal_fill(k))
-            .color(k.c.text_base),
+            ui::Button::new("Review")
+                .variant(ButtonVariant::Ghost)
+                .on_press(move |s| super::recorded::open(s, index, &summary, None, &trigger))
+                .build(k)
+                .key(key)
+                .help("Open every recorded diff from this turn")
+                .h(26.)
+                .px(6.)
+                .self_center()
+                .gap(4.)
+                .child(
+                    icon(&glyphs::ARROW_RIGHT, 13.)
+                        .color(k.c.icon_muted)
+                        .a11y_hidden(),
+                ),
         );
     }
     actions
@@ -449,30 +443,6 @@ fn checkpoint_for_turn(
     let turn_id = assistant.metadata["turnId"].as_str();
     let prompt = caelum_core::application::split_context(&prompt.text).0;
     caelum_core::checkpoints::for_turn(&session.checkpoints, prompt, turn_id).cloned()
-}
-
-fn inline_action(
-    k: &Kit,
-    label: &str,
-    key: &str,
-    help: &str,
-    on_press: impl Fn(&mut Workspace) + 'static,
-) -> El {
-    k.interactive(
-        text(label)
-            .font(k.ty.ui_medium)
-            .color(k.c.text_muted)
-            .px(5.0)
-            .py(4.0)
-            .radius(4.0),
-    )
-    .key(key.to_owned())
-    .role("button")
-    .label(label.to_owned())
-    .help(help.to_owned())
-    .focusable(true)
-    .focus_ring(1.5, 0.0, k.c.border_focus)
-    .on_press(on_press)
 }
 
 fn file_list(s: &Workspace, k: &Kit, index: usize, row_id: &str, summary: &Rc<TurnSummary>) -> El {

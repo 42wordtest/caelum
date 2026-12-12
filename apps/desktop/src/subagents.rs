@@ -83,14 +83,14 @@ pub fn view(s: &Workspace, k: &Kit, index: usize, entry: &Entry, task: &Subagent
                 .key(format!("subagent-open-{index}-{row_id}")),
         );
     }
-    let mut content = col().w_full().gap(4.0).child(heading);
-    if !tool.error.is_empty() {
-        content = content.child(ui::caption(&tool.error, k).color(k.c.danger.fg).pl(27.0));
-    }
+    let content = col().w_full().gap(4.0).child(heading);
     if !expanded {
         return content;
     }
     let mut details = col().w_full().gap(6.0).pl(27.0).pr(6.0);
+    if !tool.error.is_empty() && tool.error != tool.output {
+        details = details.child(ui::caption(&tool.error, k).color(k.c.danger.fg));
+    }
     if let Some(preview) = child_preview(s, k, index, task, &tool.output) {
         details = details.child(preview);
     }

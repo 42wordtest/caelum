@@ -912,7 +912,7 @@ fn opencode_provider_settings_routes_subagent_models() {
     assert!(rt.find("settings-subagent-general-trigger").is_some());
     rt.update(|_, tx| tx.scroll_to_y("settings-scroll", 400.0));
     advance(&mut rt, 0.2);
-    click(&mut rt, "settings-orchestrator-on");
+    click(&mut rt, "settings-orchestrator-switch");
     let commands = rt.state.live.as_mut().unwrap().app.commands();
     assert!(commands.iter().any(|(_, cmd)| matches!(
         cmd,

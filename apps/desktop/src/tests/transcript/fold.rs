@@ -250,6 +250,9 @@ fn collapsed_group_counts_at_start_and_only_breaks_out_a_failed_call() {
         );
     }
     advance(&mut rt, 0.3);
+    assert!(!visible_text(&rt, "File unavailable"));
+    click(&mut rt, "tool-0-opencode-tool-next");
+    advance(&mut rt, 0.3);
     assert!(visible_text(&rt, "File unavailable"));
 }
 
@@ -290,25 +293,36 @@ fn appearance_switch_restores_individual_rows_independently_of_peaceful_mode() {
 }
 
 #[test]
-fn failures_stay_visible_beside_a_group() {
-    let failed = design_runtime("work-fold-failed", (1280.0, 1000.0));
+fn failed_calls_keep_their_status_without_exposing_model_diagnostics() {
+    let mut failed = design_runtime("work-fold-failed", (1280.0, 1000.0));
     assert_eq!(
         fold_button(&failed).label.as_deref(),
         Some("1 thought · 1 read · 1 tool call")
     );
     assert!(visible_text(&failed, "59.0s"));
-    assert!(failed.find("tool-0-opencode-tool-failed").is_some());
-    assert!(
-        failed.elements().iter().any(|element| {
-            !element.exiting
-                && element.text.as_deref()
-                    == Some("The retry test failed before the timer was re-armed.")
-        }),
-        "the failed tool error must stay expanded"
-    );
-    assert!(failed.elements().iter().any(|element| {
-        !element.exiting && element.text.as_deref() == Some("Failed · exit 101")
-    }));
+    let search = "tool-0-opencode-tool-search";
+    let run = "tool-0-opencode-tool-failed";
+    for peaceful in [false, true] {
+        if peaceful {
+            click(&mut failed, "peaceful-mode-toggle");
+            advance(&mut failed, 0.4);
+        }
+        let row = element(&failed, search);
+        assert_eq!(row.description.as_deref(), Some("Failed"));
+        assert_eq!(row.expanded, None);
+        assert!(!row.focusable);
+        assert!(visible_text(&failed, "crates/caelum-core/src/application"));
+        assert!(!visible_text(&failed, "Invalid regex pattern"));
+        assert!(!visible_text(&failed, "tool.execution"));
+        assert!(visible_text(&failed, "Failed · exit 101"));
+        assert!(!visible_text(&failed, "The retry test failed"));
+        click(&mut failed, run);
+        advance(&mut failed, 0.3);
+        assert!(visible_text(&failed, "The retry test failed"));
+        assert!(visible_text(&failed, "17 passed; 1 failed"));
+        click(&mut failed, run);
+        advance(&mut failed, 0.3);
+    }
 }
 
 fn assert_exit_only_failure(rt: &Runtime<Workspace>) {

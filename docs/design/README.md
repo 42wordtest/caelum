@@ -88,7 +88,8 @@ In [full-screen programs such as `btop`](previews/rune-dark-terminal-btop.png),
 backgrounds fill each cell and borders meet across rows. The program's colours
 also carry over to the [light workspace](previews/rune-light-terminal-btop.png).
 
-Recorded edits and **Review** stay visible above the [reply details](previews/rune-dark-thread-catchup.png).
+The [inline Review action](previews/rune-light-turn-summary-small.png) sits beside
+the recorded edits above the [reply details](previews/rune-dark-thread-catchup.png).
 The recorded time, agent and duration stay in place as the action icons appear.
 Hover over the reply or tab through its actions to reveal **Undo** when available.
 Three or more files fold into one row. A file opens in the adjacent inspector, or as a page below 1100
@@ -248,9 +249,9 @@ Active tool, reasoning, compaction, background-command, PR-check and update labe
 share a restrained 2.2-second text sheen; icon-only progress uses the same effect.
 Thinking uses a brain glyph. Active threads and the composer use a small matrix
 drawn from the wordmark’s geometry.
-Reduced motion holds the highlight still. Tool details focus on output and errors,
-with raw arguments and successful exit codes omitted. Routine metadata belongs in
-expanded details; non-zero exits and failures remain visible. Compaction is a quiet
+Reduced motion holds the highlight still. [Failed tool calls](previews/rune-dark-work-fold-failed-small.png)
+show status, elapsed time and non-zero exits on one line. Expand a step to see
+its output and errors. Raw arguments and model diagnostics stay hidden. Compaction is a quiet
 conversation divider with an optional expandable, copyable Markdown summary. Empty
 summaries still produce a milestone, and failures survive history refreshes.
 Expanded tool output sits directly on the conversation surface beside a thin rule.
@@ -282,9 +283,11 @@ overflow. Switching sections resets scrolling and dismisses the previous page's
 dropdown. The **…** menu beside Appearance holds JSON export, import and
 appearance reset. Settings search can focus those actions directly.
 Restore defaults preserves provider credentials and worktree storage.
-[Providers](previews/rune-dark-provider-agents.png) keeps connection status
-beside the selected provider. Each OpenCode subagent has one row with its model
-and reasoning effort [side by side](previews/rune-light-provider-agents-small.png).
+[Providers](previews/rune-dark-provider-agents.png) puts the new-session default
+in the page header and the connection status and actions on the provider tab row.
+Each OpenCode subagent’s [model and reasoning effort](previews/rune-light-provider-agents-small.png)
+line up with the primary agent’s choices.
+The Orchestrator switch stays in its row when the preset is off.
 In Remote machines, **Add SSH machine** sits beside the list of saved hosts
 and **Create VM** beside the Boat connection. Settings search can jump to a
 saved host or a matching checkout. SSH details pair the host and endpoint

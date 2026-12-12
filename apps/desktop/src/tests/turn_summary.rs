@@ -255,6 +255,11 @@ fn review_keeps_directives_without_hunks_in_the_navigator_and_draft() {
         entries.insert(entries.len() - 1, delete);
     });
     advance(&mut rt, 0.3);
+    let review = element(&rt, "turn-summary-review-0-reply").rect;
+    for file in ["turn-summary-file-0-reply-0", "turn-summary-file-0-reply-1"] {
+        let [x, y, w, h] = element(&rt, file).rect;
+        assert!(x + w <= review[0] && y < review[1] + review[3] && y + h > review[1]);
+    }
     click(&mut rt, "turn-summary-review-0-reply");
     advance(&mut rt, 0.4);
     assert_eq!(

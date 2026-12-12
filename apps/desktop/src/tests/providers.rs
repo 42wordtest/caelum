@@ -4,8 +4,9 @@ use caelum_core::application::{Provider, Scope};
 
 #[test]
 fn provider_settings_keep_main_and_subagent_choices_aligned_above_the_fold() {
+    let _fonts = rune::text::with_families("Inter", "OpenMono");
     for size in [(704., 620.), (800., 620.), (1512., 982.)] {
-        let rt = design_runtime("provider-agents", size);
+        let mut rt = design_runtime("provider-agents", size);
         let agent = element(&rt, "Default agent-trigger").rect;
         let model = element(&rt, "settings-model-trigger").rect;
         let effort = element(&rt, "Default effort-trigger").rect;
@@ -43,6 +44,15 @@ fn provider_settings_keep_main_and_subagent_choices_aligned_above_the_fold() {
                 "{size:?}: {control:?}"
             );
         }
+        click(&mut rt, "reset-provider-defaults");
+        advance(&mut rt, 0.3);
+        for control in rt
+            .elements()
+            .iter()
+            .filter(|e| !e.exiting && e.path.contains("settings-scroll"))
+        {
+            assert!(!control.text_cut, "After reset at {size:?}: {control:?}");
+        }
     }
 }
 
@@ -69,7 +79,11 @@ fn provider_settings_subagent_pickers_return_focus_and_keep_the_row_stable() {
     key(&mut rt, Key::Text(" ".into()), Mods::default());
     advance(&mut rt, 0.2);
     let popup = element(&rt, "settings-subagent-effort-explore-content");
-    assert!(popup.rect[1] + popup.rect[3] <= model[1]);
+    let [x, y, w, h] = element(&rt, effort_key).rect;
+    let [left, top, width, height] = popup.rect;
+    assert!(left < x + w && left + width > x);
+    assert!(top >= y + h || top + height <= y);
+    assert_eq!(popup.visible, popup.rect);
     assert!(popup.rect[0] + popup.rect[2] <= 800.);
     key(&mut rt, Key::Home, Mods::default());
     key(&mut rt, Key::Enter, Mods::default());
@@ -92,6 +106,37 @@ fn provider_settings_subagent_pickers_return_focus_and_keep_the_row_stable() {
         rt.find("settings-subagent-effort-general-trigger")
             .is_some()
     );
+}
+
+#[test]
+fn orchestrator_switch_keeps_keyboard_focus_and_its_place_when_toggled() {
+    let mut rt = design_runtime("provider-agents", (704., 620.));
+    search_settings(&mut rt, "orchestrator");
+    key(&mut rt, Key::Enter, Mods::default());
+    advance(&mut rt, 0.3);
+    let toggle = "settings-orchestrator-switch";
+    let model = "settings-subagent-orchestrator-trigger";
+    let effort = "settings-subagent-effort-orchestrator-trigger";
+    let position = element(&rt, toggle).rect;
+    let explore = element(&rt, "settings-subagent-explore-trigger").rect;
+    assert!(element(&rt, toggle).focused);
+    assert!(rt.find(effort).is_some());
+    for enabled in [false, true] {
+        key(&mut rt, Key::Text(" ".into()), Mods::default());
+        advance(&mut rt, 0.3);
+        let switch = element(&rt, toggle);
+        assert!(switch.focused);
+        assert_eq!(switch.rect, position);
+        assert_eq!(
+            element(&rt, "settings-subagent-explore-trigger").rect,
+            explore
+        );
+        assert_eq!(rt.find(model).is_some(), enabled);
+        assert!(rt.find(effort).is_none());
+    }
+    assert!(rt.elements().iter().any(|e| {
+        e.path.contains(model) && e.text.as_deref() == Some("Inherit parent model") && !e.text_cut
+    }));
 }
 
 #[test]

@@ -191,6 +191,7 @@ interactions = {
     "overview-inspector": ("overview", [{"t": 0.25, "key": "workspace-trigger"}, {"t": 0.5, "key": "workspace-item0"}]),
     "provider-dropdown": ("providers", [{"t": 0.25, "key": "Default effort-trigger"}]),
     "provider-agent-effort": ("provider-agents", [{"t": 0.25, "key": "settings-subagent-effort-explore-trigger"}]),
+    "provider-orchestrator-off": ("provider-agents", [{"t": 0.25, "key": "settings-orchestrator-switch"}, {"t": 0.5, "type": "move", "x": 0, "y": 0}]),
     "model-hover": ("models", [{"t": 0.25, "type": "move", "key": "model-favorite-opencode-go/minimax-m2"}]),
     "model-focus": ("models", [{"t": 0.25, "type": "key", "name": "Tab"}]),
     "models-connection": ("models", [{"t": 0.25, "key": "model-filter-connection-opencode-go"}]),
@@ -271,6 +272,7 @@ interactions = {
         {"t": 0.45, "type": "move", "x": 0, "y": 0},
     ]),
     "turn-summary-files": ("turn-summary", [{"t": 0.25, "key": "turn-summary-toggle-0-reply"}]),
+    "turn-summary-hover": ("turn-summary", [{"t": 0.25, "type": "move", "key": "turn-summary-review-0-reply"}]),
     "turn-summary-diff": ("turn-summary", [
         {"t": 0.25, "key": "turn-summary-toggle-0-reply"},
         {"t": 0.5, "key": "turn-summary-file-0-reply-0"},
@@ -497,10 +499,11 @@ EXPECTATIONS = {
     ),
     "models-saved": Expect(texts=("Saved as default", "GPT-5.4")),
     "provider-agents": Expect(
-        (("button", "Refresh provider status"),),
-        texts=("GPT-6 Luna", "Build", "Extra high", "General", "Explore", "Orchestrator", "GPT-6.3 Astra", "Maximum"),
+        (("button", "Refresh provider status"), ("switch", "Orchestrator subagent")),
+        texts=("GPT-6 Luna", "Build", "Extra high", "General", "Explore", "Orchestrator", "DeepSeek V4.1 Flash 1017", "GPT-6.3 Astra", "Maximum"),
     ),
     "provider-agent-effort": Expect((("listbox", "Explore subagent effort"), ("option", "Maximum"))),
+    "provider-orchestrator-off": Expect((("switch", "Orchestrator subagent"),), texts=("General", "Explore", "Orchestrator")),
     "launcher-search": Expect(texts=("New session", "key-navigation", "fix/key-navigation")),
     "ssh-settings-search": Expect(texts=("build-box", "SSH · dev@build-box.local:2222 · /srv/caelum")),
     "ssh-project-target": Expect(texts=("Machine", "Local machine", "Clone repo · dev@build-box.local", "Branches & worktrees")),
@@ -598,6 +601,7 @@ EXPECTATIONS = {
     "work-fold": Expect((("button", "1 thought · 1 read · 2 tool calls"),), texts=("1m 13s",)),
     "work-fold-expanded": Expect((("button", "1 thought · 1 read · 2 tool calls"), ("button", "Read src/retry.rs"))),
     "work-fold-live": Expect((("button", "1 thought · 2 reads · 3 tool calls"),), texts=("Running cargo test --workspace",), collapsed="live-work-fold-opencode-work-reasoning-0"),
+    "work-fold-failed": Expect((("button", "Run cargo test retry"),), texts=("crates/caelum-core/src/application", "Failed · exit 101")),
     "work-fold-off": Expect((("button", "Run cargo test --workspace"),), texts=("Running retry tests",)),
     "settings-search-grouping": Expect((("switch", "Group tool calls and thoughts"),)),
     "work-fold-exit": Expect((("button", "Run python3 -c …"),), texts=("Failed · exit 1", "48.0s")),
@@ -727,7 +731,7 @@ def check_window_chrome(tree, collapsed, diagnostics):
 def check_turn_summary(tree, events):
     toggle_key = "turn-summary-toggle-0-reply"
     file_key = "turn-summary-file-0-reply-0"
-    clicked = {event.get("key") for event in events or ()}
+    clicked = {event.get("key") for event in events or () if event.get("type") != "move"}
     elements = {e["key"]: e for e in tree["elements"] if e.get("key") and visible(e)}
     if file_key in clicked or "turn-summary-review-0-reply" in clicked:
         diff = elements.get("recorded-diff")

@@ -49,7 +49,11 @@ fn typed_public_summaries_update_independently_of_text_and_never_fall_back_to_pr
 async fn opening_a_saved_call_reads_only_its_event_and_bounds_text_without_persisting_payloads() {
     let (server, boat) = fixture().await;
     let target = agent_target();
-    let call = json!({"use":{"id":"c.1","name":"Bash","input":{"command":"cargo test --example transient-command"}},"result":{"tool_use_id":"c.1","is_error":true,"content":[{"type":"image","data":"not text"},{"type":"text","text":format!("transient-output {}","界".repeat(7000))}]}});
+    let call = json!({"use":{"id":"c.1","name":"Bash","input":{"command":"cargo test --example transient-command"}},"result":{"tool_use_id":"c.1","is_error":true,"content":[
+        {"type":"image","data":"not text"},
+        {"type":"text","text":r#"{"type":"tool.execution","message":"model diagnostic"}"#},
+        {"type":"text","text":format!("transient-output {}","界".repeat(7000))}
+    ]}});
     let event = json!({"id":"response.1","type":"response","taskId":"p","conversationId":"chat","data":{"tools":[call]}});
     let mut thread = Thread::default();
     for l in events::lines(

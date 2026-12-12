@@ -199,11 +199,11 @@ off **Group tool calls and thoughts** in [Settings → Appearance](design/previe
 Caelum remembers this choice across local, SSH and VM conversations.
 
 Each step shows its status and timing. Active labels use a quiet left-to-right
-shimmer. Expand a step to see its output and errors. The heading shows the
-command, filename or query and omits raw arguments. Successful commands show a tick.
+shimmer. The heading shows the command, filename or query. Successful commands show a tick.
 [Multiline commands](design/previews/rune-dark-work-fold-exit-small.png) show a
-short invocation and elapsed time. Failures include the exit code when available.
-Expand a step to inspect or copy the complete command, errors and output.
+short invocation and elapsed time. [Failed steps](design/previews/rune-dark-work-fold-failed-small.png)
+show **Failed** and the exit code when available. Caelum hides diagnostics meant
+for the model. Expand a step to inspect or copy its command, errors and output.
 Expanded results use a flat, lightly ruled
 surface with selectable monospace text; file reads use syntax highlighting when
 the language is recognised. The open icon beside the heading opens the file.
@@ -228,8 +228,9 @@ when available. Select the duration to see how the turn spent its time.
 Hover over a reply or tab to its actions to copy, fork or bookmark it.
 
 After a turn, open a file under the reply to inspect its [recorded change](design/previews/rune-dark-turn-summary-diff.png).
-Three or more files fold into one row. Hover over the reply or tab through its actions
-to reveal **Undo** when a checkpoint is available. **Review** opens the whole turn;
+Three or more files fold into one row. [**Review**](design/previews/rune-light-turn-summary-small.png)
+beside the files opens all changes from the turn. Hover over the reply or tab
+through its actions to reveal **Undo** when a checkpoint is available.
 **Review all** expands the inspector around the selected file. On narrow windows,
 even a single file opens as a page. These patches come from the turn, so later
 edits in the checkout only affect **Changes**.
@@ -632,10 +633,11 @@ page-sized panels. Switching sections resets the page's scroll position. Provide
 defaults/favourites, notification visibility and sounds, worktree storage and
 cleanup policy, legacy settings import and persistence retry live here.
 
-In [**Providers**](design/previews/rune-dark-provider-agents.png), choose the
-default for new sessions separately from the provider you’re configuring.
-Select **OpenCode** to set the model and reasoning effort for each subagent.
-Choose **Inherit parent model** to follow the main session.
+In [**Providers**](design/previews/rune-dark-provider-agents.png), choose **Default
+for new sessions** at the top. Switching provider tabs below it lets you edit
+each provider’s settings independently. Under **OpenCode**, choose a model and
+reasoning effort for each subagent or select **Inherit parent model** to follow
+the main session. The switch beside **Orchestrator** turns its preset on or off.
 
 **Worktrees** sets the stale threshold (7, 14 or 30 idle days) and opts into a
 weekly cleanup that removes only clean worktrees whose pull request was merged;

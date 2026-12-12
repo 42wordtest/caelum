@@ -267,17 +267,15 @@ fn tool_details_are_output_first_and_keep_failures_visible() {
     );
     assert!(rt.state.inspector.is_open());
     let mut failed = design_runtime("tool-failure", (800.0, 620.0));
-    for label in [
-        "Failed · exit 101",
-        "A workspace test failed. Open the output for details.",
-    ] {
-        assert!(
-            failed
-                .elements()
-                .iter()
-                .any(|e| !e.exiting && e.text.as_deref() == Some(label) && e.visible[3] > 0.0)
-        );
-    }
+    let header = element(&failed, "tool-0-opencode-tool-run");
+    assert_eq!(header.description.as_deref(), Some("Failed · exit 101"));
+    assert_eq!(header.expanded, Some(false));
+    assert!(!failed.elements().iter().any(|e| {
+        !e.exiting
+            && e.text
+                .as_deref()
+                .is_some_and(|t| t.contains("A workspace test failed"))
+    }));
     failed.use_clipboard(&clipboard);
     click(&mut failed, "tool-0-opencode-tool-run");
     advance(&mut failed, 0.3);

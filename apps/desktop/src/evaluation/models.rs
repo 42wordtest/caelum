@@ -15,14 +15,19 @@ pub(super) fn agent_defaults(l: &mut crate::live::Live) {
         options.agent = Some("build".into());
     });
     let efforts = ["low", "medium", "high", "xhigh", "max"].map(|id| json!({"id":id,"name":id}));
-    let subagents = ["General", "Explore", "Orchestrator"].map(|name| {
-        json!({"id":name.to_lowercase(), "name":name, "model":"openai/gpt-6.3-astra", "effort":"max"})
+    let subagents = [
+        ("General", "deepseek/flash", "max"),
+        ("Explore", "deepseek/flash", "max"),
+        ("Orchestrator", "openai/gpt-6.3-astra", "xhigh"),
+    ].map(|(name, model, effort)| {
+        json!({"id":name.to_lowercase(), "name":name, "model":model, "effort":effort})
     });
     l.app.choices.insert(
         scope,
         serde_json::from_value(json!({
             "models": [
                 {"id":"openai/gpt-6-luna", "name":"GPT-6 Luna", "efforts":efforts},
+                {"id":"deepseek/flash", "name":"DeepSeek V4.1 Flash 1017", "efforts":efforts},
                 {"id":"openai/gpt-6.3-astra", "name":"GPT-6.3 Astra", "efforts":efforts}
             ],
             "agents": [{"id":"build", "name":"Build"}, {"id":"plan", "name":"Plan"}],

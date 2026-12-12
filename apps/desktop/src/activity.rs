@@ -121,11 +121,13 @@ pub fn tool(
     let open = if patch { preview } else { expanded };
     let running = presentation.outcome == Outcome::Running;
     let reasoning = entry.kind() == EntryKind::Reasoning;
+    // A search scope can be a directory. It isn't a file result to open.
+    let files = !patch && presentation.name != "Search" && !presentation.paths.is_empty();
     let has_details = presentation.command.is_some()
         || !presentation.output.is_empty()
         || !presentation.error.is_empty()
         || !presentation.details.is_empty()
-        || (!patch && !presentation.paths.is_empty())
+        || files
         || (reasoning && !presentation.summary.is_empty());
     let can_expand = patch || has_details;
     let summary = if patch {
@@ -219,7 +221,7 @@ pub fn tool(
         header.role("group")
     };
     let mut heading = row().w_full().center_y().gap(4.0).child(header);
-    if expanded && !patch && presentation.paths.len() == 1 {
+    if expanded && files && presentation.paths.len() == 1 {
         let path = presentation.paths[0].clone();
         heading = heading.child(
             quiet_button(&ui::EXTERNAL, "Open file")
@@ -252,27 +254,13 @@ pub fn tool(
         );
     }
     let mut content = col().w_full().gap(density.tool_gap).child(heading);
-    if !presentation.details.is_empty()
-        && (expanded
-            || (presentation.command.is_none()
-                && matches!(
-                    presentation.outcome,
-                    Outcome::Failure | Outcome::Interrupted
-                )))
-    {
+    if expanded && !presentation.details.is_empty() {
         content = content.child(ui::caption(presentation.details.join(" · "), k).pl(27.0));
-    }
-    if !expanded && presentation.command.is_none() && !presentation.error.is_empty() {
-        content = content.child(
-            ui::caption(&presentation.error, k)
-                .color(k.c.danger.fg)
-                .pl(27.0),
-        );
     }
     if !expanded
         && presentation.outcome == Outcome::Running
         && presentation.name == "Run"
-        && !entry.output.is_empty()
+        && !presentation.output.is_empty()
     {
         let recent = presentation
             .output
@@ -463,7 +451,7 @@ pub fn tool(
                 .pl(27.0),
             );
         } else {
-            if !patch && presentation.paths.len() > 1 {
+            if files && presentation.paths.len() > 1 {
                 let mut paths = row().gap(6.0);
                 for path in &presentation.paths {
                     let path = path.clone();

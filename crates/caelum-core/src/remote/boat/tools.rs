@@ -99,8 +99,12 @@ impl<'a> Call<'a> {
             }
         }
         let mut output = String::new();
+        let visible = |text: &str| {
+            self.state != ToolState::Failed
+                || !crate::application::presentation::tool_diagnostic(text)
+        };
         if let Some(content) = self.result.and_then(|r| r.get("content")) {
-            if let Some(text) = content.as_str() {
+            if let Some(text) = content.as_str().filter(|s| visible(s)) {
                 if let Some((code, stdout, stderr)) = self.command_result {
                     clipped |= append(&mut output, &stdout, MAX_OUTPUT);
                     if !stdout.is_empty() && !stdout.ends_with('\n') && !stderr.is_empty() {
@@ -121,6 +125,7 @@ impl<'a> Call<'a> {
                     .iter()
                     .filter(|p| p["type"] == "text")
                     .filter_map(|p| p["text"].as_str())
+                    .filter(|s| visible(s))
                 {
                     if !output.is_empty() {
                         clipped |= append(&mut output, "\n", MAX_OUTPUT);

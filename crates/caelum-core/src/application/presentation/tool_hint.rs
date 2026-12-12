@@ -1,5 +1,17 @@
 use serde_json::Value;
 
+/// Failed calls can carry the model's diagnostic in the error, output or both.
+/// Read only the envelope: a command's output may be a large JSON document.
+pub(crate) fn tool_diagnostic(text: &str) -> bool {
+    #[derive(serde::Deserialize)]
+    struct Envelope<'a> {
+        #[serde(rename = "type")]
+        kind: &'a str,
+    }
+    text.trim_start().starts_with('{')
+        && serde_json::from_str::<Envelope>(text).is_ok_and(|e| e.kind.starts_with("tool."))
+}
+
 /// Keep the interpreter and its flags in the heading and the intact script
 /// for disclosure and copying. Bound the preview even for one very long word.
 pub(super) fn heading(name: &str, mut summary: String) -> (String, Option<String>) {

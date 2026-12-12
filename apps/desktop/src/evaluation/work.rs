@@ -51,6 +51,7 @@ pub(super) fn fold(s: &mut Workspace, name: &str) {
         "work-fold-failed" => vec![
             json!({"id":"prompt","type":"user","text":"Trace the retry timer and keep the fallback when a manual disconnect arrives.","time":{"created":start}}),
             json!({"id":"work","type":"assistant","time":{"created":start+1000,"completed":start+82000},"content":[
+                {"id":"search","type":"tool","name":"grep","state":{"status":"error","input":{"path":"crates/caelum-core/src/application","pattern":"retry(?!ing)"},"error":{"type":"tool.execution","message":"Invalid regex pattern: rg: regex parse error:\nretry(?!ing)\nlook-around is not supported"},"time":{"start":start+1000,"end":start+1005}}},
                 {"id":"failed","type":"tool","name":"bash","state":{"status":"error","input":{"command":"cargo test retry"},"error":"The retry test failed before the timer was re-armed.","metadata":{"exit":101,"durationMs":7000},"content":[{"type":"text","text":"test result: FAILED. 17 passed; 1 failed"}],"time":{"start":start+2000,"end":start+9000}}},
                 {"id":"think","type":"reasoning","text":"The first attempt ran too early; re-check the disconnect path before re-arming.","time":{"completed":start+12000}},
                 {"id":"read","type":"tool","name":"read","state":{"status":"completed","input":{"filePath":"src/retry.rs"},"content":[{"type":"text","text":"fn disconnect(session: &mut Session) { session.stop(); }"}],"time":{"start":start+13000,"end":start+16000}}},

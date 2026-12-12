@@ -6,9 +6,10 @@ use crate::{
     ui::{self, Button},
 };
 use caelum_core::application::{CodexPermissions, Provider, Scope};
-use caelum_protocol::{ProviderChoices, ProviderModelChoice};
-use rune::{El, col, row, text};
-use rune_kit::{ButtonVariant, Kit, SelectAppearance, glyphs};
+use caelum_core::opencode::ORCHESTRATOR_AGENT_ID;
+use caelum_protocol::{ProviderChoices, ProviderModelChoice, SubagentChoice};
+use rune::{El, col, el, row, text};
+use rune_kit::{ButtonVariant, Kit, SelectAppearance, Switch, glyphs};
 
 const MODEL_WIDTH: f32 = 232.0;
 const MODEL_DEFAULT: &str = "Model default";
@@ -26,7 +27,17 @@ pub(super) fn providers(s: &Workspace, k: &Kit, layers: &mut Vec<El>) -> El {
     let project = settings_project(s);
     let provider = settings_provider(s);
     let available = app.selectable_providers(project.as_deref());
-    let mut body = col().w_full().child(super::heading("Providers", "", k));
+    let mut heading = row()
+        .w_full()
+        .center_y()
+        .justify_between()
+        .flex_wrap()
+        .gap(8.)
+        .child(
+            text("Providers")
+                .font(crate::theme::page_title())
+                .color(k.c.text_base),
+        );
     if available.len() > 1 {
         let names: Vec<String> = available
             .iter()
@@ -47,12 +58,19 @@ pub(super) fn providers(s: &Workspace, k: &Kit, layers: &mut Vec<El>) -> El {
                         .set_default_provider_for(destination.as_deref(), chosen);
                 }
             })
+            .appearance(SelectAppearance::Inline)
             .label(title)
             .build(k, layers);
-        body = body
-            .child(setting_row(title, "", default_select, k))
-            .child(ui::divider(k));
+        heading = heading.child(
+            row()
+                .center_y()
+                .gap(6.)
+                .key(row_key(title))
+                .child(ui::caption(title, k))
+                .child(default_select),
+        );
     }
+    let mut body = col().w_full().child(heading.pb(16.));
     let mut tabs = ui::segmented_track().label("Provider settings");
     for &p in &available {
         tabs = tabs.child(
@@ -98,7 +116,7 @@ pub(super) fn providers(s: &Workspace, k: &Kit, layers: &mut Vec<El>) -> El {
                 .key("settings-provider-refresh"),
         );
     let reset_scope = scope.clone();
-    let reset = Button::new("Reset defaults")
+    let reset = Button::new("Reset")
         .variant(ButtonVariant::GhostMuted)
         .on_press(move |s: &mut Workspace| live_mut(s).app.reset_provider_options(&reset_scope))
         .build(k)
@@ -108,20 +126,28 @@ pub(super) fn providers(s: &Workspace, k: &Kit, layers: &mut Vec<El>) -> El {
         .label("Reset provider defaults")
         .help(format!("Reset {} defaults", ui::provider_name(provider)))
         .key("reset-provider-defaults");
-    let mut panel = col().w_full().pt(12.0).gap(12.0).child(
-        row()
-            .w_full()
-            .flex_wrap()
-            .gaps(4.0, 12.0)
-            .center_y()
-            .child(tabs)
-            .child(status)
-            .child(row().grow(1.0).min_w(112.0).justify_end().child(reset)),
-    );
+    body = body
+        .child(
+            row()
+                .w_full()
+                .flex_wrap()
+                .gaps(4., 8.)
+                .center_y()
+                .justify_between()
+                .pb(8.)
+                .child(tabs)
+                .child(
+                    status
+                        .child(el().w(1.).h(14.).fill(k.c.border_weak).a11y_hidden())
+                        .child(reset),
+                ),
+        )
+        .child(ui::divider(k));
     if let Some(error) = notice {
-        panel = panel.child(
+        body = body.child(
             ui::caption(error, k)
                 .w_full()
+                .pt(12.)
                 .color(k.c.danger.fg)
                 .selectable(true)
                 .role("alert"),
@@ -173,7 +199,8 @@ pub(super) fn providers(s: &Workspace, k: &Kit, layers: &mut Vec<El>) -> El {
     )
     .label("Default reasoning effort")
     .build(k, layers);
-    let agent = (provider == Provider::OpenCode).then(|| {
+    let model = model_picker.trigger(k);
+    if provider == Provider::OpenCode {
         let agent_scope = scope.clone();
         let mut agents = vec!["Provider default".into()];
         if let Some(choices) = choices {
@@ -192,13 +219,32 @@ pub(super) fn providers(s: &Workspace, k: &Kit, layers: &mut Vec<El>) -> El {
         )
         .option_label(agent_option_label)
         .build(k, layers);
-        field("Agent", picker, None, k)
-    });
-    panel = panel.child(model_row(
-        agent,
-        field("Model", model_picker.trigger(k), favorite, k),
-        Some(field("Reasoning effort", effort, None, k)),
-    ));
+        body = body.child(
+            model_row(
+                field("Agent", picker, None, k),
+                field("Model", model, favorite, k),
+                Some(field("Reasoning effort", effort, None, k)),
+            )
+            .pt(14.),
+        );
+        if let Some(choices) = choices {
+            body = body.child(subagents(s, &scope, choices, k, layers));
+        }
+    } else {
+        body = body
+            .child(setting_row(
+                "Model",
+                "",
+                row()
+                    .center_y()
+                    .gap(6.)
+                    .children(favorite)
+                    .child(model.w(MODEL_WIDTH)),
+                k,
+            ))
+            .child(ui::divider(k))
+            .child(setting_row("Reasoning effort", "", effort, k));
+    }
     if provider == Provider::Codex
         && caelum_core::remote::native::checkout_id(&scope.project).is_some()
     {
@@ -208,7 +254,7 @@ pub(super) fn providers(s: &Workspace, k: &Kit, layers: &mut Vec<El>) -> El {
             .map(|p| p.label().to_owned())
             .collect();
         let current = options.permissions.unwrap_or_default().label();
-        panel = panel.child(setting_row(
+        body = body.child(ui::divider(k)).child(setting_row(
             "Permissions",
             "Approval and sandbox policy for Codex in this VM",
             picker(
@@ -231,14 +277,7 @@ pub(super) fn providers(s: &Workspace, k: &Kit, layers: &mut Vec<El>) -> El {
             k,
         ));
     }
-    if provider == Provider::OpenCode
-        && let Some(choices) = choices.filter(|c| !c.subagents.is_empty())
-    {
-        panel = panel
-            .child(ui::divider(k).mt(4.0))
-            .child(subagents(s, &scope, choices, k, layers));
-    }
-    body.child(panel)
+    body
 }
 
 fn field(title: &str, control: El, action: Option<El>, k: &Kit) -> El {
@@ -255,22 +294,35 @@ fn field(title: &str, control: El, action: Option<El>, k: &Kit) -> El {
                 .child(ui::caption(title, k))
                 .children(action),
         )
-        .child(control.w_full())
+        .child(model_control(control).w_full())
+}
+
+fn narrow_columns() -> bool {
+    rune::memo::window_layout("settings-page").is_some_and(|r| r[2] < 800.)
+}
+
+fn model_control(control: El) -> El {
+    let control = control.h(34.);
+    if narrow_columns() {
+        control.px(6.).gap(4.)
+    } else {
+        control.px(10.)
+    }
 }
 
 // Size the columns independently of picker padding and reserve the effort slot
 // even when a subagent inherits its parent's model.
-fn model_row(agent: Option<El>, model: El, effort: Option<El>) -> El {
+fn model_row(agent: El, model: El, effort: Option<El>) -> El {
     row()
         .w_full()
-        .gap(12.0)
+        .gap(if narrow_columns() { 8. } else { 12. })
         .center_y()
-        .children(agent.map(|a| a.grow(1.0).min_w(112.0)))
+        .child(agent.grow(1.0).min_w(132.0))
         .child(model.w(MODEL_WIDTH).shrink())
         .child(
             col()
                 .grow(1.0)
-                .min_w(136.0)
+                .min_w(124.0)
                 .max_w(MODEL_WIDTH)
                 .children(effort.map(|e| e.w_full())),
         )
@@ -311,108 +363,133 @@ fn subagents(
     k: &Kit,
     layers: &mut Vec<El>,
 ) -> El {
-    let enabled = choices
-        .subagents
-        .iter()
-        .any(|a| a.id == caelum_core::opencode::ORCHESTRATOR_AGENT_ID);
-    let mut toggle = ui::segmented_track()
-        .label("Orchestrator subagent")
-        .description("Run parallel workers in one turn");
-    for (label, value) in [("Off", false), ("On", true)] {
-        let scope = scope.clone();
-        toggle = toggle.child(
-            ui::segment(label, enabled == value, k)
-                .on_press(move |s: &mut Workspace| {
-                    let l = live_mut(s);
-                    l.app.set_orchestrator_preset(scope.clone(), value);
-                    l.schedule();
-                })
-                .key(format!("settings-orchestrator-{}", label.to_lowercase())),
-        );
-    }
-    let mut body = col().w_full().gap(10.0).child(
-        row()
-            .w_full()
-            .center_y()
-            .justify_between()
-            .child(
-                text("Subagents")
-                    .font(k.ty.ui_medium)
-                    .color(k.c.text_base)
-                    .role("group")
-                    .label("Subagent models")
-                    .focusable(true)
-                    .focus_ring(1.0, 0.0, k.c.border_focus)
-                    .key("settings-subagent-models"),
-            )
-            .child(
-                row()
-                    .center_y()
-                    .gap(8.0)
-                    .key(row_key("Orchestrator subagent"))
-                    .child(ui::caption("Orchestrator", k).help("Run parallel workers in one turn"))
-                    .child(toggle),
-            ),
+    let mut body = col().w_full().pt(24.).child(
+        text("Subagents")
+            .font(crate::theme::section_title())
+            .color(k.c.text_base)
+            .role("group")
+            .label("Subagent models")
+            .focusable(true)
+            .focus_ring(1.0, 0.0, k.c.border_focus)
+            .key("settings-subagent-models")
+            .mb(10.),
     );
+    let mut orchestrator = None;
     for subagent in &choices.subagents {
-        let name = agent_label(&subagent.name);
-        let model = subagent
-            .model
-            .as_deref()
-            .and_then(|id| choices.models.iter().find(|m| m.id == id));
-        let subagent_scope = scope.clone();
-        let subagent_id = subagent.id.clone();
-        let mut select = Select::new::<&str>(format!("settings-subagent-{}", subagent.id), &[])
-            .appearance(SelectAppearance::Field)
-            .current(subagent.model.as_deref())
-            .placeholder("Inherit parent model")
-            .label(format!("{name} subagent model"))
-            .open(live(s).models.is_open_for_subagent(scope, &subagent.id))
-            .on_toggle(move |s: &mut Workspace| {
-                crate::models::open_subagent(s, subagent_scope.clone(), subagent_id.clone());
-            });
-        if let Some(model) = model {
-            select = select.display(&model.name);
+        if subagent.id == ORCHESTRATOR_AGENT_ID {
+            orchestrator = Some(subagent);
+            continue;
         }
-        let effort = subagent.model.as_ref().and_then(|id| {
-            if subagent.effort.is_none() && model.is_none_or(|m| m.efforts.is_empty()) {
-                return None;
-            }
-            let scope = scope.clone();
-            let agent = subagent.id.clone();
-            let id = id.clone();
-            Some(
-                effort_field(
-                    s,
-                    &format!("settings-subagent-effort-{}", subagent.id),
-                    model,
-                    subagent.effort.as_deref(),
-                    move |s, effort| {
-                        let l = live_mut(s);
-                        l.app.set_subagent_model(
-                            scope.clone(),
-                            agent.clone(),
-                            Some(id.clone()),
-                            effort,
-                        );
-                        l.schedule();
-                    },
-                )
-                .label(format!("{name} subagent effort"))
-                .build(k, layers),
-            )
-        });
+        let name = agent_label(&subagent.name);
         let label = text(name)
             .font(crate::theme::row_title(k))
             .color(k.c.text_base)
             .help_when_truncated(name)
             .truncate();
-        body = body.child(
-            model_row(Some(label), select.trigger(k), effort)
-                .key(format!("settings-subagent-row-{}", subagent.id))
-                .role("group")
-                .label(name),
-        );
+        body = body
+            .child(ui::divider(k))
+            .child(subagent_row(s, scope, choices, subagent, label, k, layers));
     }
-    body
+
+    // The preset owns a row even while disabled, so toggling it never moves
+    // the other agents or replaces the focused switch.
+    let enabled = orchestrator.is_some();
+    let target = scope.clone();
+    let toggle = Switch::new(enabled)
+        .flat()
+        .label("Orchestrator subagent")
+        .hide_label()
+        .on_toggle(move |s: &mut Workspace| {
+            let l = live_mut(s);
+            l.app.set_orchestrator_preset(target.clone(), !enabled);
+            l.schedule();
+        })
+        .build(k)
+        .help("Run parallel workers in one turn")
+        .key("settings-orchestrator-switch");
+    let label = row()
+        .center_y()
+        .gap(8.)
+        .key(row_key("Orchestrator subagent"))
+        .child(
+            text("Orchestrator")
+                .font(crate::theme::row_title(k))
+                .color(k.c.text_base),
+        )
+        .child(toggle);
+    body.child(ui::divider(k)).child(match orchestrator {
+        Some(agent) => subagent_row(s, scope, choices, agent, label, k, layers),
+        None => row()
+            .key("settings-subagent-row-orchestrator")
+            .center_y()
+            .min_h(44.)
+            .child(label),
+    })
+}
+
+fn subagent_row(
+    s: &Workspace,
+    scope: &Scope,
+    choices: &ProviderChoices,
+    subagent: &SubagentChoice,
+    label: El,
+    k: &Kit,
+    layers: &mut Vec<El>,
+) -> El {
+    let name = agent_label(&subagent.name);
+    let model = subagent
+        .model
+        .as_deref()
+        .and_then(|id| choices.models.iter().find(|m| m.id == id));
+    let subagent_scope = scope.clone();
+    let subagent_id = subagent.id.clone();
+    let mut select = Select::new::<&str>(format!("settings-subagent-{}", subagent.id), &[])
+        .current(subagent.model.as_deref())
+        .placeholder("Inherit parent model")
+        .label(format!("{name} subagent model"))
+        .open(live(s).models.is_open_for_subagent(scope, &subagent.id))
+        .on_toggle(move |s: &mut Workspace| {
+            crate::models::open_subagent(s, subagent_scope.clone(), subagent_id.clone());
+        });
+    if let Some(model) = model {
+        select = select.display(&model.name);
+    }
+    let effort = subagent.model.as_ref().and_then(|id| {
+        if subagent.effort.is_none() && model.is_none_or(|m| m.efforts.is_empty()) {
+            return None;
+        }
+        let scope = scope.clone();
+        let agent = subagent.id.clone();
+        let id = id.clone();
+        Some(
+            effort_field(
+                s,
+                &format!("settings-subagent-effort-{}", subagent.id),
+                model,
+                subagent.effort.as_deref(),
+                move |s, effort| {
+                    let l = live_mut(s);
+                    l.app.set_subagent_model(
+                        scope.clone(),
+                        agent.clone(),
+                        Some(id.clone()),
+                        effort,
+                    );
+                    l.schedule();
+                },
+            )
+            .appearance(SelectAppearance::Inline)
+            .label(format!("{name} subagent effort"))
+            .build(k, layers),
+        )
+    });
+    model_row(
+        label,
+        model_control(select.trigger(k)),
+        effort.map(model_control),
+    )
+    .min_h(44.)
+    .key(format!("settings-subagent-row-{}", subagent.id))
+    .role("group")
+    .label(name)
 }

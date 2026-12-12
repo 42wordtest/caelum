@@ -21,8 +21,8 @@ pub use excerpt::excerpt;
 pub use excerpt::latest_assistant_message;
 pub use excerpt::latest_message;
 pub use progress::TurnPreview;
-pub(crate) use tool_hint::tool_detail;
 pub use tool_hint::{running_step, tool_action};
+pub(crate) use tool_hint::{tool_detail, tool_diagnostic};
 pub use turn_context::{completed_at, relative, steering, turn_prompt, turn_start};
 pub use turn_summary::{turn_summary, TurnCheck, TurnFile, TurnSummary};
 
@@ -410,16 +410,17 @@ impl Tool {
             value => serde_json::to_string_pretty(&value).unwrap_or_default(),
         };
         let state = entry_outcome(entry);
-        let output = if name == "Run" {
-            hide_shell_ids(&entry.output)
-        } else {
-            entry.output.clone()
+        let visible = |text: &str| {
+            if state == Outcome::Failure && tool_diagnostic(text) {
+                String::new()
+            } else if name == "Run" {
+                hide_shell_ids(text)
+            } else {
+                text.to_owned()
+            }
         };
-        let error = if name == "Run" {
-            hide_shell_ids(&entry.error)
-        } else {
-            entry.error.clone()
-        };
+        let output = visible(&entry.output);
+        let error = visible(&entry.error);
         let (summary, command) = tool_hint::heading(&name, summary);
         Self {
             name,

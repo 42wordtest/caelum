@@ -70,12 +70,7 @@ fn opencode_subagents(s: &Workspace) -> bool {
     let Some(scope) = scope(s) else {
         return false;
     };
-    opencode_project(s)
-        && live(s)
-            .app
-            .choices
-            .get(&scope)
-            .is_some_and(|choices| !choices.subagents.is_empty())
+    opencode_project(s) && live(s).app.choices.contains_key(&scope)
 }
 
 fn selected_model(s: &Workspace) -> bool {
@@ -304,7 +299,7 @@ const SEARCH_ENTRIES: &[SearchEntry] = &[
         page: Page::Providers,
         title: "Orchestrator subagent",
         terms: "providers subagent orchestrator parallel workers",
-        target: Target::Row("settings-orchestrator-on"),
+        target: Target::Row("settings-orchestrator-switch"),
         available: Some(opencode_subagents),
     },
     SearchEntry {
