@@ -48,6 +48,12 @@ fn session_search_navigates_distant_results_without_switching_until_enter() {
     assert!(rt.find("session-search-clear").is_none());
     fill(&mut rt, "session-search", "  historical   rune  ");
     assert!(element(&rt, "live-session-6").item_selected);
+    let first_y = element(&rt, "live-session-6").rect[1];
+    rt.update(|s, _| {
+        live_mut(s).app.sessions[7].last_activity = Some(1_900_000_000_000);
+    });
+    advance(&mut rt, 0.3);
+    assert_eq!(element(&rt, "live-session-6").rect[1], first_y);
     key(&mut rt, Key::Down, Mods::default());
     advance(&mut rt, 0.2);
     assert!(element(&rt, "live-session-7").item_selected);

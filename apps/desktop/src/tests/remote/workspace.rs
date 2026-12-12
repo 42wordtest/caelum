@@ -343,6 +343,32 @@ fn composer_tracks_the_exact_run_through_queue_tool_stream_stop_and_completion()
     let id = "checkout-example";
     let status = |rt: &Runtime<Workspace>| element(rt, "remote-turn-status").label.unwrap();
     assert_eq!(status(&rt), "Running cargo…");
+    let target = element(&rt, "composer-target");
+    assert!(
+        rt.elements()
+            .iter()
+            .any(|e| e.path.starts_with(&target.path)
+                && e.text.as_deref() == Some("VM · dev-01")
+                && !e.text_cut)
+    );
+    let tab = rt
+        .elements()
+        .into_iter()
+        .find(|e| !e.exiting && e.key.as_deref().is_some_and(|key| key.starts_with("t-vm-")))
+        .unwrap();
+    rt.pointer_move(tab.rect[0] + 40., tab.rect[1] + 14.);
+    advance(&mut rt, 1.);
+    let (preview, _) = rt.help_tooltip().unwrap();
+    for field in [
+        "caelum",
+        "dev-01",
+        "feat/remote-checkout",
+        "OpenCode",
+        "Running cargo…",
+    ] {
+        assert!(preview.contains(field), "{field}: {preview}");
+    }
+    rt.pointer_move(0., 0.);
     assert!(
         element(&rt, "composer-target")
             .help

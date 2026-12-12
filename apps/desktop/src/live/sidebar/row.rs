@@ -22,7 +22,8 @@ pub(super) struct Child {
 }
 
 pub(super) struct Card<'a> {
-    pub glyph: Option<El>,
+    pub grouped: bool,
+    pub unread: bool,
     pub indicator_help: &'a str,
     pub child: Option<Child>,
     pub owner: Option<&'a str>,
@@ -74,43 +75,50 @@ fn trailing(age: &str, actions: Option<(El, bool)>, k: &Kit) -> El {
 impl Card<'_> {
     pub fn build(mut self, k: &Kit, selected: bool, position: usize, count: usize) -> El {
         let title = ui::tabs::title_line(self.title);
-        let heading = row()
-            .w_full()
-            .gap(GUTTER)
-            .center_y()
-            .child(
-                row()
-                    .size(GLYPH, 20.)
-                    .center()
-                    .help(self.indicator_help)
-                    .help_above()
-                    .children(self.mark.take())
-                    .children(self.glyph.take()),
-            )
-            .child(
-                text(title)
-                    .font(rune::TextStyle {
-                        weight: if selected {
-                            600.0
-                        } else {
-                            k.ty.ui_medium.weight
-                        },
-                        ..crate::theme::row_title(k)
-                    })
-                    .color(k.c.text_base)
-                    .truncate()
-                    .help_when_truncated(title)
-                    .help_side(Side::Right)
-                    .min_w(0.0)
-                    .grow(1.0),
-            );
-        let content = if self.child.is_none()
+        let compact = self.child.is_none()
             && self.owner.is_none()
             && self.detail.is_empty()
             && self.machine.is_none()
             && self.pull_request.is_none()
-            && self.status.is_none()
-        {
+            && self.status.is_none();
+        // In a project section the guide doubles as the activity column.
+        // A status change must not move the title or compete with its width.
+        let mut heading = row().w_full().gap(GUTTER).center_y();
+        let indicator = row()
+            .size(GLYPH, 20.)
+            .center()
+            .help(self.indicator_help)
+            .help_above();
+        if self.grouped {
+            if let Some(mark) = self.mark.take() {
+                heading = heading.child(
+                    indicator
+                        .absolute(-19., if compact { 6. } else { 0. })
+                        .fill(k.c.bg_deep)
+                        .child(mark),
+                );
+            }
+        } else {
+            heading = heading.child(indicator.children(self.mark.take()));
+        }
+        let heading = heading.child(
+            text(title)
+                .font(rune::TextStyle {
+                    weight: if selected || self.unread {
+                        600.0
+                    } else {
+                        k.ty.ui_medium.weight
+                    },
+                    ..crate::theme::row_title(k)
+                })
+                .color(k.c.text_base)
+                .truncate()
+                .help(format!("{title}\n{}", self.indicator_help))
+                .help_side(Side::Right)
+                .min_w(0.0)
+                .grow(1.0),
+        );
+        let content = if compact {
             heading.h(32.).child(trailing(self.age, self.actions, k))
         } else {
             col()
@@ -181,7 +189,7 @@ impl Card<'_> {
             2.0
         };
         let mut meta = row().w_full().h(16.0).gap(gap).center_y().pl(
-            if self.machine.is_some() || child || leading_pr {
+            if self.grouped || self.machine.is_some() || child || leading_pr {
                 0.
             } else {
                 GLYPH + GUTTER
@@ -234,7 +242,7 @@ impl Card<'_> {
             }))
             .children(separate_status.then(separator))
             .children(self.pull_request.map(|pr| {
-                if leading_pr {
+                if leading_pr && !self.grouped {
                     pr.pl(1.).gap(GUTTER + 1.)
                 } else {
                     pr

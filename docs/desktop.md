@@ -4,8 +4,9 @@
 
 Open a project with **⌘O** or `caelum /path/to/project`. The
 [project switcher](design/previews/rune-dark-project-switcher-small.png) above
-the session list shows the selected project’s name, or **General** for a chat
-without a project. Choose a project name to resume its main checkout. Click
+the session list reads **All projects** when the list is grouped by project.
+In a single project it shows the project name, or **General** for unbound chats.
+Choose a project name to resume its main checkout. Click
 the count on the right to reveal its worktrees and VMs, or
 [search by branch](design/previews/rune-light-project-switcher-search-small.png)
 without expanding the project.
@@ -34,7 +35,9 @@ Pinned sessions come first and show their project names. Other sessions,
 including those on worktrees and VMs, sit under
 [project headings](design/previews/rune-light-session-feed.png)
 in activity order. General and standalone SSH checkouts count as groups too.
-With just one project, the headings show time periods instead.
+With just one project, the headings show time periods instead. While you browse
+with the pointer or arrow keys, activity updates in place. Automatic sorting
+resumes when you leave the list.
 
 [Drag a heading](design/previews/rune-dark-session-feed-drag-small.png), including
 **General**, or [right-click it](design/previews/rune-light-session-feed-reorder-small.png)
@@ -48,6 +51,8 @@ A check marks the selected project, even when its
 In a split, the selection follows the focused pane. Each project heading stays
 in view as you scroll through its sessions. Click it to toggle the group,
 or press Left from a session to fold the group and Right to reopen it.
+**Option-click** a heading (**Alt-click** on Linux) to fold the other projects.
+Repeat it to expand all projects. Pinned sessions stay in place.
 [Folded groups](design/previews/rune-light-overview-sidebar-folded-small.png)
 show an amber dot for work that needs attention, a spinner for running work
 or a dot for unread replies, in that order. Hover over the heading for a
@@ -64,8 +69,8 @@ switches; archived sessions keep their recorded branch.
 The [line below the title](design/previews/rune-dark-session-feed-details-small.png)
 shows what a session is doing, such as **Reading…** or **Editing…**. After you
 switch away, **Draft** marks unsent text or attachments, and **2 queued** counts
-follow-ups. Hover over the icon beside the title for the provider, selected
-model and activity. Hover over a PR number for its title and branch.
+follow-ups. A dot marks unread replies. Hover over the session title for the
+provider, selected model and activity, or a PR number for its title and branch.
 
 Sessions started with **Fix in child session** show [**Child of** and the parent
 title](design/previews/rune-dark-session-feed-child-small.png). Hover over the
@@ -93,8 +98,12 @@ the sidebar toggle to reopen the session list beside the dashboard. You can
 resize it or open Files or Terminal. Returning to the conversation restores
 the previous layout.
 
-When the titlebar fills up, scroll the tabs or open the chevron beside **+** to
-choose a thread by title, project and provider. Closing a tab keeps the session
+[Thread tabs](design/previews/rune-dark-thread-tabs.png) use the same initials
+and colours as their sidebar projects. The active tab gets more room. Pause
+over a tab to [preview its latest reply or activity](design/previews/rune-light-thread-preview-small.png)
+with the full title, checkout, branch and provider. When titles shorten, the
+[chevron beside **+**](design/previews/rune-dark-thread-switcher-small.png)
+lists the open threads. Closing a tab keeps the session
 in the sidebar. The clock beside the tabs opens **Timeline** to find a prompt
 or reply without replacing your draft.
 
@@ -140,7 +149,9 @@ Choose the model, reasoning effort and available agent in the composer. Selectin
 a session automatically loads its catalogue when missing, including after a restart.
 Effort and agent controls have distinct icons and labelled popouts with readable names,
 selected checkmarks and options to return to the model/provider default.
-The composer is docked below the transcript. Its controls share a single row
+The composer’s execution target shows the local project, SSH host or VM
+alongside the branch. Hover for the full checkout and branch in a narrow pane. In a split,
+the target follows the focused conversation. The controls share a single row
 when they fit. In narrow panes, the context meter, model, effort and send
 actions move together to a second row. Shortcut hints and full setting values appear
 in tooltips. **Stop** sits beside **Queue** while the agent is working.
@@ -169,8 +180,11 @@ Caelum remembers this choice across local, SSH and VM conversations.
 
 Each step shows its status and timing. Active labels use a quiet left-to-right
 shimmer. Expand a step to see its output and errors. The heading shows the
-command, filename or query and omits raw arguments. Successful commands show a tick, while
-non-zero exit codes remain visible. Expanded results use a flat, lightly ruled
+command, filename or query and omits raw arguments. Successful commands show a tick.
+[Multiline commands](design/previews/rune-dark-work-fold-exit-small.png) show a
+short invocation and elapsed time. Failures include the exit code when available.
+Expand a step to inspect or copy the complete command, errors and output.
+Expanded results use a flat, lightly ruled
 surface with selectable monospace text; file reads use syntax highlighting when
 the language is recognised. The open icon beside the heading opens the file.
 Each result has a copy action for its complete output, including content beyond

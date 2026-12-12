@@ -1,5 +1,36 @@
 use serde_json::Value;
 
+/// Keep the interpreter and its flags in the heading and the intact script
+/// for disclosure and copying. Bound the preview even for one very long word.
+pub(super) fn heading(name: &str, mut summary: String) -> (String, Option<String>) {
+    let cutoff = summary.char_indices().nth(180).map(|(i, _)| i);
+    if name != "Run" || (cutoff.is_none() && !summary.contains(['\n', '\r'])) {
+        if let Some(end) = cutoff {
+            summary.truncate(end);
+        }
+        return (summary, None);
+    }
+    let start = summary.trim_start();
+    let first = start[..start.floor_char_boundary(80.min(start.len()))]
+        .split(['\r', '\n'])
+        .next()
+        .unwrap_or_default();
+    let mut head = String::new();
+    for word in first.split_whitespace() {
+        if !head.is_empty() && word.starts_with(['\'', '"', '`']) {
+            break;
+        }
+        if !head.is_empty() {
+            head.push(' ');
+        }
+        head.push_str(word);
+        if matches!(word, "-c" | "-e" | "-lc" | "--eval") {
+            break;
+        }
+    }
+    (format!("{head} …"), Some(summary))
+}
+
 pub(super) fn executable(command: &str) -> Option<&str> {
     let word = command.split_whitespace().next()?;
     if !word

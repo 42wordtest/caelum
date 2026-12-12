@@ -5,7 +5,7 @@ use caelum_core::application::{
 };
 use rune::{El, Key, KeyEvent, TextStyle, Tx, el, icon, row, text};
 use rune_kit::Kit;
-use std::collections::{HashMap, HashSet};
+use std::collections::HashMap;
 
 const DAY_MS: u64 = 86_400_000;
 pub(super) const PROJECT_HEIGHT: f32 = 32.;
@@ -118,20 +118,6 @@ impl Feed {
     }
 }
 
-fn project<'a>(app: &'a Application, session: &FeedSession) -> &'a str {
-    match session {
-        FeedSession::Local(i) => app
-            .sessions
-            .get(*i)
-            .filter(|s| !s.unbound)
-            .map(|s| app.session_group(&s.scope.project)),
-        FeedSession::Vm(link) => link
-            .resolve(&app.remote.saved)
-            .map(|(c, _)| app.group_path(&c.source.project)),
-    }
-    .unwrap_or_default()
-}
-
 #[derive(Clone, Hash, PartialEq, Eq)]
 pub(super) enum Item {
     Header {
@@ -234,7 +220,7 @@ pub(super) fn group_of(
     app: &Application,
     session: &FeedSession,
     archived: bool,
-    now: u64,
+    state: &super::State,
     projects: bool,
 ) -> Group {
     // Activity timestamps don't tell us when a thread was archived. Give the
@@ -243,17 +229,21 @@ pub(super) fn group_of(
         return Group::Time(Temporal::Archived);
     }
     let pinned = matches!(session, FeedSession::Local(index) if app.sessions.get(*index).is_some_and(|s| s.pinned));
-    if projects && !pinned {
-        Group::Project(project(app, session).into())
+    if pinned {
+        Group::Time(Temporal::Pinned)
+    } else if projects {
+        Group::Project(session.project_group(app).unwrap_or_default().into())
     } else {
-        Group::Time(temporal(pinned, session.last_activity(app), now))
+        Group::Time(
+            state
+                .navigation
+                .time(session)
+                .unwrap_or_else(|| temporal(session.last_activity(app), state.displayed_at())),
+        )
     }
 }
 
-fn temporal(pinned: bool, at: Option<u64>, now: u64) -> Temporal {
-    if pinned {
-        return Temporal::Pinned;
-    }
+pub(super) fn temporal(at: Option<u64>, now: u64) -> Temporal {
     let Some(at) = at else {
         return Temporal::Earlier;
     };
@@ -275,10 +265,8 @@ pub(super) fn build(
     app: &Application,
     rows: Vec<FeedSession>,
     archived: bool,
-    now: u64,
     project_order: Option<&[String]>,
-    collapsed: &HashSet<Group>,
-    selected: Option<&FeedSession>,
+    state: &super::State,
 ) -> Vec<Item> {
     // Pinned work stays first. Seed manual slots before adding new families
     // in activity order. Empty buckets don't produce headings.
@@ -294,7 +282,7 @@ pub(super) fn build(
         }
     }
     for session in rows {
-        let i = match group_of(app, &session, archived, now, project_order.is_some()) {
+        let i = match group_of(app, &session, archived, state, project_order.is_some()) {
             Group::Time(time) => time.index(),
             Group::Project(path) => *indices.entry(path.clone()).or_insert_with(|| {
                 buckets.push((Group::Project(path), Vec::new()));
@@ -308,11 +296,11 @@ pub(super) fn build(
         if sessions.is_empty() {
             continue;
         }
-        let open = !collapsed.contains(&group);
+        let open = !state.collapsed.contains(&group);
         items.push(Item::Header {
             group,
             count: sessions.len(),
-            folded: (!open).then(|| Folded::new(app, &sessions, selected, archived)),
+            folded: (!open).then(|| Folded::new(app, &sessions, state.selected.as_ref(), archived)),
         });
         if open {
             items.extend(sessions.into_iter().map(Item::Thread));
@@ -498,6 +486,13 @@ pub(super) fn header(
         help.push('\n');
         help.push_str(&summary);
     }
+    if matches!(group, Group::Project(_)) {
+        help.push_str(if cfg!(target_os = "macos") {
+            "\n⌥-click to focus project or expand all"
+        } else {
+            "\nAlt-click to focus project or expand all"
+        });
+    }
     let key = group.key();
     let group = group.clone();
     k.interactive(title)
@@ -510,12 +505,35 @@ pub(super) fn header(
         .focusable(collapsed)
         .focus_ring(1.5, -1.5, k.c.border_focus)
         .on_press_tx(move |s: &mut Workspace, tx| {
-            live_mut(s).feed.set_group(group.clone(), !collapsed);
-            if !collapsed && matches!(group, Group::Project(_)) {
+            let l = live_mut(s);
+            let solo = tx.mods().alt && matches!(group, Group::Project(_));
+            if solo {
+                focus_project(l, &group);
+            } else {
+                l.feed.set_group(group.clone(), !collapsed);
+            }
+            if (solo || !collapsed) && matches!(group, Group::Project(_)) {
                 tx.scroll_into_view(group.key());
             }
         })
         .key(key)
+}
+
+fn focus_project(l: &mut Live, target: &Group) {
+    let groups: std::collections::HashSet<_> = Feed::for_view(l)
+        .rows(&l.app, "", false)
+        .iter()
+        .map(|id| group_of(&l.app, id, false, &l.feed, true))
+        .filter(|g| matches!(g, Group::Project(_)))
+        .collect();
+    let expand = groups
+        .iter()
+        .filter(|g| !l.feed.collapsed.contains(g))
+        .eq([target]);
+    for group in groups {
+        let fold = !expand && &group != target;
+        l.feed.set_group(group, fold);
+    }
 }
 
 pub(super) fn key(item: &Item, scoped: bool) -> String {
@@ -537,28 +555,12 @@ mod tests {
     #[test]
     fn temporal_groups_are_exclusive_at_day_and_recent_boundaries() {
         let now = 200 * DAY_MS + 12 * 3_600_000;
-        assert_eq!(
-            temporal(true, Some(now - 5 * DAY_MS), now),
-            Temporal::Pinned
-        );
-        assert_eq!(
-            temporal(false, Some(now - RECENT_MS), now),
-            Temporal::Recent
-        );
-        assert_eq!(
-            temporal(false, Some(now - RECENT_MS - 1), now),
-            Temporal::Today
-        );
-        assert_eq!(
-            temporal(false, Some(now - DAY_MS), now),
-            Temporal::Yesterday
-        );
-        assert_eq!(
-            temporal(false, Some(now - 2 * DAY_MS), now),
-            Temporal::Earlier
-        );
-        assert_eq!(temporal(false, None, now), Temporal::Earlier);
-        assert_eq!(temporal(false, Some(now + 60_000), now), Temporal::Recent);
+        assert_eq!(temporal(Some(now - RECENT_MS), now), Temporal::Recent);
+        assert_eq!(temporal(Some(now - RECENT_MS - 1), now), Temporal::Today);
+        assert_eq!(temporal(Some(now - DAY_MS), now), Temporal::Yesterday);
+        assert_eq!(temporal(Some(now - 2 * DAY_MS), now), Temporal::Earlier);
+        assert_eq!(temporal(None, now), Temporal::Earlier);
+        assert_eq!(temporal(Some(now + 60_000), now), Temporal::Recent);
     }
 
     #[test]
@@ -583,7 +585,9 @@ mod tests {
             .map(FeedSession::Local)
             .to_vec();
 
-        let items = build(&app, rows.clone(), false, now, None, &HashSet::new(), None);
+        let mut state = super::super::State::default();
+        state.set_display_clock(now);
+        let items = build(&app, rows.clone(), false, None, &state);
         let groups: Vec<_> = items
             .iter()
             .filter_map(|item| match item {
@@ -614,15 +618,8 @@ mod tests {
             rows
         );
 
-        let collapsed = build(
-            &app,
-            rows,
-            false,
-            now,
-            None,
-            &HashSet::from([Group::Time(Temporal::Today)]),
-            None,
-        );
+        state.set_group(Group::Time(Temporal::Today), true);
+        let collapsed = build(&app, rows, false, None, &state);
         assert!(collapsed.iter().any(|item| matches!(
             item,
             Item::Header {
@@ -635,15 +632,7 @@ mod tests {
                 .iter()
                 .any(|item| matches!(item, Item::Thread(FeedSession::Local(i)) if *i == today))
         );
-        let archived = build(
-            &app,
-            vec![FeedSession::Local(pinned)],
-            true,
-            now,
-            None,
-            &HashSet::new(),
-            None,
-        );
+        let archived = build(&app, vec![FeedSession::Local(pinned)], true, None, &state);
         assert!(!archived.iter().any(|item| matches!(
             item,
             Item::Header {

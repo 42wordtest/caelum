@@ -176,7 +176,7 @@ pub(super) fn step(s: &mut Workspace, path: &str, dir: ProjectMove) {
     if !feed.by_project(&l.app, l.panels.archived) || !search_query(&l.panels).is_empty() {
         return;
     }
-    let items = grouped(l, feed.rows(&l.app, "", false), true);
+    let items = grouped(l, feed.ordered_rows(l), true);
     let paths: Vec<_> = items
         .iter()
         .filter_map(Item::project)

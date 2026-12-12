@@ -289,6 +289,9 @@ pub fn now() -> u64 {
 pub struct Tool {
     pub name: String,
     pub summary: String,
+    /// Full, sanitized command when the heading only shows a short invocation.
+    pub command: Option<String>,
+    pub failed_exit: Option<i64>,
     pub paths: Vec<String>,
     pub patch: String,
     pub input: String,
@@ -310,7 +313,8 @@ pub(super) fn tool_label(entry: &Entry) -> &str {
         }
         EntryKind::Compaction => "Context compaction",
         _ => match entry.name.as_str() {
-            "commandExecution" | "shell" | "bash" | "execute" | "Background shell" => "Run",
+            "commandExecution" | "shell" | "bash" | "exec_command" | "execute"
+            | "Background shell" => "Run",
             "fileChange" | "apply_patch" | "edit" | "patch" | "write" => "Patch",
             "read" | "read_file" => "Read",
             "grep" | "glob" | "search" | "webSearch" | "websearch" => "Search",
@@ -374,13 +378,6 @@ impl Tool {
         {
             details.push("Background".into());
         }
-        if let Some(exit) = entry.metadata["exitCode"]
-            .as_i64()
-            .or(entry.metadata["exit"].as_i64())
-            .filter(|exit| *exit != 0)
-        {
-            details.push(format!("Exit {exit}"));
-        }
         if let Some(signal) = entry.metadata["signal"].as_str() {
             details.push(signal.into());
         }
@@ -396,7 +393,6 @@ impl Tool {
         } else {
             String::new()
         };
-        let mut remaining = input.clone();
         if matches!(name.as_str(), "Read" | "Run" | "Patch") {
             if name == "Read" {
                 for (key, label) in [("offset", "From"), ("limit", "Limit")] {
@@ -405,9 +401,9 @@ impl Tool {
                     }
                 }
             }
-            trim_tool_input(&mut remaining, &name, &patch, &summary);
+            trim_tool_input(&mut input, &name, &patch, &summary);
         }
-        let input = match remaining {
+        let input = match input {
             Value::Null => String::new(),
             Value::String(text) => text,
             value => serde_json::to_string_pretty(&value).unwrap_or_default(),
@@ -423,9 +419,12 @@ impl Tool {
         } else {
             entry.error.clone()
         };
+        let (summary, command) = tool_hint::heading(&name, summary);
         Self {
             name,
-            summary: summary.chars().take(180).collect(),
+            summary,
+            command,
+            failed_exit: entry::failed_exit(entry),
             paths,
             patch,
             input,
@@ -485,7 +484,7 @@ fn trim_tool_input(input: &mut Value, name: &str, patch: &str, summary: &str) {
                 }
                 !(matches!(key.as_str(), "command" | "cmd" | "description")
                     && value.as_str() == Some(summary)
-                    && summary.chars().count() <= 180)
+                    && (name == "Run" || summary.chars().count() <= 180))
             });
             if fields.is_empty() {
                 *input = Value::Null;
@@ -502,7 +501,7 @@ fn trim_tool_input(input: &mut Value, name: &str, patch: &str, summary: &str) {
         }
         Value::String(value)
             if (name == "Patch" && !patch.is_empty())
-                || (value == summary && summary.chars().count() <= 180) =>
+                || (value == summary && (name == "Run" || summary.chars().count() <= 180)) =>
         {
             *input = Value::Null
         }

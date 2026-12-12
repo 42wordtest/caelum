@@ -862,7 +862,13 @@ fn splitting_projects_keeps_primary_syncs_active_project_and_creates_draft_when_
     assert_eq!(l.app.active_project.as_deref(), Some(project_b.as_str()));
     assert_eq!(
         element(&rt, "sidebar-project-name").text.as_deref(),
-        Some("beta")
+        Some("All projects")
+    );
+    assert!(
+        element(&rt, "composer-target")
+            .help
+            .unwrap()
+            .contains("beta")
     );
     assert!(element(&rt, &format!("live-session-{sec_b}")).item_selected);
     assert!(!element(&rt, "live-session-0").item_selected);
@@ -880,9 +886,11 @@ fn splitting_projects_keeps_primary_syncs_active_project_and_creates_draft_when_
     let l = rt.state.live.as_ref().unwrap();
     assert_eq!(l.app.selected, Some(0));
     assert_eq!(crate::split::composer_target(l), Some(sec_b));
-    assert_eq!(
-        element(&rt, "sidebar-project-name").text.as_deref(),
-        Some("beta")
+    assert!(
+        element(&rt, "composer-target")
+            .help
+            .unwrap()
+            .contains("beta")
     );
     click(&mut rt, "live-session-0");
     assert_eq!(
@@ -916,6 +924,12 @@ fn splitting_projects_keeps_primary_syncs_active_project_and_creates_draft_when_
         assert_eq!(
             element(&rt, "sidebar-project-name").text.as_deref(),
             Some(project)
+        );
+        assert!(
+            element(&rt, "composer-target")
+                .help
+                .unwrap()
+                .contains(project)
         );
         assert!(element(&rt, &format!("live-session-{visible}")).item_selected);
         assert!(rt.find(&format!("live-session-{hidden}")).is_none());

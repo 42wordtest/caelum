@@ -178,6 +178,14 @@ fn new_session_lists_a_saved_host_without_a_checkout_and_opens_its_folder_picker
         element(&rt, "sidebar-project-name").text.as_deref(),
         Some("Devbox")
     );
+    let target = element(&rt, "composer-target");
+    assert!(
+        rt.elements()
+            .iter()
+            .any(|e| e.path.starts_with(&target.path)
+                && e.text.as_deref() == Some("SSH · Devbox")
+                && !e.text_cut)
+    );
     assert_no_boat_work(&mut rt);
 }
 
@@ -414,6 +422,15 @@ fn working_ssh_sessions_keep_the_host_visible_beside_the_status() {
         );
     }
     assert!(row.description.unwrap().contains("/srv/caelum"));
+    let tab = element(&rt, &format!("t-local-{index}"));
+    rt.pointer_move(tab.rect[0] + 40., tab.rect[1] + 14.);
+    advance(&mut rt, 1.);
+    let (preview, _) = rt.help_tooltip().unwrap();
+    assert!(
+        preview.contains("caelum · SSH build-box · /srv/caelum · main · Codex"),
+        "{preview}"
+    );
+    assert!(preview.contains("Working…"), "{preview}");
 }
 
 #[test]

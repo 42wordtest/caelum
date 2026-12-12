@@ -7,6 +7,16 @@ fn row_has(rt: &Runtime<Workspace>, index: usize, value: &str) -> bool {
     find_row_text(rt, index, value).is_some()
 }
 
+fn assert_unread(rt: &Runtime<Workspace>, index: usize) {
+    let row = element(rt, &format!("live-session-{index}"));
+    assert!(!row_has(rt, index, "Unread"));
+    assert!(row.description.unwrap().contains("Unread"));
+    assert!(rt.elements().iter().any(|e| !e.exiting
+        && e.path.starts_with(&row.path)
+        && e.visible[2..] == [6., 6.]
+        && e.fill == crate::theme::kit(true).c.text_accent));
+}
+
 #[test]
 fn narrow_rows_keep_the_project_and_queue_and_move_the_branch_to_hover() {
     let mut rt = design_runtime("sidebar-worktrees", (800., 620.));
@@ -39,12 +49,12 @@ fn pr_branch_yields_to_status_and_never_borrows_a_different_checkout_branch() {
     let label = row_text(&rt, 3, branch);
     let actions = element(&rt, "session-actions-3");
     let title = row_text(&rt, 3, "Keep keyboard focus in the editor");
-    assert!((row_text(&rt, 3, "#42").rect[0] - title.rect[0]).abs() < 1.);
+    assert!((pr.rect[0] - title.rect[0]).abs() < 1.);
     assert!(pr.rect[0] + pr.rect[2] <= label.rect[0]);
     assert!(label.rect[0] + label.rect[2] <= actions.rect[0]);
     assert!(!label.text_cut);
-    assert!(!row_has(&rt, 4, "feat/homepage"));
-    assert!(!row_text(&rt, 4, "Unread").text_cut);
+    assert!(!row_text(&rt, 4, "feat/homepage").text_cut);
+    assert_unread(&rt, 4);
 
     rt.update(|s, _| s.sidebar.set_width(200.));
     advance(&mut rt, 0.3);
@@ -133,7 +143,7 @@ fn folded_groups_surface_hidden_activity_and_resume_the_selected_session() {
         advance(&mut rt, 0.3);
         assert!(marker(&rt).is_empty());
         assert!(element(&rt, "live-session-0").focused);
-        assert!(!row_text(&rt, 2, "Unread").text_cut);
+        assert_unread(&rt, 2);
     }
 }
 
@@ -166,7 +176,7 @@ fn background_queue_counts_both_lanes_and_keeps_activity_on_the_indicator() {
     rt.pointer_move(row.rect[0] + 14., row.rect[1] + 14.);
     advance(&mut rt, 1.);
     let (help, bounds) = rt.help_tooltip().unwrap();
-    assert!(bounds[1] + bounds[3] <= row.rect[1]);
+    assert!(bounds[0] >= row.rect[0] + row.rect[2] || bounds[1] + bounds[3] <= row.rect[1]);
     for detail in ["Codex", "GPT-5.4", "Patch…", "3 queued"] {
         assert!(help.contains(detail), "missing {detail}: {help}");
         assert!(row.description.as_ref().unwrap().contains(detail));
@@ -208,5 +218,6 @@ fn a_draft_follows_its_session_and_includes_attachment_only_messages() {
     assert!(row_has(&rt, 0, "Draft"));
     rt.update(|s, _| live_mut(s).app.sessions[0].unread = true);
     advance(&mut rt, 0.2);
-    assert!(row_has(&rt, 0, "Unread") && !row_has(&rt, 0, "Draft"));
+    assert_unread(&rt, 0);
+    assert!(!row_has(&rt, 0, "Draft"));
 }

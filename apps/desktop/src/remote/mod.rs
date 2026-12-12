@@ -44,6 +44,7 @@ pub(crate) use personal::switching as ssh_target;
 pub(crate) use picker::{open, picker};
 pub(crate) use scene::scene;
 pub(crate) use sidebar::{finish_removals, removal, request_removal};
+pub(crate) use status::thread_activity;
 pub(crate) use threads::new_boat_conversation;
 pub(crate) use threads::start as new_session;
 pub(crate) use threads::start_displayed as new_thread;

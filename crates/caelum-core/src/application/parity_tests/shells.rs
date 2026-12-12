@@ -30,7 +30,8 @@ fn background_shell_completion_renders_output_live_and_after_history_refresh() {
         assert!(entry.background() && entry.complete());
         assert!(presentation::entry_visible(entry));
         let tool = presentation::Tool::from_entry(entry, 9000);
-        assert_eq!(tool.summary, command);
+        assert_eq!(tool.summary, "printf …");
+        assert_eq!(tool.command.as_deref(), Some(command));
         assert_eq!(tool.output, output);
         assert_eq!(tool.outcome, presentation::Outcome::Success);
         assert_eq!(tool.details, ["Background"]);
@@ -55,7 +56,8 @@ fn shell_completion_keeps_failure_timing_and_cannot_be_reopened_by_a_late_start(
     let tool = presentation::Tool::from_entry(entry, 9000);
     assert_eq!(tool.output, "test failed");
     assert_eq!(tool.outcome, presentation::Outcome::Failure);
-    assert_eq!(tool.details, ["Background", "Exit 101"]);
+    assert_eq!(tool.details, ["Background"]);
+    assert_eq!(tool.failed_exit, Some(101));
     assert_eq!(tool.timing, "1.5s");
     assert!(!conversation.working());
 }

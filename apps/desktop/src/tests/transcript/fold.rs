@@ -268,12 +268,9 @@ fn failures_stay_visible_beside_a_group() {
         }),
         "the failed tool error must stay expanded"
     );
-    assert!(
-        failed
-            .elements()
-            .iter()
-            .any(|element| { !element.exiting && element.text.as_deref() == Some("Exit 101") })
-    );
+    assert!(failed.elements().iter().any(|element| {
+        !element.exiting && element.text.as_deref() == Some("Failed · exit 101")
+    }));
 }
 
 fn assert_exit_only_failure(rt: &Runtime<Workspace>) {
@@ -285,19 +282,23 @@ fn assert_exit_only_failure(rt: &Runtime<Workspace>) {
     assert_eq!(run.status(), "completed");
     assert!(run.error.is_empty());
     assert_eq!(run.metadata["exit"].as_i64(), Some(1));
-    assert_eq!(
-        element(rt, "tool-0-opencode-tool-run")
-            .description
-            .as_deref(),
-        Some("Failed")
+    let header = element(rt, "tool-0-opencode-tool-run");
+    assert_eq!(header.description.as_deref(), Some("Failed · exit 1"));
+    assert_eq!(header.label.as_deref(), Some("Run python3 -c …"));
+    assert!(header.rect[3] < 40.);
+    assert!(visible_text(rt, "Failed · exit 1") && visible_text(rt, "48.0s"));
+    assert!(
+        rt.find("tool-output-0-opencode-tool-run-Command-text")
+            .is_none()
     );
-    assert!(visible_text(rt, "Exit 1"));
     assert!(!visible_text(rt, "17 passed; 1 failed"));
 }
 
 #[test]
 fn exit_only_completed_tools_show_failure_details_and_output_in_both_modes() {
     let mut normal = design_runtime("work-fold-exit", (1280.0, 1000.0));
+    let clipboard = rune::clipboard::memory();
+    normal.use_clipboard(&clipboard);
     assert_exit_only_failure(&normal);
     for tool in ["read", "run", "patch"] {
         assert!(
@@ -313,6 +314,10 @@ fn exit_only_completed_tools_show_failure_details_and_output_in_both_modes() {
         Some(true)
     );
     assert!(visible_text(&normal, "17 passed; 1 failed"));
+    click(&mut normal, "tool-output-0-opencode-tool-run-Command-copy");
+    let command = clipboard.text().unwrap();
+    assert!(command.starts_with("python3 -c 'import subprocess\n"));
+    assert!(command.ends_with("\nraise SystemExit(result.returncode)'"));
 
     let mut peaceful = design_runtime("work-fold-exit", (1280.0, 1000.0));
     click(&mut peaceful, "peaceful-mode-toggle");

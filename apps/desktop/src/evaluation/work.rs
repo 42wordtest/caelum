@@ -57,6 +57,7 @@ pub(super) fn fold(s: &mut Workspace, name: &str) {
             .find(|entry| entry.id == "opencode-tool-run")
             .unwrap();
         run.error.clear();
+        run.input = json!({"command":"python3 -c 'import subprocess\nresult = subprocess.run([\"cargo\", \"test\", \"retry\"])\nraise SystemExit(result.returncode)'"}).to_string();
         run.metadata["exit"] = 1.into();
         run.output = "test result: FAILED. 17 passed; 1 failed".into();
     }

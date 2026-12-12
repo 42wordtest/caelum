@@ -1,5 +1,6 @@
 //! Caelum's shared visual vocabulary, used by live views and deterministic previews.
 mod composer;
+pub(crate) mod markdown;
 pub(crate) mod navigation;
 pub(crate) mod picker;
 mod prompt;

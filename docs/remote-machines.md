@@ -75,8 +75,8 @@ credentials and model access are configured on the VM.
 
 When the checkout says **OpenCode runner ready**, Caelum opens an OpenCode
 session directly on the remote checkout (and selecting the VM from the sidebar
-or **New session** opens straight into that OpenCode lane). **Local → Remote VM…**
-also supports handing off a local conversation to an OpenCode VM.
+or **New session** opens straight into that OpenCode lane). Choose **Remote VM…**
+in the composer’s execution target menu to hand off a local conversation.
 
 ![Ready Boat runner with the Open OpenCode session action](design/previews/rune-dark-remote-runner-small.png)
 
@@ -195,11 +195,11 @@ drops, click **Reconnect** beside the status to retry that checkout.
 
 ### Switch a project between your laptop and a host
 
-In **Home** with a Git project selected, or in a project conversation, click
-**Local** beneath the composer and choose the machine. Caelum opens the matching
-checkout in that pane. Click the machine name and choose **Local machine** to
-return to the exact worktree you started from. If that worktree is closed or
-unavailable, **Local machine** opens **General**.
+In a project conversation, click the project and branch in the composer.
+On **Home**, select a Git project and click **Local**. Choose the SSH machine
+to open the matching checkout in that pane. Click the machine name and choose
+**Local machine** to return to the exact worktree you started from. If that
+worktree is closed or unavailable, **Local machine** opens **General**.
 
 | Choose a machine | Work on the host |
 | --- | --- |
@@ -315,8 +315,9 @@ environments, or follow the size restriction in the error. See [Boat key scopes]
 
 ## Continue a local session on a VM
 
-Click **Local → Remote VM…** beneath the composer. On Home, choose the draft
-or a recent session; in a conversation, the handoff uses that composer’s session.
+Open the composer’s execution target menu and choose **Remote VM…**.
+On Home, choose the draft or a recent session. In a conversation, the handoff
+uses that composer’s session.
 Finish any active local turn and queued prompts first.
 
 For a handoff, Caelum checks the session’s exact worktree (or Home’s chosen

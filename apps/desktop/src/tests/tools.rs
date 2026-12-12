@@ -268,7 +268,7 @@ fn tool_details_are_output_first_and_keep_failures_visible() {
     assert!(rt.state.inspector.is_open());
     let mut failed = design_runtime("tool-failure", (800.0, 620.0));
     for label in [
-        "Exit 101",
+        "Failed · exit 101",
         "A workspace test failed. Open the output for details.",
     ] {
         assert!(

@@ -180,18 +180,13 @@ pub(super) fn view(
     } else if progress {
         let short = activity.as_ref().and_then(|a| a.compact).unwrap_or(status);
         (!crowded_pr).then_some((short, status, ink, None))
-    } else if !status.is_empty() {
+    } else if !status.is_empty() && status != "Unread" {
         Some((status, status, ink, None))
     } else if session.archived() && l.commands.sessions.is_some() {
         Some(("Archived", "Archived", k.c.text_muted, None))
     } else {
         None
     };
-    let glyph = mark.is_none().then(|| {
-        icon(ui::provider_glyph(session.scope.provider), 14.0)
-            .color(k.c.icon_muted)
-            .a11y_hidden()
-    });
     let age = super::age(session.last_activity, l.feed.displayed_at()).0;
     let provider = super::row::provider_help(
         session.scope.provider.name(),
@@ -251,7 +246,7 @@ pub(super) fn view(
     } else {
         let root = app.group_path(path);
         let project = crate::checkouts::project_name(app, root);
-        let branch = app.session_branch(session).unwrap_or("No branch");
+        let branch = app.session_branch(session).unwrap_or_default();
         let detail = if (narrow && !projects && badge.is_some())
             || (pull_request.is_some() && (narrow || review.is_none_or(|(_, head)| head != branch)))
         {
@@ -269,7 +264,11 @@ pub(super) fn view(
         (
             show_project.then_some(project),
             detail,
-            format!("{project}, {branch}"),
+            if branch.is_empty() {
+                project.to_owned()
+            } else {
+                format!("{project}, {branch}")
+            },
         )
     };
     let child = child_source.map(|source| {
@@ -324,7 +323,8 @@ pub(super) fn view(
         description.push_str(&age);
     }
     let item = super::row::Card {
-        glyph,
+        grouped: projects,
+        unread: session.unread,
         indicator_help: &indicator_help,
         child,
         owner,

@@ -72,6 +72,11 @@ pub(super) fn status(r: &State, id: &str, c: &Checkout) -> Status {
     status_with(r, id, c, None)
 }
 
+pub(crate) fn thread_activity(r: &State, id: &str, c: &Checkout) -> Option<String> {
+    let status = status(r, id, c);
+    (status.tone != Tone::Ready).then_some(status.label)
+}
+
 pub(super) fn status_with(
     r: &State,
     id: &str,

@@ -10,10 +10,13 @@ use crate::{
     ui,
 };
 use caelum_core::{
-    application::{FeedSession, Workspace as Application},
+    application::{
+        FeedSession, Workspace as Application,
+        presentation::{excerpt, latest_assistant_message},
+    },
     remote::VmLink,
 };
-use rune::{El, Tx, icon, row};
+use rune::{El, Tx, row};
 use rune_kit::{
     ControlSize, IconButton, IconButtonVariant, Kit, glyphs,
     shell::{
@@ -109,6 +112,7 @@ pub(crate) struct Close {
 pub struct State {
     open: Vec<Open>,
     drag: TabDragState,
+    locked_wide_slot: Option<usize>,
     revealed: Option<(usize, usize, u32)>,
 }
 
@@ -177,14 +181,14 @@ impl State {
         }
     }
 
-    pub(crate) fn id_for(&self, feed: &FeedSession) -> Option<String> {
-        self.open.iter().find(|tab| tab.matches(feed)).map(Open::id)
+    fn position(&self, feed: &FeedSession) -> Option<usize> {
+        self.open.iter().position(|tab| tab.matches(feed))
     }
 
     // Reveal on selection or resize, but let the user scroll away to browse other tabs.
     pub(crate) fn reveal(&mut self, active: Option<&FeedSession>, width: f32, tx: &mut Tx) {
         let target = active
-            .and_then(|feed| self.open.iter().position(|tab| tab.matches(feed)))
+            .and_then(|feed| self.position(feed))
             .map(|index| (index, self.open.len(), width as u32));
         if self.revealed != target {
             self.revealed = target;
@@ -290,10 +294,10 @@ fn status(
     let status = match tab {
         Open::Local { index, .. } => {
             let session = l.sessions.get(*index)?;
-            if session.working() {
-                Some(TabItemStatus::Busy)
-            } else if l.needs_input(session) {
+            if l.needs_input(session) {
                 Some(TabItemStatus::Attention)
+            } else if session.working() {
+                Some(TabItemStatus::Busy)
             } else if session.error.is_some() || session.conversation.failure.notice().is_some() {
                 Some(TabItemStatus::Failed)
             } else if session.unread {
@@ -315,48 +319,167 @@ fn status(
     status.filter(|status| !active || *status == TabItemStatus::Busy)
 }
 
-fn identity(app: &Application, tab: &Open) -> (String, String) {
+fn identity<'a>(app: &'a Application, tab: &Open) -> (&'a str, &'static str) {
     match tab {
         Open::Local { index, .. } => {
             let session = &app.sessions[*index];
             (
-                title_line(session.display_title()).to_owned(),
-                ui::provider_name(session.scope.provider).to_owned(),
+                title_line(session.display_title()),
+                ui::provider_name(session.scope.provider),
             )
         }
-        Open::Vm(link) => link.resolve(&app.remote.saved).map_or_else(
-            || ("Untitled session".to_owned(), "VM".to_owned()),
-            |(_, thread)| {
-                (
-                    title_line(thread.title()).to_owned(),
-                    thread.provider.name().to_owned(),
-                )
-            },
+        Open::Vm(link) => link
+            .resolve(&app.remote.saved)
+            .map_or(("Untitled session", "VM"), |(_, thread)| {
+                (title_line(thread.title()), thread.provider.name())
+            }),
+    }
+}
+
+fn context(l: &crate::live::Live, tab: &Open) -> String {
+    match tab {
+        Open::Local { index, .. } => {
+            let session = &l.app.sessions[*index];
+            let location = crate::checkouts::session_context(l, session);
+            let path = &session.scope.project;
+            if session.unbound {
+                location
+            } else if let Some(source) = l.app.ssh_source(path) {
+                let project = crate::checkouts::project_name(&l.app, l.app.group_path(source));
+                format!("{project} · SSH {location}")
+            } else if l
+                .app
+                .native_checkout(path)
+                .is_some_and(|c| c.ssh_machine_id().is_some())
+            {
+                format!("SSH {location}")
+            } else {
+                location
+            }
+        }
+        Open::Vm(link) => link.resolve(&l.app.remote.saved).map_or_else(
+            || "VM".into(),
+            |(c, _)| crate::checkouts::vm_context(&l.app, c),
         ),
     }
 }
 
-fn item<'a>(s: &'a Workspace, k: &Kit, tab: &Open, active: bool) -> TabItem<'a, Workspace> {
+fn preview(s: &Workspace, tab: &Open, title: &str, provider: &str) -> String {
     let l = live(s);
-    let (title, provider) = identity(&l.app, tab);
-    let glyph = icon(ui::provider_glyph_named(&provider), 14.0)
-        .color(if active {
-            k.c.icon_base
-        } else {
-            k.c.icon_muted
-        })
-        .a11y_hidden();
-    let mut item = TabItem::new(tab.id(), title)
-        .status(status(&l.app, tab, active))
-        .avatar(glyph)
-        .closable(true);
-    if let Open::Local { index, .. } = tab
-        && let Some(editor) =
+    let context = context(l, tab);
+    let snippet = match tab {
+        Open::Local { index, .. } => {
+            let session = &l.app.sessions[*index];
+            crate::activity::session_activity(s, *index)
+                .map(|a| a.label)
+                .or_else(|| {
+                    session
+                        .error
+                        .as_deref()
+                        .or_else(|| {
+                            session
+                                .conversation
+                                .failure
+                                .notice()
+                                .map(|n| n.message.as_str())
+                        })
+                        .map(excerpt)
+                })
+                .or_else(|| latest_assistant_message(&session.conversation.entries))
+        }
+        Open::Vm(link) => {
+            let Some((c, t)) = link.resolve(&l.app.remote.saved) else {
+                return title.into();
+            };
+            (c.thread.editor_key(&link.checkout) == link.thread)
+                .then(|| crate::remote::thread_activity(&l.app.remote, &link.checkout, c))
+                .flatten()
+                .or_else(|| {
+                    t.lines
+                        .iter()
+                        .rev()
+                        .find(|line| line.speaker.is_assistant())
+                        .map(|line| excerpt(&line.text))
+                })
+        }
+    };
+    let mut help = format!("{title}\n{context} · {provider}");
+    if let Some(mut text) = snippet {
+        if ui::markdown::has_markup(&text) {
+            text = ui::markdown::plain_text(&text, None);
+        }
+        if text.is_empty() || text == title {
+            return help;
+        }
+        if let Some((end, _)) = text.char_indices().nth(120) {
+            let end = text[..end]
+                .rfind(' ')
+                .filter(|i| *i >= end / 2)
+                .unwrap_or(end);
+            text.truncate(end);
+            text.push('…');
+        }
+        help.push('\n');
+        help.push_str(&text);
+    }
+    help
+}
+
+struct Label<'a> {
+    tab: &'a Open,
+    title: &'a str,
+    provider: &'static str,
+    status: Option<TabItemStatus>,
+    wide: bool,
+    width: f32,
+}
+
+fn item<'a>(
+    s: &'a Workspace,
+    k: &Kit,
+    label: Label<'a>,
+    wide_width: f32,
+) -> TabItem<'a, Workspace> {
+    let l = live(s);
+    let Label {
+        tab,
+        title,
+        provider,
+        status,
+        wide,
+        ..
+    } = label;
+    let id = tab.id();
+    let badge = l
+        .feed
+        .project_badge(&l.app, tab.feed().project_group(&l.app), k)
+        .size(16., 16.);
+    let editor = match tab {
+        Open::Local { index, .. } => {
             crate::commands::rename::view(s, *index, crate::commands::rename::Place::Heading, k)
-    {
+        }
+        Open::Vm(_) => None,
+    };
+    let help = (editor.is_none()
+        && l.tabs.drag.hovered() == Some(&id)
+        && l.tabs.drag.dragging().is_none())
+    .then(|| preview(s, tab, title, provider));
+    let mut item = TabItem::new(id, title)
+        .status(status)
+        .avatar(badge)
+        .closable(true);
+    if let Some(editor) = editor {
         item = item.editor(editor);
     }
-    item
+    item.decorate(move |mut slot, _| {
+        if wide {
+            slot = slot.w(wide_width);
+        }
+        if let Some(help) = help {
+            slot = slot.help(help).help_side(rune::Side::Bottom);
+        }
+        slot
+    })
 }
 
 pub(super) fn plus(k: &Kit) -> El {
@@ -372,28 +495,83 @@ pub(super) fn plus(k: &Kit) -> El {
 
 pub(crate) fn strip(s: &Workspace, k: &Kit, viewport: Option<f32>) -> El {
     let l = live(s);
-    let active_feed = l.app.selected_feed_session();
-    let active = active_feed.as_ref().and_then(|feed| l.tabs.id_for(feed));
-    let items: Vec<_> = l
+    let count = l.tabs.open.len();
+    let selected = l
+        .app
+        .selected_feed_session()
+        .and_then(|feed| l.tabs.position(&feed));
+    let active = selected.map(|i| l.tabs.open[i].id());
+    // While Rune locks widths for successive closes, keep the extra space at
+    // the same position so the next close button lands under the pointer.
+    let wide_slot = if l.tabs.drag.dragging().is_some() {
+        None
+    } else if l.tabs.drag.width_lock.is_some() {
+        l.tabs.locked_wide_slot.filter(|&i| i < count)
+    } else {
+        selected.filter(|_| count > 1)
+    };
+    let font = rune::TextStyle {
+        weight: k.ty.ui_medium.weight,
+        tracking: 0.,
+        ..k.ty.ui_compact
+    };
+    let labels: Vec<_> = l
         .tabs
         .open
         .iter()
-        .map(|tab| {
-            let is_active = active_feed.as_ref().is_some_and(|feed| tab.matches(feed));
-            item(s, k, tab, is_active)
+        .enumerate()
+        .map(|(i, tab)| {
+            let active = selected == Some(i);
+            let (title, provider) = identity(&l.app, tab);
+            let status = status(&l.app, tab, active);
+            // Rune reserves the close slot and a 16pt fade on active and marked tabs.
+            let width = rune::text::measure(title, &[], font, None).0
+                + if active || status.is_some() { 74. } else { 38. };
+            Label {
+                tab,
+                title,
+                provider,
+                status,
+                wide: wide_slot == Some(i),
+                width,
+            }
         })
         .collect();
     const MIN_WIDTH: f32 = 132.0;
     const GAP: f32 = 3.0;
-    // Leave the native close target intact, but use empty drag space for long titles.
-    let max_width = if let [tab] = l.tabs.open.as_slice() {
-        let (title, _) = identity(&l.app, tab);
-        (rune::text::measure(&title, &[], k.ty.ui_medium, None).0 + 64.).clamp(168., 520.)
+    let max_width = if let [label] = labels.as_slice() {
+        label.width.clamp(168., 520.)
     } else {
         224.
     };
-    let crowded = items.len() > 1
-        && viewport.is_some_and(|w| items.len() as f32 * (MIN_WIDTH + GAP) + 28.0 > w);
+    let overflow = TabOverflow::ShrinkThenScroll {
+        min_width: MIN_WIDTH,
+        max_width,
+        pinned_width: 36.0,
+        fade_width: 12.0,
+    };
+    // Reserve the extra width before Rune divides the rest.
+    let extra = if wide_slot.is_some() { 32. } else { 0. };
+    let lane = viewport.map(|w| w - extra);
+    let space = |trailing: f32| {
+        l.tabs.drag.width_lock.unwrap_or_else(|| {
+            lane.map_or(max_width, |w| {
+                overflow.tab_width(w - trailing - GAP, count, 0, GAP)
+            })
+        })
+    };
+    let base = space(28.);
+    // Decide before reserving the switcher, so it can't make itself necessary.
+    let crowded = count > 1
+        && (labels
+            .iter()
+            .any(|l| l.width > base + if l.wide { extra } else { 0. })
+            || lane.is_some_and(|w| count as f32 * (base + GAP) + 28. > w + 0.5));
+    let trailing_width = if crowded { 56. + GAP } else { 28. };
+    let wide_width = space(trailing_width) + extra;
+    let items = labels
+        .into_iter()
+        .map(|label| item(s, k, label, wide_width));
     let trailing = if crowded {
         row()
             .center_y()
@@ -411,18 +589,10 @@ pub(crate) fn strip(s: &Workspace, k: &Kit, viewport: Option<f32>) -> El {
                         .iter()
                         .map(|tab| {
                             let (title, provider) = identity(&l.app, tab);
-                            let project = match tab {
-                                Open::Local { index, .. } => {
-                                    crate::checkouts::session_location(l, &l.app.sessions[*index])
-                                }
-                                Open::Vm(link) => link.resolve(&l.app.remote.saved).map_or_else(
-                                    || "VM".into(),
-                                    |(c, _)| crate::checkouts::vm_location(&l.app, c),
-                                ),
-                            };
+                            let project = context(l, tab);
                             crate::context::Tab {
                                 id: tab.id(),
-                                title,
+                                title: title.to_owned(),
                                 detail: Some(format!("{project} · {provider}")),
                                 selected: active.as_ref().is_some_and(|feed| tab.matches(feed)),
                             }
@@ -438,14 +608,9 @@ pub(crate) fn strip(s: &Workspace, k: &Kit, viewport: Option<f32>) -> El {
         .label("Open threads")
         .tabs(items)
         .active(active.as_deref())
-        .viewport_width(viewport)
+        .viewport_width(lane)
         .gap(GAP)
-        .overflow(TabOverflow::ShrinkThenScroll {
-            min_width: MIN_WIDTH,
-            max_width,
-            pinned_width: 36.0,
-            fade_width: 12.0,
-        })
+        .overflow(overflow)
         .drag_state(&l.tabs.drag, |s: &mut Workspace| &mut live_mut(s).tabs.drag)
         .close_icon(&glyphs::CLOSE)
         .close_tab_stop(true)
@@ -457,9 +622,19 @@ pub(crate) fn strip(s: &Workspace, k: &Kit, viewport: Option<f32>) -> El {
             failed: "Failed",
         })
         .trailing_action(trailing)
-        .trailing_width(if crowded { 56.0 + GAP } else { 28.0 })
+        .trailing_width(trailing_width)
+        // Only the hovered tab needs to inspect its transcript. Rune supplies
+        // the normal help delay and dismisses the preview on pointer exit.
+        .on_hover(|s: &mut Workspace, _, _, tx| {
+            if live(s).tabs.drag.dragging().is_some() {
+                tx.live_only();
+            }
+        })
         .on_select(|s: &mut Workspace, id: &str, _: &mut Tx| select(s, id))
-        .on_close(|s: &mut Workspace, id: &str, _: &mut Tx| close(s, id))
+        .on_close(move |s: &mut Workspace, id: &str, _: &mut Tx| {
+            live_mut(s).tabs.locked_wide_slot = wide_slot;
+            close(s, id);
+        })
         .on_reorder(|s: &mut Workspace, reorder: TabReorder, _: &mut Tx| self::reorder(s, reorder))
         .build(k)
 }

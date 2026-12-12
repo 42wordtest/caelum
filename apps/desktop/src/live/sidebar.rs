@@ -47,6 +47,7 @@ pub struct State {
     discovered: std::collections::HashSet<caelum_core::application::Scope>,
     recency: Recency,
     collapsed: std::collections::HashSet<group::Group>,
+    navigation: feed::Navigation,
     project_drag: Option<reorder::ProjectDrag>,
     visible: list::Visible,
     query: Option<(Feed, String, bool)>,
@@ -65,6 +66,7 @@ impl Default for State {
                 displayed_at: caelum_core::application::presentation::now(),
             },
             collapsed: Default::default(),
+            navigation: Default::default(),
             project_drag: None,
             visible: Default::default(),
             query: None,
@@ -125,6 +127,7 @@ impl State {
     }
     pub fn hidden(&mut self) {
         self.visible = Default::default();
+        self.navigation = Default::default();
         self.project_drag = None;
         self.set_display_clock(self.displayed_at());
     }
@@ -143,18 +146,6 @@ impl State {
         let selected = focused
             .map(FeedSession::Local)
             .or_else(|| app.selected_feed_session());
-        if self.selected != selected
-            && let Some(target) = &selected
-        {
-            let owner = group::group_of(
-                app,
-                target,
-                archived,
-                self.displayed_at(),
-                feed.by_project(app, archived),
-            );
-            self.collapsed.remove(&owner);
-        }
         self.refreshed_projects
             .retain(|path| feed.includes_project(app, path));
         if self
@@ -191,9 +182,10 @@ impl State {
                 app.refresh_feed_pull_requests(Some(&path));
             }
         }
-        if self.query.as_ref().is_none_or(|(scope, text, archive)| {
+        let query_changed = self.query.as_ref().is_none_or(|(scope, text, archive)| {
             *scope != feed || text != query || *archive != archived
-        }) {
+        });
+        if query_changed {
             let rows = feed.rows(app, query, archived);
             self.search_cursor = if query.is_empty() {
                 None
@@ -202,6 +194,7 @@ impl State {
             };
             changed = true;
             self.visible.retain(&rows);
+            self.navigation.reset(app, rows, self.displayed_at(), query);
             if self.reveal_selected {
                 if let Some(row) = &selected {
                     tx.scroll_into_view(row::key(row));
@@ -210,14 +203,19 @@ impl State {
             } else {
                 tx.scroll_to_y("sidebar-scroll", 0.0);
             }
-            self.query = Some((feed, query.to_owned(), archived));
         }
         if self.selected != selected {
-            self.selected = selected;
-            if let Some(row) = &self.selected {
+            if let Some(row) = &selected {
+                let owner =
+                    group::group_of(app, row, archived, self, feed.by_project(app, archived));
+                self.collapsed.remove(&owner);
                 tx.scroll_into_view(row::key(row));
             }
+            self.selected = selected;
             changed = true;
+        }
+        if query_changed {
+            self.query = Some((feed, query.to_owned(), archived));
         }
         if clock && !app.window_background {
             let now = caelum_core::application::presentation::now();
@@ -330,10 +328,8 @@ fn grouped(l: &super::Live, rows: Vec<FeedSession>, projects: bool) -> Vec<Item>
         &l.app,
         rows,
         l.panels.archived,
-        l.feed.displayed_at(),
         projects.then_some(order),
-        &l.feed.collapsed,
-        l.feed.selected.as_ref(),
+        &l.feed,
     )
 }
 
@@ -353,7 +349,7 @@ fn threads(s: &Workspace, k: &Kit) -> El {
     }
     let feed = Feed::for_view(l);
     let query = search_query(&l.panels);
-    let rows = feed.rows(&l.app, query, l.panels.archived);
+    let rows = feed.ordered_rows(l);
     let projects = query.is_empty() && feed.by_project(&l.app, l.panels.archived);
     let items = Rc::new(if query.is_empty() {
         grouped(l, rows, projects)
@@ -386,7 +382,7 @@ fn threads(s: &Workspace, k: &Kit) -> El {
                 .searching_sessions
                 .then(|| search_field(&l.panels.sessions, false, l.panels.archived, k)),
         )
-        .child(scroll("sidebar-scroll", body, k, order))
+        .child(feed::retain_order(scroll("sidebar-scroll", body, k, order)))
 }
 
 fn scoped_sidebar(
@@ -453,6 +449,7 @@ fn action_bar(s: &Workspace, k: &Kit, project: Option<&str>, feed: &Feed) -> El 
     let search_open = l.panels.searching_sessions;
     let picker_open = crate::palette::destinations::picker_shown(l);
     let compact = s.sidebar.width() < 232.;
+    let all = feed.by_project(&l.app, l.panels.archived);
     let name = project.map_or("General", |path| {
         crate::checkouts::project_name(&l.app, path)
     });
@@ -477,8 +474,8 @@ fn action_bar(s: &Workspace, k: &Kit, project: Option<&str>, feed: &Feed) -> El 
                     .h(28.0)
                     .min_w(0.)
                     .shrink()
-                    .px(6.)
-                    .gap(6.)
+                    .px(if compact && all { 1. } else { 6. })
+                    .gap(if compact { 2. } else { 6. })
                     .center_y()
                     .radius(6.0)
                     .fill(if picker_open {
@@ -486,13 +483,25 @@ fn action_bar(s: &Workspace, k: &Kit, project: Option<&str>, feed: &Feed) -> El 
                     } else {
                         rune::Color::TRANSPARENT
                     })
-                    .children((!compact).then(|| l.feed.project_badge(&l.app, project, k)))
+                    .children((!compact).then(|| {
+                        if all {
+                            icon(&ui::navigation::OVERVIEW_ICON, 16.)
+                                .color(k.c.icon_muted)
+                                .a11y_hidden()
+                        } else {
+                            l.feed.project_badge(&l.app, project, k)
+                        }
+                    }))
                     .child(
-                        text(name)
+                        text(if all { "All projects" } else { name })
                             .key("sidebar-project-name")
                             .font(rune::TextStyle {
                                 weight: 600.,
-                                ..k.ty.ui_medium
+                                ..if compact && all {
+                                    k.ty.small_medium
+                                } else {
+                                    k.ty.ui_medium
+                                }
                             })
                             .color(k.c.text_base)
                             .min_w(0.)
@@ -507,7 +516,11 @@ fn action_bar(s: &Workspace, k: &Kit, project: Option<&str>, feed: &Feed) -> El 
             )
             .key("open-launcher")
             .role("button")
-            .label(format!("Switch project, current: {name}"))
+            .label(if all {
+                format!("All projects, switch project, current: {name}")
+            } else {
+                format!("Switch project, current: {name}")
+            })
             .help(help)
             .expanded(picker_open)
             .focusable(true)
@@ -599,7 +612,7 @@ fn search_key(s: &mut Workspace, ev: &KeyEvent, tx: &mut Tx) -> bool {
     {
         return false;
     }
-    let rows = Feed::for_view(l).rows(&l.app, query, l.panels.archived);
+    let rows = Feed::for_view(l).ordered_rows(l);
     let cursor = l.feed.search_cursor.as_ref();
     let Some(i) = crate::commands::sessions::search_result(l, &rows, cursor, ev, tx) else {
         return true;
@@ -660,6 +673,7 @@ fn close_search(s: &mut Workspace, tx: &mut Tx) {
     l.panels.searching_sessions = false;
     l.panels.sessions.focused = false;
     l.panels.sessions.clear();
+    l.feed.navigation = Default::default();
     l.feed.reveal_selected = l
         .feed
         .query
@@ -675,7 +689,7 @@ fn close_search(s: &mut Workspace, tx: &mut Tx) {
                 &l.app,
                 &row,
                 l.panels.archived,
-                l.feed.displayed_at(),
+                &l.feed,
                 feed.by_project(&l.app, l.panels.archived),
             );
             l.feed.set_group(group, false);

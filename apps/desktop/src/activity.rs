@@ -11,7 +11,9 @@ use caelum_core::application::{
 use rune::{El, col, icon, row, text};
 use rune_kit::{ButtonVariant, Kit, ScrollBar, glyphs};
 
+mod detail;
 pub(crate) mod group;
+use detail::Part;
 
 pub fn session_activity(
     s: &Workspace,
@@ -119,7 +121,8 @@ pub fn tool(
     let open = if patch { preview } else { expanded };
     let running = presentation.outcome == Outcome::Running;
     let reasoning = entry.kind() == EntryKind::Reasoning;
-    let has_details = !presentation.output.is_empty()
+    let has_details = presentation.command.is_some()
+        || !presentation.output.is_empty()
         || !presentation.error.is_empty()
         || !presentation.details.is_empty()
         || (!patch && !presentation.paths.is_empty())
@@ -183,23 +186,7 @@ pub fn tool(
                 .grow(1.0)
                 .min_w(0.0),
         );
-    let state = match presentation.outcome {
-        Outcome::Failure => "Failed",
-        Outcome::Interrupted => "Interrupted",
-        _ => "",
-    };
-    header = header.child(
-        ui::caption(format!("{state} {}", presentation.timing).trim(), k).color(match presentation
-            .outcome
-        {
-            Outcome::Failure => k.c.danger.fg,
-            Outcome::Interrupted => k.c.warning.fg,
-            _ => k.c.text_muted,
-        }),
-    );
-    if !running {
-        header = header.child(ui::outcome(presentation.outcome, k));
-    }
+    header = detail::status(header, &presentation, k);
     if can_expand {
         header = header.child(ui::disclosure(open, k));
     }
@@ -210,7 +197,6 @@ pub fn tool(
         .grow(1.0)
         .min_w(0.0)
         .label(format!("{} {}", presentation.name, presentation.summary))
-        .description(if running { "Running" } else { state })
         .key(format!("tool-{index}-{row_id}"));
     let header = if can_expand {
         k.interactive(header)
@@ -268,14 +254,15 @@ pub fn tool(
     let mut content = col().w_full().gap(density.tool_gap).child(heading);
     if !presentation.details.is_empty()
         && (expanded
-            || matches!(
-                presentation.outcome,
-                Outcome::Failure | Outcome::Interrupted
-            ))
+            || (presentation.command.is_none()
+                && matches!(
+                    presentation.outcome,
+                    Outcome::Failure | Outcome::Interrupted
+                )))
     {
         content = content.child(ui::caption(presentation.details.join(" · "), k).pl(27.0));
     }
-    if !expanded && !presentation.error.is_empty() {
+    if !expanded && presentation.command.is_none() && !presentation.error.is_empty() {
         content = content.child(
             ui::caption(&presentation.error, k)
                 .color(k.c.danger.fg)
@@ -492,11 +479,10 @@ pub fn tool(
                 content =
                     content.child(col().w_full().pl(27.0).scroll_x().child(paths.self_start()));
             }
-            if !presentation.error.is_empty() {
-                content = content.child(tool_output(s, k, index, entry, &presentation, true));
-            }
-            if !presentation.output.is_empty() && presentation.output != presentation.error {
-                content = content.child(tool_output(s, k, index, entry, &presentation, false));
+            for part in [Part::Command, Part::Error, Part::Output] {
+                if !part.value(&presentation).is_empty() {
+                    content = content.child(tool_output(s, k, index, entry, &presentation, part));
+                }
             }
         }
     }
@@ -526,19 +512,10 @@ pub(crate) fn output_rail(body: El, color: rune::Color) -> El {
     )
 }
 
-fn tool_output(
-    s: &Workspace,
-    k: &Kit,
-    index: usize,
-    entry: &Entry,
-    tool: &Tool,
-    error: bool,
-) -> El {
-    let (name, value) = if error {
-        ("Error", &tool.error)
-    } else {
-        ("Output", &tool.output)
-    };
+fn tool_output(s: &Workspace, k: &Kit, index: usize, entry: &Entry, tool: &Tool, part: Part) -> El {
+    let name = part.name();
+    let value = part.value(tool);
+    let error = part == Part::Error;
     let row_id = live(s).app.sessions[index].transcript_id(entry);
     let key = format!("tool-output-{index}-{row_id}-{name}");
     let full_id = format!("{row_id}:{name}");
@@ -548,7 +525,7 @@ fn tool_output(
     let displayed = if let Some(end) = cutoff.filter(|_| !full) {
         &value[..value[..end].rfind('\n').filter(|i| *i > 0).unwrap_or(end)]
     } else {
-        value.as_str()
+        value
     };
     let language = (!error && tool.name == "Read" && tool.paths.len() == 1)
         .then(|| std::path::Path::new(&tool.paths[0]).extension()?.to_str())
@@ -563,6 +540,7 @@ fn tool_output(
             .min_h(24.0)
             .pr(32.0)
             .children(error.then(|| ui::caption("Error", k).color(k.c.danger.fg)))
+            .children((part == Part::Command).then(|| ui::caption(name, k)))
             .child(
                 col()
                     .key(format!("{key}-scroll"))
@@ -599,7 +577,7 @@ fn tool_output(
                             s,
                             tx,
                             feedback_key.clone(),
-                            if error { t.error } else { t.output },
+                            part.value(&t).to_owned(),
                         );
                     }
                 })

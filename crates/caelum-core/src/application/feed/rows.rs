@@ -33,6 +33,20 @@ fn vm_link(checkout: &str, thread: &Thread) -> VmLink {
 }
 
 impl FeedSession {
+    /// The project family shown in navigation. Unbound chats belong to General.
+    pub fn project_group<'a>(&self, app: &'a Workspace) -> Option<&'a str> {
+        match self {
+            Self::Local(i) => app
+                .sessions
+                .get(*i)
+                .filter(|s| !s.unbound)
+                .map(|s| app.session_group(&s.scope.project)),
+            Self::Vm(link) => link
+                .resolve(&app.remote.saved)
+                .map(|(c, _)| app.group_path(&c.source.project)),
+        }
+    }
+
     pub fn can_open(&self, app: &Workspace) -> bool {
         match self {
             Self::Local(i) => app

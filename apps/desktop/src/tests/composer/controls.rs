@@ -1,6 +1,32 @@
 use super::*;
 
 #[test]
+fn the_execution_target_shows_the_project_before_shortening_the_branch() {
+    let mut rt = design_runtime("thread-tabs", (1280., 1000.));
+    for width in [1280., 800.] {
+        rt.set_viewport((width, 620.), 1.);
+        advance(&mut rt, 0.5);
+        let target = element(&rt, "composer-target");
+        let label = |text: &str| {
+            rt.elements()
+                .into_iter()
+                .find(|e| {
+                    !e.exiting
+                        && e.path.starts_with(&target.path)
+                        && e.text.as_deref() == Some(text)
+                })
+                .unwrap()
+        };
+        assert!(!label("caelum").text_cut);
+        if width > 800. {
+            assert!(!label("work/session-4").text_cut);
+        }
+        assert!(target.help.unwrap().contains("caelum · work/session-4"));
+        assert!(target.rect[0] + target.rect[2] <= element(&rt, "composer-submit").rect[0]);
+    }
+}
+
+#[test]
 fn narrow_composer_wraps_all_options_and_keeps_queue_and_stop_reachable() {
     for (size, inspector) in [
         ((800.0, 620.0), false),

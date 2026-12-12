@@ -16,6 +16,7 @@ interactions = {
     "window-chrome": ("inspector", []),
     "window-chrome-collapsed": ("inspector", [{"t": 0.25, "key": "sidebar-toggle"}]),
     "thread-switcher": ("thread-tabs", [{"t": 0.35, "key": "thread-switcher-trigger"}]),
+    "thread-preview": ("thread-tabs", [{"t": 0.25, "type": "move", "key": "t-local-0"}]),
     "split-switcher": ("composer-split-many", [{"t": 0.35, "key": "split-switcher-trigger"}]),
     "split-overview": ("composer-split", [
         {"t": 0.25, "key": "split-toggle-orientation"},
@@ -361,7 +362,7 @@ interactions = {
 }
 scenes += ("worktree-create", "shell-output", "shells-many", "messages", "archive", "overview", "overview-empty", "overview-blocked", "overview-long", "overview-stale")
 scenes += ("composer-options", "composer-commands", "composer-long-command", "composer-split", "files-tabs", "files-browse", "files-search", "tools-collapsed", "merge-ready", "merge-blocked", "merge-pending", "merge-conflicts", "merge-behind", "merge-draft", "merge-merged", "merge-closed")
-scenes += ("terminal", "vercel-solo", "vercel-workspace")
+scenes += ("terminal", "vercel-solo", "vercel-workspace", "thread-tabs")
 scenes += ("merge-auto-enabled", "merge-auto-error")
 scenes += ("overview-cached", "overview-image")
 scenes += ("provider-timeout", "provider-rejection")
@@ -437,6 +438,7 @@ EXPECTATIONS = {
         (("region", "Continue on VM"), ("button", "Home draft"), ("button", "Refine the session workspace")),
     ),
     "home-projects": Expect((("dialog", "Choose a destination"), ("button", "Use project caelum for this draft"))),
+    "thread-tabs": Expect(texts=("All projects", "work/session-4")),
     "thread-switcher": Expect((("menu", "Open threads"), ("menuitemcheckbox", "Restore the worktree sidebar"))),
     "split-switcher": Expect((("menu", "Split panes"), ("menuitemcheckbox", "Review keyboard navigation"), ("menuitemcheckbox", "Keep keyboard focus in the editor"))),
     "split-overview": Expect((("region", "Overview"), ("region", "Conversation")), texts=("review", "Review keyboard navigation")),
@@ -574,7 +576,7 @@ EXPECTATIONS = {
     "work-fold-live": Expect((("button", "1 thought · 2 reads · 3 tool calls"),), collapsed="live-work-fold-opencode-work-reasoning-0"),
     "work-fold-off": Expect((("button", "Run cargo test --workspace"),), texts=("Running retry tests",)),
     "settings-search-grouping": Expect((("switch", "Group tool calls and thoughts"),)),
-    "work-fold-exit": Expect((("button", "Run cargo test retry"),)),
+    "work-fold-exit": Expect((("button", "Run python3 -c …"),), texts=("Failed · exit 1", "48.0s")),
     "vm-work": Expect((("button", "1 thought · 1 read · 1 tool call"),), collapsed="vm-work-checkout-example-summary"),
     "vm-work-expanded": Expect((("button", "Reasoning summary"), ("button", "Bash · Completed"))),
 }

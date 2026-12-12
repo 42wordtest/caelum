@@ -302,7 +302,13 @@ fn general_chat_starts_from_home_and_attaches_to_a_project_from_heading() {
     assert!(live(&rt.state).app.sessions[index].unbound);
     assert_eq!(
         element(&rt, "sidebar-project-name").text.as_deref(),
-        Some("General")
+        Some("All projects")
+    );
+    assert!(
+        element(&rt, "open-launcher")
+            .label
+            .unwrap()
+            .ends_with("General")
     );
     assert!(rt.find("attach-project").is_some());
 

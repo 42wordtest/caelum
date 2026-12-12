@@ -28,6 +28,75 @@ fn close_tab(rt: &mut Runtime<Workspace>, slot: usize) {
 }
 
 #[test]
+fn tabs_match_project_badges_and_preview_the_other_checkout_without_switching() {
+    let mut rt = design_runtime("session-feed", (1280., 1000.));
+    let title = "Keep keyboard focus in the editor when switching between open projects";
+    rt.update(|s, _| {
+        let session = &mut live_mut(s).app.sessions[3];
+        session.title = title.into();
+        session.conversation.history(
+            caelum_core::application::Provider::OpenCode,
+            &[
+                serde_json::json!({"id":"reply","type":"assistant","content":[
+                    {"type":"text","text":"The editor keeps its **selection**."}
+                ]}),
+            ],
+            false,
+        );
+        crate::live::select_session(s, 3);
+    });
+    advance(&mut rt, 0.4);
+    click(&mut rt, "t-local-0");
+    advance(&mut rt, 0.4);
+    let badge = |parent: &str| {
+        let path = element(&rt, parent).path;
+        rt.elements()
+            .into_iter()
+            .find(|e| {
+                !e.exiting && e.path.starts_with(&path) && e.key.as_deref() == Some("project-badge")
+            })
+            .unwrap()
+            .fill
+    };
+    assert_eq!(
+        badge("t-local-0"),
+        badge("thread-group-project-/projects/caelum")
+    );
+    assert_eq!(
+        badge("t-local-3"),
+        badge("thread-group-project-/projects/rune")
+    );
+    assert_ne!(badge("t-local-3"), badge("t-local-0"));
+    let inactive = tab(&rt, 3).unwrap();
+    assert!(tab(&rt, 0).unwrap().rect[2] > inactive.rect[2]);
+    assert!(rt.find("thread-switcher-trigger").is_some());
+    rt.pointer_move(inactive.rect[0] + 36., inactive.rect[1] + 12.);
+    advance(&mut rt, 0.1);
+    assert!(rt.help_tooltip().is_none());
+    advance(&mut rt, 1.);
+    let (help, _) = rt.help_tooltip().expect("delayed tab preview");
+    for value in [
+        title,
+        "rune",
+        "fix/editor-focus",
+        "Codex",
+        "The editor keeps its selection.",
+    ] {
+        assert!(help.contains(value), "missing {value} in {help}");
+    }
+    assert_eq!(live(&rt.state).app.selected, Some(0));
+    rt.pointer_move(0., 0.);
+    rt.update(|s, _| {
+        let sessions = &mut live_mut(s).app.sessions;
+        sessions[0].title = "Draft".into();
+        sessions[3].title = "Focus".into();
+    });
+    advance(&mut rt, 0.5);
+    assert!(rt.help_tooltip().is_none());
+    assert!(rt.find("thread-switcher-trigger").is_none());
+}
+
+#[test]
 fn crowded_tabs_reveal_selected_threads_and_switch_by_identity() {
     let mut rt = design_runtime("session-feed-many", (800.0, 620.0));
     for i in 1..18 {
@@ -36,6 +105,7 @@ fn crowded_tabs_reveal_selected_threads_and_switch_by_identity() {
     }
     advance(&mut rt, 0.4);
     let active = tab(&rt, 17).unwrap();
+    assert!(active.rect[2] > tab(&rt, 16).unwrap().rect[2]);
     assert!(
         active.rect[2] >= 132.0 && active.visible[2] >= active.rect[2] - 1.0,
         "{active:?}"
@@ -65,6 +135,63 @@ fn crowded_tabs_reveal_selected_threads_and_switch_by_identity() {
     let first = tab(&rt, 0).unwrap();
     assert!(first.visible[2] >= first.rect[2] - 1.0);
     assert!(rt.find("thread-switcher-menu").is_none());
+}
+
+#[test]
+fn consecutive_closes_keep_the_next_close_button_under_the_pointer() {
+    // Start on the active tab, on the tab before it, or on the tab after it.
+    for selected in [3, 4, 0] {
+        let mut rt = design_runtime("session-feed", (1280., 1000.));
+        for index in [3, 4, 5, selected] {
+            rt.update(|s, _| crate::live::select_session(s, index));
+            advance(&mut rt, 0.3);
+        }
+        let [x, y, w, h] = tab(&rt, 3).unwrap().rect;
+        let (x, y) = (x + w - 14., y + h / 2.);
+        rt.pointer_move(x, y);
+        for slot in [3, 4] {
+            rt.pointer_down(x, y);
+            rt.pointer_up(x, y);
+            advance(&mut rt, 0.5);
+            assert!(
+                tab(&rt, slot).is_none(),
+                "selected {selected}, closing {slot}"
+            );
+        }
+        assert!(tab(&rt, 0).is_some() && tab(&rt, 5).is_some());
+        rt.pointer_move(0., 0.);
+        advance(&mut rt, 0.5);
+        let (active, other) = if selected == 0 { (0, 5) } else { (5, 0) };
+        assert_eq!(live(&rt.state).app.selected, Some(active));
+        assert!(tab(&rt, active).unwrap().rect[2] > tab(&rt, other).unwrap().rect[2]);
+    }
+}
+
+#[test]
+fn dragging_the_wider_active_tab_keeps_its_identity_and_new_position() {
+    let mut rt = design_runtime("session-feed", (1280., 1000.));
+    for index in [3, 4] {
+        rt.update(|s, _| crate::live::select_session(s, index));
+        advance(&mut rt, 0.3);
+    }
+    let (x, y) = rt.find("t-local-4").unwrap();
+    let left = tab(&rt, 0).unwrap().rect[0] + 16.;
+    rt.pointer_move(x, y);
+    rt.pointer_down(x, y);
+    rt.pointer_move(x - 20., y);
+    advance(&mut rt, 0.1);
+    rt.pointer_move(left, y);
+    advance(&mut rt, 0.2);
+    rt.pointer_up(left, y);
+    advance(&mut rt, 0.5);
+    let active = tab(&rt, 4).unwrap().rect;
+    let next = tab(&rt, 0).unwrap().rect;
+    assert!(active[0] + active[2] <= next[0] && active[2] > next[2]);
+    assert_eq!(live(&rt.state).app.selected, Some(4));
+    click(&mut rt, "t-local-0");
+    advance(&mut rt, 0.5);
+    assert_eq!(live(&rt.state).app.selected, Some(0));
+    assert!(tab(&rt, 4).unwrap().rect[0] < tab(&rt, 0).unwrap().rect[0]);
 }
 
 #[test]
@@ -156,7 +283,18 @@ fn attach_transition_keeps_the_local_slot_tab_and_draft() {
         &format!("live-draft-{slot}"),
         "General draft survives attach",
     );
-    assert!(tab(&rt, slot).is_some());
+    let general = tab(&rt, slot).unwrap();
+    rt.pointer_move(general.rect[0] + 32., general.rect[1] + 14.);
+    advance(&mut rt, 1.);
+    let (help, _) = rt.help_tooltip().unwrap();
+    assert!(help.contains("\nGeneral · ") && !help.contains("/project"));
+    assert!(
+        element(&rt, "composer-target")
+            .help
+            .unwrap()
+            .contains("General")
+    );
+    rt.pointer_move(0., 0.);
 
     rt.update(|s, _| {
         let l = live_mut(s);

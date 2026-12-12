@@ -22,6 +22,88 @@ fn drag_to(rt: &mut Runtime<Workspace>, source: &str, target: &str) -> (f32, f32
 }
 
 #[test]
+fn option_click_isolates_then_reopens_projects_without_changing_the_active_chat() {
+    let mut rt = design_runtime("session-feed-colours", (1280., 1000.));
+    click(&mut rt, RUNE);
+    rt.physical_input(rune::PhysicalInput::Modifiers(Mods {
+        alt: true,
+        ..Default::default()
+    }));
+    for expand_all in [false, true] {
+        click(&mut rt, RUNE);
+        advance(&mut rt, 0.4);
+        assert_eq!(element(&rt, RUNE).expanded, Some(true));
+        assert!(rt.find("live-session-3").is_some());
+        for key in [GENERAL, CAELUM, GLANCE, SITE] {
+            assert_eq!(element(&rt, key).expanded, Some(expand_all), "{key}");
+        }
+        assert_eq!(live(&rt.state).app.selected, Some(0));
+        assert!(live(&rt.state).app.preferences.project_order.is_empty());
+    }
+}
+
+#[test]
+fn new_activity_waits_for_pointer_or_keyboard_navigation_to_finish() {
+    for keyboard in [false, true] {
+        let mut rt = design_runtime("session-feed", (1280., 1000.));
+        let target = "live-session-0";
+        let (x, y0) = rt.find(target).unwrap();
+        if keyboard {
+            rt.update(|_, tx| tx.focus(target, true));
+        } else {
+            rt.pointer_move(x, y0);
+        }
+        advance(&mut rt, 0.3);
+        let before = y(&rt, target);
+        assert!(y(&rt, RUNE) < before && y(&rt, "live-session-2") > before);
+        rt.update(|s, _| {
+            let session = &mut live_mut(s).app.sessions[2];
+            session.last_activity = Some(1_900_000_000_000);
+            session.conversation.set_working(true);
+        });
+        advance(&mut rt, 0.4);
+        assert_eq!(y(&rt, target), before);
+        assert!(y(&rt, "live-session-2") > before);
+        assert!(
+            element(&rt, "live-session-2")
+                .description
+                .unwrap()
+                .contains("Working")
+        );
+        if keyboard {
+            rt.update(|_, tx| tx.focus("live-draft-0", true));
+        } else {
+            rt.pointer_move(900., 600.);
+        }
+        advance(&mut rt, 0.5);
+        assert!(y(&rt, "live-session-2") < y(&rt, target) && y(&rt, target) < y(&rt, RUNE));
+    }
+}
+
+#[test]
+fn a_recent_reply_stays_in_its_time_group_until_navigation_ends() {
+    let mut rt = design_runtime("session-feed-current", (800., 620.));
+    rt.update(|s, _| {
+        let l = live_mut(s);
+        l.app.sessions[2].last_activity = Some(l.feed.displayed_at() - 86_400_000);
+    });
+    advance(&mut rt, 0.3);
+    let (x, y0) = rt.find("live-session-2").unwrap();
+    rt.pointer_move(x, y0);
+    advance(&mut rt, 0.3);
+    rt.update(|s, _| {
+        let l = live_mut(s);
+        l.app.sessions[2].last_activity = Some(l.feed.displayed_at());
+    });
+    advance(&mut rt, 0.3);
+    assert!(y(&rt, "thread-group-yesterday") < y(&rt, "live-session-2"));
+    rt.pointer_move(700., 500.);
+    advance(&mut rt, 0.3);
+    assert!(rt.find("thread-group-yesterday").is_none());
+    assert!(y(&rt, "live-session-2") < y(&rt, "live-session-0"));
+}
+
+#[test]
 fn dragging_folded_and_expanded_groups_moves_the_whole_section_only_on_drop() {
     let mut rt = design_runtime("session-feed-colours", (800., 620.));
     fill(&mut rt, "live-draft-0", "Keep this draft");
@@ -89,7 +171,12 @@ fn general_and_standalone_ssh_can_move_alongside_a_single_local_project() {
     });
     advance(&mut rt, 0.4);
     assert!(y(&rt, GENERAL) < y(&rt, &remote));
-    assert_eq!(element(&rt, &remote).help.as_deref(), Some("/srv/work"));
+    assert!(
+        element(&rt, &remote)
+            .help
+            .unwrap()
+            .starts_with("/srv/work\n")
+    );
     secondary(&mut rt, &remote);
     choose_context(&mut rt, "Move project up");
     assert!(y(&rt, CAELUM) < y(&rt, &remote) && y(&rt, &remote) < y(&rt, GENERAL));

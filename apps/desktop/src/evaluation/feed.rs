@@ -196,7 +196,7 @@ pub(super) fn scene(state: &mut Workspace, name: &str) -> bool {
     if name == "session-feed-current" {
         l.app.preferences.session_scope = SessionScope::CurrentProject;
     }
-    if name == "session-feed-colours" {
+    if matches!(name, "session-feed-colours" | "thread-tabs") {
         // Put General beside glance, a project with the same initial.
         let i = l.app.new_session(Scope {
             project: "/scratch/workshop".into(),
@@ -215,8 +215,16 @@ pub(super) fn scene(state: &mut Workspace, name: &str) -> bool {
         many(l, 2000);
     }
     if name == "thread-tabs" {
-        worktree_sessions(l);
-        for index in (0..l.app.sessions.len()).rev() {
+        let checkout = l
+            .app
+            .services
+            .checkouts
+            .get_mut("/projects/caelum")
+            .unwrap();
+        checkout.git.as_mut().unwrap().branch = Some("work/session-4".into());
+        l.app.sessions[0].last_activity = Some(NOW);
+        l.app.sessions[1].title = "Restore the worktree sidebar".into();
+        for index in [1, 5, 7, 6, 4, 8, 3, 0] {
             l.app.select(index);
             l.sync_tabs();
         }

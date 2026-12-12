@@ -39,13 +39,15 @@ show the previous designs. Native captures use the live views with offline data
 from [`workspace.json`](workspace.json).
 Screens are 1280 × 1000 at one pixel per point, except the 800 × 620 compact/crowded scenes.
 
-The [sidebar](previews/rune-light-session-feed.png) names the selected project
-in the switcher and marks its heading with a check.
+The [sidebar](previews/rune-light-session-feed.png) shows **All projects** above
+grouped sessions and marks the selected heading with a check. Option-click a
+heading to fold the others, then repeat to expand all projects.
 [General](previews/rune-dark-session-feed-colours.png) uses a stepped G to
 distinguish it from projects with the same initial. Sticky project headings
 follow activity until you [drag a heading](previews/rune-dark-session-feed-drag-small.png)
 or use the [project menu](previews/rune-light-session-feed-reorder-small.png).
-Threads stay in activity order within each group. Pinned threads stay above
+Threads stay in activity order within each group. While the pointer or keyboard
+focus is in the list, status updates keep their position. Pinned threads stay above
 the groups and show the project name, as do search results.
 [Folded groups](previews/rune-light-overview-sidebar-folded-small.png) keep one
 indicator beside the name, prioritizing waiting, then running, then unread
@@ -56,9 +58,9 @@ looks inside folded groups and combines words from the title, provider,
 project, branch, machine and checkout path. The first available result is
 highlighted. Use ↑/↓ to browse and Enter to switch in the focused pane.
 [Session rows](previews/rune-dark-session-feed-details-small.png) share one
-line for activity, drafts and queued messages. The PR glyph shares the leading
-icon column so a matching branch fits beside the number. Long branch names
-keep both ends visible. Hover over the leading icon for the provider and model.
+line for activity, drafts and queued messages. Status dots and spinners sit on
+the group guide. The PR number and matching branch sit below the title. Long
+branch names keep both ends visible. Hover over the title for the provider and model.
 [SSH](previews/rune-dark-ssh-session-hover-small.png) and
 [VM](previews/rune-light-vm-session-sidebar-small.png) sessions show the machine
 name beneath the title. Hover for the project and branch, plus the address
@@ -101,8 +103,11 @@ and thoughts** in **Settings → Appearance** to see individual rows.
 | --- | --- |
 | ![A running test counted in the group](previews/rune-dark-work-fold-live-small.png) | ![Individual steps and the inline patch](previews/rune-light-work-fold-expanded.png) |
 
-Thread tabs shrink to 132 points before scrolling. When they no longer fit, a
-chevron next to **+** lists open threads by title, checkout and provider.
+[Thread tabs](previews/rune-dark-thread-tabs.png) match the sidebar badges.
+The active tab gets 32 extra points, including when the others reach their
+132-point minimum and scroll. A [delayed preview](previews/rune-light-thread-preview-small.png)
+shows the last response or current activity. When titles shorten, a chevron
+next to **+** lists open threads by title, checkout, branch and provider.
 SSH threads include the host and folder. The clock opens the selected
 thread’s timeline. Files uses the same switcher for
 crowded tabs or duplicate names, with parent folders below the filenames.
@@ -111,6 +116,8 @@ Long filenames shorten in the middle, keeping the start and extension together.
 The leaf beside the clock changes from [outlined](previews/rune-dark-work-fold-exit-small.png)
 to [filled](previews/rune-dark-work-fold-exit-peaceful-small.png) when **Peaceful mode**
 is on. It hides routine tool calls and reasoning but keeps failed commands visible.
+Failed scripts show a short invocation, exit code and elapsed time in one row.
+Expand the row for the full command and output.
 
 | Open threads | Open files |
 | --- | --- |
@@ -266,7 +273,9 @@ and divider stay in place as messages scroll above the draft.
 Slash commands, templates, custom commands and `@`/`#` choices float above the
 editor in grouped sections with quiet glyphs and right-aligned hints. A single
 compact bar keeps the execution target, context meter, model controls and Send
-together. The target menu groups machines above branches and worktrees, with
+together. The target names the local project, SSH host or VM. The branch
+shortens first, then moves into the tooltip when space is tight.
+The target menu groups machines above branches and worktrees, with
 the current checkout and **New worktree…** first in the Git section. A search
 field appears when the choices exceed the available height.
 The docked editor grows naturally with its draft, up to a window-aware 420-point

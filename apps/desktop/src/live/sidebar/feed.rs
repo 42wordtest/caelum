@@ -1,5 +1,79 @@
+use super::{group, live_mut, search_query};
 use crate::{live::Live, panels::Screen};
 use caelum_core::application::{FeedSession, Provider, Scope, SessionScope, Workspace};
+use std::collections::HashMap;
+
+/// Hold positions, not session data. Activity, renames, additions and removals
+/// still paint while the pointer or arrow keys are traversing the list.
+#[derive(Default)]
+pub(super) struct Navigation {
+    pointer: bool,
+    keyboard: bool,
+    order: HashMap<FeedSession, (usize, group::Temporal)>,
+}
+
+impl Navigation {
+    pub(super) fn reset(&mut self, app: &Workspace, rows: Vec<FeedSession>, now: u64, query: &str) {
+        if !self.pointer && !self.keyboard && query.is_empty() {
+            self.order.clear();
+            return;
+        }
+        self.order = rows
+            .into_iter()
+            .enumerate()
+            .map(|(i, id)| {
+                let time = group::temporal(id.last_activity(app), now);
+                (id, (i, time))
+            })
+            .collect();
+    }
+
+    pub(super) fn time(&self, id: &FeedSession) -> Option<group::Temporal> {
+        self.order.get(id).map(|(_, time)| *time)
+    }
+}
+
+fn update(l: &mut Live) {
+    let nav = &mut l.feed.navigation;
+    if !search_query(&l.panels).is_empty() {
+        // The search field owns navigation until the query changes or closes.
+        return;
+    }
+    if !nav.pointer && !nav.keyboard {
+        nav.order.clear();
+    } else if nav.order.is_empty() {
+        let rows = Feed::for_view(l).rows(&l.app, "", l.panels.archived);
+        let now = l.feed.displayed_at();
+        l.feed.navigation.reset(&l.app, rows, now, "");
+    }
+}
+
+pub(super) fn retain_order(list: rune::El) -> rune::El {
+    list.on_hover_change(|s: &mut crate::Workspace, inside, _| {
+        let l = live_mut(s);
+        l.feed.navigation.pointer = inside;
+        update(l);
+    })
+    .on_focus_within_change(|s: &mut crate::Workspace, inside, _| {
+        let l = live_mut(s);
+        // A mouse click can also focus a row; don't keep it locked on exit.
+        if !inside || !l.feed.navigation.pointer {
+            l.feed.navigation.keyboard = inside;
+            update(l);
+        }
+    })
+    .on_key_preview(|s: &mut crate::Workspace, ev, _| {
+        if matches!(
+            ev.key,
+            rune::Key::Up | rune::Key::Down | rune::Key::Left | rune::Key::Right
+        ) {
+            let l = live_mut(s);
+            l.feed.navigation.keyboard = true;
+            update(l);
+        }
+        false
+    })
+}
 
 #[derive(PartialEq, Eq)]
 pub(super) enum Feed {
@@ -12,6 +86,15 @@ pub(super) enum Feed {
 }
 
 impl Feed {
+    pub(super) fn ordered_rows(&self, l: &Live) -> Vec<FeedSession> {
+        let mut rows = self.rows(&l.app, search_query(&l.panels), l.panels.archived);
+        let order = &l.feed.navigation.order;
+        if !order.is_empty() {
+            rows.sort_by_cached_key(|id| order.get(id).map_or(usize::MAX, |(i, _)| *i));
+        }
+        rows
+    }
+
     pub(super) fn for_view(l: &Live) -> Self {
         Self::for_screen(&l.app, l.panels.screen, l.sidebar_focus())
     }

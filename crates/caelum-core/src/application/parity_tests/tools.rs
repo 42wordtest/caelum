@@ -300,12 +300,24 @@ fn command_success_omits_exit_zero_but_failure_keeps_its_code() {
                     Outcome::Failure
                 }
             );
-            assert_eq!(
-                tool.details,
-                if code == 0 { vec![] } else { vec!["Exit 101"] }
-            );
+            assert_eq!(tool.failed_exit, (code != 0).then_some(code));
+            assert!(tool.details.is_empty());
         }
     }
+}
+
+#[test]
+fn long_commands_keep_the_complete_script_once_with_the_original_exit_code() {
+    let command = format!("python3 -c 'print(\"{}\")'", "動".repeat(200));
+    let mut c = Conversation::default();
+    c.history(Provider::Codex, &[json!({"status":"completed","items":[
+        {"id":"run","type":"commandExecution","command":command,"status":"completed","exitCode":2}
+    ]})], false);
+    let tool = presentation::Tool::from_entry(&c.entries[0], 0);
+    assert_eq!(tool.summary, "python3 -c …");
+    assert_eq!(tool.command.as_deref(), Some(command.as_str()));
+    assert_eq!(tool.failed_exit, Some(2));
+    assert!(!tool.input.contains('動'));
 }
 
 #[test]

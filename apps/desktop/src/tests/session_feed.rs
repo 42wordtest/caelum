@@ -29,26 +29,15 @@ fn click_row(rt: &mut Runtime<Workspace>, key: &str) {
 fn assert_current_project(rt: &Runtime<Workspace>, name: &str, path: &str) {
     assert_eq!(
         element(rt, "sidebar-project-name").text.as_deref(),
-        Some(name)
+        Some("All projects")
     );
+    assert!(element(rt, "open-launcher").label.unwrap().ends_with(name));
     let heading = element(rt, &format!("thread-group-project-{path}"));
     let check = element(rt, "current-project-check");
     assert!(check.path.starts_with(&heading.path) && check.visible[2] > 0.);
-    let badge = |parent: &str| {
-        rt.elements()
-            .into_iter()
-            .find(|e| {
-                !e.exiting
-                    && e.key.as_deref() == Some("project-badge")
-                    && e.path.starts_with(parent)
-            })
-            .unwrap()
-            .fill
-    };
-    assert_eq!(
-        badge(&element(rt, "open-launcher").path),
-        badge(&heading.path)
-    );
+    assert!(rt.elements().iter().any(|e| !e.exiting
+        && e.key.as_deref() == Some("project-badge")
+        && e.path.starts_with(&heading.path)));
 }
 
 #[test]
@@ -138,10 +127,7 @@ fn session_hover_swaps_the_age_for_actions_without_covering_the_title_or_pr() {
     let (x, y) = rt.find("live-session-1").unwrap();
     rt.pointer_move(x, y);
     advance(&mut rt, 1.);
-    assert!(
-        rt.help_tooltip().is_none(),
-        "a short title needs no tooltip"
-    );
+    assert!(rt.help_tooltip().unwrap().0.contains("Codex"));
 
     rt.update(|s, _| s.sidebar.set_width(200.));
     advance(&mut rt, 0.3);
@@ -174,7 +160,8 @@ fn session_hover_swaps_the_age_for_actions_without_covering_the_title_or_pr() {
     assert!(actions.rect[1] >= initial[1] + initial[3]);
     assert!(actions.rect[0] >= pr[0] + pr[2]);
     let (hint, bounds) = rt.help_tooltip().expect("full truncated title");
-    assert_eq!(Some(hint), owner.label.as_deref());
+    assert!(hint.starts_with(owner.label.as_deref().unwrap()));
+    assert!(hint.contains("Codex") && hint.contains("fix/editor-focus"));
     assert!(bounds[0] >= initial[0] + initial[2]);
 
     // Keep the rightmost button reachable even after the scrollbar appears.
@@ -321,18 +308,17 @@ fn session_rows_refresh_cached_branch_labels_without_remounting_the_draft() {
             )]));
         });
         advance(&mut rt, 0.2);
-        let expected = branch.unwrap_or("No branch");
         for index in 0..2 {
             let row = element(&rt, &format!("live-session-{index}"));
-            assert!(
-                row.description
-                    .as_deref()
-                    .unwrap()
-                    .contains(&format!(", {expected}, "))
-            );
-            assert!(rt.elements().iter().any(|e| {
-                !e.exiting && e.path.starts_with(&row.path) && e.text.as_deref() == Some(expected)
-            }));
+            let description = row.description.unwrap();
+            if let Some(branch) = branch {
+                assert!(description.contains(&format!(", {branch}, ")));
+                assert!(find_row_text(&rt, index, branch).is_some());
+            } else {
+                assert!(!description.contains("No branch") && !description.contains("main"));
+                assert!(find_row_text(&rt, index, "No branch").is_none());
+                assert!(row.rect[3] < 40.);
+            }
         }
         let l = rt.state.live.as_ref().unwrap();
         assert_eq!(l.app.selected, Some(0));

@@ -1,7 +1,7 @@
 use super::{live, row::Card};
 use crate::{Workspace, panels::Screen, ui};
 use caelum_core::remote::{Turn, VmLink};
-use rune::{El, col, icon};
+use rune::{El, col};
 use rune_kit::Kit;
 
 pub(super) fn view(
@@ -44,11 +44,8 @@ pub(super) fn view(
         ""
     };
     let card = Card {
-        glyph: mark.is_none().then(|| {
-            icon(ui::provider_glyph_named(provider), 14.0)
-                .color(k.c.icon_muted)
-                .a11y_hidden()
-        }),
+        grouped: projects,
+        unread: false,
         indicator_help: &indicator_help,
         child: None,
         owner: Some(c.title()),
