@@ -52,6 +52,11 @@ saved, and streaming tokens or selecting a session do not change its recency.
 Active sessions follow the checkout’s current Git branch, including external
 switches; archived sessions keep their recorded branch.
 
+Sessions started with **Fix in child session** show [**Child of** and the parent
+title](design/previews/rune-dark-session-feed-child-small.png). Hover over the
+arrow or label for the [full parent title, PR, check and branch](design/previews/rune-light-session-feed-child-hover-small.png).
+Search for `child #95` to find child sessions from PR #95, even after a rename.
+
 The sidebar also lists chats on [Boat VMs and SSH machines](remote-machines.md).
 For SSH chats, hover over the [machine icon or name](design/previews/rune-dark-ssh-session-hover-small.png)
 to see the full address, checkout path and branch.

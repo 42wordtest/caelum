@@ -1,7 +1,7 @@
-use super::live;
+use super::{live, row::Child};
 use crate::{Workspace, quiet_button, ui};
 use caelum_core::application::presentation::ActivityKind;
-use caelum_protocol::GitHubPullRequest;
+use caelum_protocol::{GitHubPullRequest, SessionOrigin};
 use rune::{El, icon, row};
 use rune_kit::{ControlSize, Kit, glyphs};
 
@@ -171,6 +171,9 @@ pub(super) fn view(
     });
     let age = super::age(session.last_activity, l.feed.displayed_at()).0;
     let provider = session.scope.provider.name();
+    let child_source = session.child_source();
+    // Pins, archives and search results can mix projects without headings.
+    let mixed = session.pinned || session.archived() || !super::search_query(&l.panels).is_empty();
     let (owner, detail, location) = if session.unbound {
         let mixed = !projects && super::Feed::for_view(l) != super::Feed::General;
         (mixed.then_some("General"), "", "General".to_owned())
@@ -214,9 +217,6 @@ pub(super) fn view(
                 .as_deref()
                 .unwrap_or(&checkout.source.repository),
         );
-        // Pins, archives and search results can mix projects without headings.
-        let mixed =
-            session.pinned || session.archived() || !super::search_query(&l.panels).is_empty();
         let detail = project
             .filter(|_| mixed && badge.is_none())
             .unwrap_or_default();
@@ -225,12 +225,41 @@ pub(super) fn view(
         let project = crate::checkouts::project_name(app, app.group_path(path));
         let branch = app.session_branch(session).unwrap_or("No branch");
         (
-            (!projects).then_some(project),
+            (!projects && (child_source.is_none() || mixed)).then_some(project),
             branch,
             format!("{project}, {branch}"),
         )
     };
-    let mut description = format!("{location}, {provider}");
+    let child = child_source.map(|source| {
+        let (parent, detail) = match &session.origin {
+            Some(SessionOrigin::PullRequestCheck { check_name, .. }) => (
+                app.origin_parent_session(index),
+                format!("{source} · {check_name}"),
+            ),
+            _ => (app.subagent_parent(index), source.clone()),
+        };
+        let title = parent.map(|p| ui::tabs::title_line(app.sessions[p].display_title()));
+        let compact = owner.is_some()
+            || pull_request.is_some()
+            || pending
+            || waiting
+            || (badge.is_some() && s.sidebar.width() < 248.);
+        Child {
+            key: format!("session-child-{index}"),
+            label: (!compact).then(|| match title {
+                Some(title) => format!("Child of {title}"),
+                None => format!("Child · {source}"),
+            }),
+            help: match title {
+                Some(title) => format!("Child session of {title}\n{detail}\n{location}"),
+                None => format!("Child session · {detail}\n{location}"),
+            },
+        }
+    });
+    let mut description = match &child {
+        Some(child) => format!("{}, {provider}", child.help),
+        None => format!("{location}, {provider}"),
+    };
     for detail in [status, age.as_str(), error.unwrap_or_default()] {
         if !detail.is_empty() {
             description.push_str(", ");
@@ -239,6 +268,7 @@ pub(super) fn view(
     }
     let item = super::row::Card {
         glyph,
+        child,
         owner,
         pull_request,
         status: badge,

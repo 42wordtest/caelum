@@ -369,6 +369,10 @@ pub(crate) fn session_location(l: &Live, session: &Session) -> String {
 
 pub(crate) fn session_context(l: &Live, session: &Session) -> String {
     let location = session_location(l, session);
+    let location = match session.child_source() {
+        Some(source) => format!("Child · {source} · {location}"),
+        None => location,
+    };
     if !session.unbound
         && let Some(branch) = l.app.session_branch(session)
     {

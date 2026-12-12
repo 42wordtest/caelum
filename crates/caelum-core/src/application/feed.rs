@@ -34,6 +34,16 @@ impl Session {
             &self.title
         }
     }
+
+    /// The saved origin is still available when the parent is archived or not yet loaded.
+    pub fn child_source(&self) -> Option<String> {
+        use caelum_protocol::SessionOrigin;
+        match self.origin.as_ref()? {
+            SessionOrigin::PullRequestCheck { pr_number, .. } => Some(format!("PR #{pr_number}")),
+            SessionOrigin::Subagent { .. } => Some("Subagent".into()),
+            SessionOrigin::Orchestration { .. } => None,
+        }
+    }
 }
 
 impl Workspace {
@@ -247,7 +257,7 @@ impl Workspace {
             .and_then(|id| self.remote.saved.ssh_machines.get(id))
             .map(|m| m.display_address())
             .unwrap_or_default();
-        let fields = format!(
+        let mut fields = format!(
             "{} {} {path} {project} {} {} {machine} {} {address} {} {}",
             session.display_title(),
             session.scope.provider.as_str(),
@@ -256,8 +266,18 @@ impl Workspace {
             checkout.map_or("", |c| c.title()),
             checkout.and_then(|c| c.root.as_deref()).unwrap_or_default(),
             checkout.map_or("", |c| &c.source.repository),
-        )
-        .to_lowercase();
+        );
+        if let Some(source) = session.child_source() {
+            fields.push_str(" child ");
+            fields.push_str(&source);
+            if let Some(caelum_protocol::SessionOrigin::PullRequestCheck { check_name, .. }) =
+                &session.origin
+            {
+                fields.push(' ');
+                fields.push_str(check_name);
+            }
+        }
+        let fields = fields.to_lowercase();
         lowercase_query
             .split_whitespace()
             .all(|term| fields.contains(term))

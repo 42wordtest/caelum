@@ -1,3 +1,4 @@
+mod children;
 mod reorder;
 mod search;
 

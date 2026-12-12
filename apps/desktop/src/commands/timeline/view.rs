@@ -18,12 +18,6 @@ const BOOKMARK_FILLED: Icon = Icon {
     body: r#"<path d="M4 2.5h8v11L8 10.7 4 13.5z" stroke="currentColor" stroke-width="1.2" stroke-linejoin="round" fill="currentColor"/>"#,
 };
 
-const REPLY: Icon = Icon {
-    name: "timeline-reply",
-    view: 16.0,
-    body: r#"<path d="M3 3v5a2 2 0 0 0 2 2h8m-3.5-3.5L13 10l-3.5 3.5" fill="none" stroke="currentColor" stroke-width="1.3" stroke-linecap="round" stroke-linejoin="round"/>"#,
-};
-
 fn bookmark_filter(b: &Browser, k: &Kit) -> El {
     let button = if b.bookmarks {
         quiet_button(&BOOKMARK_FILLED, "Show all turns")
@@ -287,7 +281,12 @@ fn turn_button(
     let mut title = row()
         .w_full()
         .gap(6.)
-        .children(reply.then(|| icon(&REPLY, 14.).color(k.c.icon_muted).mt(2.).a11y_hidden()))
+        .children(reply.then(|| {
+            icon(&ui::REPLY, 14.)
+                .color(k.c.icon_muted)
+                .mt(2.)
+                .a11y_hidden()
+        }))
         .child(
             highlighted(&label, query, k)
                 .max_lines(3)

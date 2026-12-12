@@ -41,6 +41,35 @@ pub(super) fn worktree_sessions(l: &mut Live) {
 }
 
 pub(super) fn scene(state: &mut Workspace, name: &str) -> bool {
+    if name == "session-feed-child" {
+        scene(state, "session-feed");
+        super::review::scene(state, "session-review-feedback");
+        let l = crate::live::live_mut(state);
+        let parent = &l.app.sessions[0];
+        let project = parent.scope.project.clone();
+        let url = l.app.session_pull_request(parent).unwrap().url.clone();
+        let checkout = l.app.services.checkouts.get_mut(&project).unwrap();
+        checkout.git.as_mut().unwrap().branch = parent.details.as_ref().unwrap().branch.clone();
+        let index = l
+            .app
+            .fix_failing_check(project, url, "macOS app smoke test".into(), None)
+            .unwrap();
+        l.app.sessions[0].title = "Restore draft on tab switch".into();
+        l.app.sessions[0].last_activity = Some(NOW - 8 * 60_000);
+        l.app.sessions[0].conversation.set_working(true);
+        let child = &mut l.app.sessions[index];
+        child.title = "macOS app smoke test timeout".into();
+        child.last_activity = Some(NOW);
+        child.remote_id = Some("fixture-child".into());
+        child.draft.clear();
+        child.conversation.history(Provider::Codex, &[json!({"status":"inProgress", "items":[
+            {"id":"request", "type":"userMessage", "content":[{"text":"Fix the failing macOS app smoke test on PR #95."}]},
+            {"id":"progress", "type":"agentMessage", "text":"The test times out waiting for the composer after switching tabs. I’ll check when the new draft receives focus."}
+        ]})], false);
+        child.conversation.set_working(true);
+        l.sync_editors();
+        return true;
+    }
     if !matches!(
         name,
         "session-feed"

@@ -587,6 +587,11 @@ pub static BACK: Icon = Icon {
     view: 16.0,
     body: r#"<path d="m10 3-5 5 5 5" fill="none" stroke="currentColor" stroke-width="1.3" stroke-linecap="round" stroke-linejoin="round"/>"#,
 };
+pub(crate) static REPLY: Icon = Icon {
+    name: "reply",
+    view: 16.0,
+    body: r#"<path d="M3 3v5a2 2 0 0 0 2 2h8m-3.5-3.5L13 10l-3.5 3.5" fill="none" stroke="currentColor" stroke-width="1.3" stroke-linecap="round" stroke-linejoin="round"/>"#,
+};
 pub static PIN: Icon = Icon {
     name: "pin",
     view: 16.0,

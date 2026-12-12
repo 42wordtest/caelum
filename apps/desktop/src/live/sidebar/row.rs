@@ -12,8 +12,15 @@ pub(super) fn key(session: &FeedSession) -> String {
     }
 }
 
+pub(super) struct Child {
+    pub key: String,
+    pub label: Option<String>,
+    pub help: String,
+}
+
 pub(super) struct Card<'a> {
     pub glyph: Option<El>,
+    pub child: Option<Child>,
     pub owner: Option<&'a str>,
     pub pull_request: Option<El>,
     pub status: Option<(&'a str, &'a str, Color, Option<String>)>,
@@ -84,7 +91,8 @@ impl Card<'_> {
                     .min_w(0.0)
                     .grow(1.0),
             );
-        let content = if self.owner.is_none()
+        let content = if self.child.is_none()
+            && self.owner.is_none()
             && self.detail.is_empty()
             && self.ssh.is_none()
             && self.pull_request.is_none()
@@ -121,7 +129,10 @@ impl Card<'_> {
     }
 
     fn metadata(self, k: &Kit) -> El {
-        let show_detail = !self.detail.is_empty()
+        let child = self.child.is_some();
+        let show_parent = self.child.as_ref().is_some_and(|c| c.label.is_some());
+        let show_detail = !child
+            && !self.detail.is_empty()
             && self.pull_request.is_none()
             && self
                 .status
@@ -131,12 +142,14 @@ impl Card<'_> {
             let status = text(value)
                 .font(k.ty.small)
                 .color(ink)
-                .max_w(128.0)
-                .truncate()
-                .help_when_truncated(label)
-                .shrink()
                 .role("status")
                 .label(label);
+            // Let the parent title yield to a short status before truncating both.
+            let status = if show_parent {
+                status
+            } else {
+                status.max_w(128.0).truncate().help_when_truncated(label)
+            };
             match key {
                 Some(key) => status.key(key),
                 None => status,
@@ -144,13 +157,33 @@ impl Card<'_> {
         });
         let separator = || text("·").font(k.ty.small).color(k.c.text_faint);
         let separate_detail = show_detail && (self.owner.is_some() || status.is_some());
-        let gap = if show_detail { 4.0 } else { 2.0 };
-        let meta = row()
+        let separate_status =
+            (child || self.owner.is_some()) && self.pull_request.is_none() && status.is_some();
+        let gap = if show_detail || show_parent { 4.0 } else { 2.0 };
+        let mut meta = row()
             .w_full()
             .h(16.0)
             .gap(gap)
             .center_y()
-            .pl(if self.ssh.is_some() { 0. } else { 20. })
+            .pl(if self.ssh.is_some() || child { 0. } else { 20. });
+        if let Some(child) = self.child {
+            let label = text(child.label.as_deref().unwrap_or("Child"))
+                .font(k.ty.small)
+                .color(k.c.text_muted)
+                .key(child.key);
+            meta = meta
+                .help(child.help)
+                .help_side(Side::Right)
+                .child(
+                    rune::icon(&ui::REPLY, 14.)
+                        .color(k.c.icon_muted)
+                        .mr(6. - gap)
+                        .a11y_hidden(),
+                )
+                .child(if show_parent { label.truncate() } else { label })
+                .children(self.owner.is_some().then(separator));
+        }
+        let meta = meta
             .children(self.ssh.map(|endpoint| {
                 rune::icon(&ui::SERVER, 14.)
                     .color(k.c.icon_muted)
@@ -177,10 +210,7 @@ impl Card<'_> {
                     label.truncate().help_when_truncated(owner)
                 }
             }))
-            .children(
-                (self.owner.is_some() && self.pull_request.is_none() && status.is_some())
-                    .then(separator),
-            )
+            .children(separate_status.then(separator))
             .children(self.pull_request)
             .children(status)
             .children(separate_detail.then(separator));
