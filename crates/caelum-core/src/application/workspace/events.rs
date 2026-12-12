@@ -265,6 +265,10 @@ impl Workspace {
                 .or(data["session"]["id"].as_str()),
             Provider::Antigravity => data["sessionId"].as_str(),
         };
+        let mut outcome = method.strip_prefix("session.execution.").filter(|state| {
+            provider == Provider::OpenCode
+                && matches!(*state, "succeeded" | "failed" | "interrupted")
+        });
         let mut completed = Vec::new();
         let mut shells_completed = Vec::new();
         let mut titles_completed = Vec::new();
@@ -309,13 +313,13 @@ impl Workspace {
             if id.is_none() || session.remote_id.as_deref() != id {
                 continue;
             }
-            if provider == Provider::OpenCode
-                && method == "session.execution.failed"
+            if (outcome == Some("failed") || (outcome.is_some() && session.is_subagent()))
                 && session
                     .conversation
                     .failure
                     .is_stale(data["_created"].as_u64())
             {
+                outcome = None;
                 continue;
             }
             if let Some(id) = data["_event_id"].as_str() {
@@ -474,14 +478,15 @@ impl Workspace {
                 session.title_state.note_live_rename(self.next_request);
             }
         }
+        // A parent can be open even if the child has never been selected.
+        if let (Some(child), Some(outcome), Some(at)) = (id, outcome, data["_created"].as_u64()) {
+            self.subagent_finished(path, child, outcome, at);
+        }
         for row in records {
             self.record_usage(row);
         }
         for index in completed {
-            let is_subagent = matches!(
-                self.sessions[index].origin,
-                Some(caelum_protocol::SessionOrigin::Subagent { .. })
-            );
+            let is_subagent = self.sessions[index].is_subagent();
             let waiting_on_subagents = self.sessions[index].scope.provider == Provider::OpenCode
                 && crate::application::subagents::running(
                     &self.sessions[index].conversation.entries,

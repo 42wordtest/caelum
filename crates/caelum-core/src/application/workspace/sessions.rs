@@ -485,11 +485,13 @@ impl Workspace {
             self.active_project = None;
         } else {
             self.active_project = Some(session.scope.project.clone());
-            self.remembered.insert(session.scope.project.clone(), index);
-            self.remembered_checkouts
-                .insert(session.scope.project.clone(), index);
-            if let Some(root) = self.project_roots.get(&session.scope.project) {
-                self.remembered.insert(root.clone(), index);
+            if !session.is_subagent() {
+                self.remembered.insert(session.scope.project.clone(), index);
+                self.remembered_checkouts
+                    .insert(session.scope.project.clone(), index);
+                if let Some(root) = self.project_roots.get(&session.scope.project) {
+                    self.remembered.insert(root.clone(), index);
+                }
             }
         }
         self.selected = Some(index);
@@ -544,10 +546,7 @@ impl Workspace {
                     .iter_mut()
                     .find(|session| session.key().as_ref() == Some(&summary.key))
                 {
-                    if !matches!(
-                        session.origin,
-                        Some(caelum_protocol::SessionOrigin::Subagent { .. })
-                    ) {
+                    if session.origin.is_none() {
                         session.origin = Some(caelum_protocol::SessionOrigin::Subagent {
                             parent_remote_id,
                             entry_id: String::new(),

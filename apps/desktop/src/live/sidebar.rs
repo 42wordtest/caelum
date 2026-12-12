@@ -250,10 +250,15 @@ impl State {
 impl super::Live {
     // A split keeps the primary tab selected while the other pane has focus.
     pub(super) fn sidebar_focus(&self) -> Option<usize> {
-        match self.panels.screen {
+        let index = match self.panels.screen {
             Screen::Home => None,
             Screen::Conversation | Screen::Overview => crate::split::composer_target(self),
             _ => self.app.selected,
+        }?;
+        if self.commands.sessions.is_some() {
+            Some(index)
+        } else {
+            self.app.tab_owner(index)
         }
     }
 

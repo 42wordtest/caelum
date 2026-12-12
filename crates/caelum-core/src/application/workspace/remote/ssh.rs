@@ -124,9 +124,9 @@ impl Workspace {
             _ => id.to_owned(),
         });
         let usable = |index: usize| {
-            self.sessions.get(index).is_some_and(|session| {
-                session.scope.project == project && !session.archived() && !session.forgotten()
-            })
+            self.sessions
+                .get(index)
+                .is_some_and(|session| session.scope.project == project && session.can_open_tab())
         };
         if let Some(&index) = self.remembered_checkouts.get(&project) {
             if usable(index) {
@@ -142,7 +142,7 @@ impl Workspace {
         let Some(session) = self.sessions.get(index) else {
             return;
         };
-        if session.archived() || session.forgotten() {
+        if !session.can_open_tab() {
             return;
         }
         let Some(id) = checkout_id(&session.scope.project).map(str::to_owned) else {

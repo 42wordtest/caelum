@@ -184,10 +184,7 @@ impl Workspace {
         let needs_subagent_scan = self.sessions.iter().any(|s| {
             !s.forgotten()
                 && s.archived() == archived
-                && !matches!(
-                    s.origin,
-                    Some(caelum_protocol::SessionOrigin::Subagent { .. })
-                )
+                && !s.is_subagent()
                 && s.remote_id
                     .as_deref()
                     .is_some_and(crate::application::subagents::valid_id)
@@ -217,10 +214,7 @@ impl Workspace {
             .enumerate()
             .filter(move |(_, session)| {
                 !session.forgotten()
-                    && !matches!(
-                        session.origin,
-                        Some(caelum_protocol::SessionOrigin::Subagent { .. })
-                    )
+                    && !session.is_subagent()
                     && !session
                         .remote_id
                         .as_deref()

@@ -40,6 +40,27 @@ fn grouped_calls_take_one_transcript_row_above_the_expanded_composer() {
     let row = element(&rt, batch).visible;
     assert!(row[3] > 0.0);
     assert!(row[1] + row[3] <= element(&rt, "message-composer").rect[1]);
+    let strip = element(&rt, "subagents-composer-strip").path;
+    let [x, y, w, h] = rt
+        .elements()
+        .into_iter()
+        .find(|e| {
+            !e.exiting
+                && e.path.starts_with(&strip)
+                && e.label
+                    .as_deref()
+                    .is_some_and(|s| s.starts_with("Open subagent "))
+        })
+        .unwrap()
+        .visible;
+    rt.pointer_down(x + w / 2., y + h / 2.);
+    rt.pointer_up(x + w / 2., y + h / 2.);
+    advance(&mut rt, 0.2);
+    let app = &live::live(&rt.state).app;
+    assert_ne!(app.selected, Some(0));
+    assert_eq!(app.open_tabs, [FeedSession::Local(0)]);
+    click(&mut rt, "subagent-parent");
+    assert_eq!(live::live(&rt.state).app.selected, Some(0));
 }
 
 fn provider_event(
@@ -236,11 +257,24 @@ fn idle_parent_shows_running_sibling_until_its_own_terminal_report() {
     assert_parent_composer(&rt, 1);
     click(&mut rt, "subagents-composer-inspect");
     assert_drawer_counts(&rt, 1, 1);
-    report(&mut rt, "ses_b", "completed", 61600);
+    provider_event(
+        &mut rt,
+        "ses_parent",
+        "session.inbox.enqueued",
+        61600,
+        json!({"inboxID":"msg_b_done", "item":{"type":"synthetic","payload":{
+            "description":"Task b", "metadata":{"source":"subagent","childID":"ses_b","state":"completed"},
+            "text":"<background-result kind=\"subagent\" sessionID=\"ses_b\" state=\"completed\" description=\"Task b\">\nDone.\n</background-result>"
+        }}}),
+    );
     assert_drawer_counts(&rt, 0, 2);
+    assert!(rt.find("subagent-drawer-stop-all").is_none());
+    assert!(rt.find("subagent-drawer-stop-0-opencode-tool-b").is_none());
     key(&mut rt, Key::Escape, Mods::default());
     advance(&mut rt, 0.3);
     assert_parent_composer(&rt, 0);
+    assert!(rt.find("session-waiting-0").is_none());
+    assert!(live::live(&rt.state).app.overview_sessions("").is_empty());
 }
 
 #[test]
@@ -557,12 +591,21 @@ fn opening_and_returning_to_a_child_preserves_both_native_editors() {
     });
     click(&mut rt, "subagent-open-0-opencode-tool-explore");
     assert_eq!(rt.state.live.as_ref().unwrap().app.selected, Some(1));
+    let app = &live::live(&rt.state).app;
+    assert_eq!(app.open_tabs, [FeedSession::Local(0)]);
+    assert_eq!(app.snapshot().selected, Some(0));
+    assert!(rt.find("t-local-1").is_none());
+    click(&mut rt, "rail-back");
+    assert_eq!(live::live(&rt.state).app.selected, Some(0));
+    click(&mut rt, "rail-forward");
+    assert_eq!(live::live(&rt.state).app.selected, Some(1));
     assert_eq!(
         rt.state.live.as_ref().unwrap().drafts[1].text,
         "Child draft"
     );
     click(&mut rt, "subagent-parent");
     assert_eq!(rt.state.live.as_ref().unwrap().app.selected, Some(0));
+    assert_eq!(live::live(&rt.state).app.open_tabs, [FeedSession::Local(0)]);
     assert_eq!(
         rt.state.live.as_ref().unwrap().drafts[0].text,
         "Parent café draft"
@@ -696,6 +739,12 @@ fn inspecting_secondary_children_survives_focus_change_and_returns_in_the_same_p
     assert_eq!(
         live::live(&rt.state).split.visible_secondary(),
         Some(&SecondaryPane::Session(child))
+    );
+    assert!(
+        !live::live(&rt.state)
+            .app
+            .open_tabs
+            .contains(&FeedSession::Local(child))
     );
     click(&mut rt, "subagent-parent");
     let l = live::live(&rt.state);
@@ -845,4 +894,8 @@ fn nested_orchestrator_workers_appear_in_composer_strip_and_drawer() {
             .as_deref(),
         Some("ses_w1")
     );
+    assert_eq!(live::live(&rt.state).app.open_tabs, [FeedSession::Local(0)]);
+    assert_eq!(live::live(&rt.state).app.snapshot().selected, Some(0));
+    click(&mut rt, "subagent-parent");
+    assert_eq!(live::live(&rt.state).app.selected, Some(0));
 }

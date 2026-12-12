@@ -533,10 +533,7 @@ impl Workspace {
 
 fn update_summary(session: &mut Session, summary: Summary, request: u64) {
     if let Some(parent_remote_id) = summary.parent_id {
-        if !matches!(
-            session.origin,
-            Some(caelum_protocol::SessionOrigin::Subagent { .. })
-        ) {
+        if session.origin.is_none() {
             session.origin = Some(caelum_protocol::SessionOrigin::Subagent {
                 parent_remote_id,
                 entry_id: String::new(),

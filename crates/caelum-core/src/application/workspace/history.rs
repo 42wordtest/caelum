@@ -300,5 +300,24 @@ impl Workspace {
         };
         session.history = State::Idle(Availability::Loaded(cursor));
         session.disconnected = false;
+        // Recover a missed result when inspecting a child after reconnecting.
+        // Only the latest, still-current page can attest to its last execution.
+        if !older
+            && session.revision == revision
+            && session.scope.provider == Provider::OpenCode
+            && session.is_subagent()
+            && page.is_working == Some(false)
+            && !session.working()
+        {
+            if let Some(end) = page.data.last().filter(|m| m["type"] == "idle") {
+                if let (Some(key), Some(outcome), Some(at)) = (
+                    session.key(),
+                    end["outcome"].as_str(),
+                    end["time"]["created"].as_u64(),
+                ) {
+                    self.subagent_finished(&key.scope.project, &key.id, outcome, at);
+                }
+            }
+        }
     }
 }

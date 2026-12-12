@@ -55,7 +55,7 @@ impl Workspace {
         if let Some(i) = self
             .sessions
             .iter()
-            .rposition(|s| s.scope == scope && !s.archived() && !s.forgotten())
+            .rposition(|s| s.scope == scope && s.can_open_tab())
         {
             self.select(i);
             Some(i)
@@ -161,7 +161,7 @@ impl Workspace {
         }
         let eligible = |index: usize| {
             let s = &self.sessions[index];
-            s.scope.project == project && !s.forgotten() && !s.archived()
+            s.scope.project == project && s.can_open_tab()
         };
         let existing = self
             .remembered_checkouts
@@ -187,8 +187,7 @@ impl Workspace {
             self.sessions.get(index).is_some_and(|session| {
                 session.scope.project == project
                     && session.scope.provider == provider
-                    && !session.archived()
-                    && !session.forgotten()
+                    && session.can_open_tab()
             })
         };
         self.remembered_checkouts

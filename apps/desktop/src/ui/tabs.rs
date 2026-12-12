@@ -41,7 +41,7 @@ impl Open {
         match feed {
             FeedSession::Local(index) => {
                 let session = app.sessions.get(*index)?;
-                (!session.forgotten() && !session.archived()).then(|| Self::Local {
+                session.can_open_tab().then(|| Self::Local {
                     index: *index,
                     remote_id: session.remote_id.clone(),
                 })
@@ -85,10 +85,7 @@ impl Open {
             Self::Local {
                 index, remote_id, ..
             } => {
-                let session = app
-                    .sessions
-                    .get(*index)
-                    .filter(|session| !session.forgotten() && !session.archived())?;
+                let session = app.sessions.get(*index).filter(|s| s.can_open_tab())?;
                 if remote_id
                     .as_ref()
                     .zip(session.remote_id.as_ref())
@@ -163,11 +160,7 @@ impl State {
         let mut open: Vec<Open> = Vec::with_capacity(self.open.len() + 1);
         let linked: Vec<VmLink> = if self.open.iter().any(|tab| matches!(tab, Open::Vm(_))) {
             (0..app.sessions.len())
-                .filter(|&index| {
-                    app.sessions
-                        .get(index)
-                        .is_some_and(|session| !session.forgotten() && !session.archived())
-                })
+                .filter(|&index| app.sessions[index].can_open_tab())
                 .filter_map(|index| app.linked_vm(index).cloned())
                 .collect()
         } else {
@@ -176,10 +169,7 @@ impl State {
         for mut tab in self.open.drain(..) {
             match &mut tab {
                 Open::Local { index, remote_id } => {
-                    let Some(session) = app
-                        .sessions
-                        .get(*index)
-                        .filter(|session| !session.forgotten() && !session.archived())
+                    let Some(session) = app.sessions.get(*index).filter(|s| s.can_open_tab())
                     else {
                         continue;
                     };
@@ -306,7 +296,7 @@ pub(crate) fn select(s: &mut Workspace, id: &str) {
 pub(crate) fn close(s: &mut Workspace, id: &str) {
     let active = {
         let l = live_mut(s);
-        let active = l.app.selected_feed_session();
+        let active = l.app.selected_tab();
         let outcome = l.tabs.close(id, active.as_ref());
         l.tabs.remember(&mut l.app);
         l.schedule();
@@ -531,10 +521,7 @@ pub(super) fn plus(k: &Kit) -> El {
 
 pub(crate) fn strip(s: &Workspace, k: &Kit, viewport: Option<f32>) -> El {
     let l = live(s);
-    let selected = l
-        .app
-        .selected_feed_session()
-        .and_then(|feed| l.tabs.position(&feed));
+    let selected = l.app.selected_tab().and_then(|feed| l.tabs.position(&feed));
     let active = selected.map(|i| l.tabs.open[i].id());
     let labels = labels(l, selected, k);
     let layout = layout::measure(&l.tabs, &labels, selected, viewport);
@@ -557,7 +544,7 @@ pub(crate) fn strip(s: &Workspace, k: &Kit, viewport: Option<f32>) -> El {
                 "thread-switcher",
                 "Open threads",
                 |l| {
-                    let active = l.app.selected_feed_session();
+                    let active = l.app.selected_tab();
                     l.tabs
                         .open
                         .iter()

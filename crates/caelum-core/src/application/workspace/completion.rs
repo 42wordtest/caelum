@@ -1,5 +1,5 @@
 use super::{Pending, Session, Workspace};
-use crate::application::{Attachment, Provider, Reply, Scope, TaskReply};
+use crate::application::{Attachment, FeedSession, Provider, Reply, Scope, TaskReply};
 
 impl Workspace {
     pub(super) fn complete(
@@ -252,7 +252,7 @@ impl Workspace {
                             .as_str()
                             .is_none_or(|id| session.remote_id.as_deref() == Some(id))
                         {
-                            session.conversation.inbox_shell(item, None);
+                            session.conversation.inbox_result(item, None, None);
                         }
                     }
                     session.reconcile_shell_history(&mut self.services);
@@ -307,7 +307,6 @@ impl Workspace {
                     self.project_roots = snapshot.project_roots;
                     if self.sessions.is_empty() {
                         self.projects = snapshot.projects;
-                        self.open_tabs = snapshot.open_tabs;
                         self.sessions = snapshot
                             .sessions
                             .into_iter()
@@ -361,18 +360,26 @@ impl Workspace {
                                 session
                             })
                             .collect();
+                        // Older snapshots recorded subagent visits as ordinary tabs.
+                        snapshot.open_tabs.retain(|tab| match tab {
+                            FeedSession::Local(i) => {
+                                self.sessions.get(*i).is_some_and(Session::can_open_tab)
+                            }
+                            FeedSession::Vm(_) => true,
+                        });
+                        self.open_tabs = snapshot.open_tabs;
                         for (i, s) in self
                             .sessions
                             .iter()
                             .enumerate()
-                            .filter(|(_, s)| !s.archived())
+                            .filter(|(_, s)| s.can_open_tab())
                         {
                             self.remembered.insert(s.scope.project.clone(), i);
                             self.remembered_checkouts.insert(s.scope.project.clone(), i);
                         }
                         self.remembered
                             .extend(snapshot.remembered.into_iter().filter(|(_, i)| {
-                                *i < self.sessions.len() && !self.sessions[*i].archived()
+                                self.sessions.get(*i).is_some_and(Session::can_open_tab)
                             }));
                         self.remembered_checkouts.extend(
                             self.remembered
@@ -385,9 +392,9 @@ impl Workspace {
                                 .remembered_checkouts
                                 .into_iter()
                                 .filter(|(path, i)| {
-                                    self.sessions
-                                        .get(*i)
-                                        .is_some_and(|s| s.scope.project == *path && !s.archived())
+                                    self.sessions.get(*i).is_some_and(|s| {
+                                        s.scope.project == *path && s.can_open_tab()
+                                    })
                                 }),
                         );
                         let details: Vec<_> = self
@@ -401,8 +408,7 @@ impl Workspace {
                             .filter_map(|(i, s)| s.remote_id.as_ref().map(|_| i))
                             .collect();
                         self.detail_queue.extend(details);
-                        if let Some(index) = snapshot.selected.filter(|i| *i < self.sessions.len())
-                        {
+                        if let Some(index) = snapshot.selected.and_then(|i| self.tab_owner(i)) {
                             let navigation = self.navigation;
                             self.select(index);
 

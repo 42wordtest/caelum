@@ -14,6 +14,34 @@ pub(super) struct Step {
 }
 
 impl Conversation {
+    /// A result can sit in the inbox while the parent keeps working. The
+    /// message ID and timestamp belong to the envelope, not its payload.
+    pub(in crate::application) fn inbox_result(
+        &mut self,
+        item: &Value,
+        inbox_id: Option<&str>,
+        created: Option<u64>,
+    ) {
+        if item["type"] != "synthetic" {
+            return;
+        }
+        let payload = &item["payload"];
+        let at = item["time"]["created"].as_u64().or(created);
+        if let Some(mut result) = shells::synthetic(payload).filter(Entry::complete) {
+            if let Some(at) = at {
+                result.metadata["ended"] = at.into();
+            }
+            self.put(result);
+        } else if let Some(report) =
+            subagents::report(payload, inbox_id.or(item["id"].as_str()), at)
+        {
+            self.put_subagent_report(report);
+        } else {
+            return;
+        }
+        self.touch_rows();
+    }
+
     pub(super) fn opencode(&mut self, method: &str, data: &Value) {
         if !self.failure.event(method, data) {
             return;
@@ -119,12 +147,18 @@ impl Conversation {
             return;
         }
         if method == "session.inbox.enqueued" {
-            self.inbox_shell(&data["item"], data["_created"].as_u64());
+            self.inbox_result(
+                &data["item"],
+                data["inboxID"].as_str(),
+                data["_created"].as_u64(),
+            );
             return;
         }
         if method == "session.synthetic" {
-            if let Some(entry) = shells::synthetic(data).or_else(|| subagents::synthetic(data)) {
+            if let Some(entry) = shells::synthetic(data) {
                 self.put(entry);
+            } else if let Some(report) = subagents::synthetic(data) {
+                self.put_subagent_report(report);
             } else if let Some(id) = data["_event_id"].as_str() {
                 self.put(Entry::new(
                     format!("opencode-{}", id.replacen("evt_", "msg_", 1)),

@@ -3,13 +3,73 @@ use std::collections::{HashMap, HashSet};
 
 use serde_json::{json, Value};
 
-use super::{Entry, EntryKind};
+use super::{set_metadata, Conversation, Entry, EntryKind};
 use crate::application::subagents::{child_id, valid_id};
 
+impl Conversation {
+    /// The inbox and the live stream can deliver the same synthetic message.
+    /// Once joined, it lives under the launch ID rather than its own message ID.
+    pub(super) fn put_subagent_report(&mut self, report: Entry) {
+        if report.complete()
+            && self.entries.iter().rev().any(|entry| {
+                entry.previous_thread.is_none()
+                    && entry.complete()
+                    && (entry.id == report.id || entry.metadata["subagentReport"] == report.id)
+                    && child_id(entry) == child_id(&report)
+                    && entry.status() == report.status()
+                    && (entry.output == report.output || report.output.is_empty())
+            })
+        {
+            return;
+        }
+        self.put(report);
+    }
+
+    /// The child can finish before the parent receives its report. Retire only
+    /// launches covered by that execution; the report still owns the output.
+    pub(in crate::application) fn finish_subagent(
+        &mut self,
+        child: &str,
+        status: &'static str,
+        at: u64,
+    ) {
+        let mut changed = false;
+        for entry in &mut self.entries {
+            if entry.complete()
+                || entry.previous_thread.is_some()
+                || child_id(entry) != Some(child)
+                || entry.started_at.is_none_or(|start| start > at)
+                || observed_at(entry).is_some_and(|observed| observed > at)
+            {
+                continue;
+            }
+            clear_report(entry);
+            entry.set_progress(true, status);
+            entry.metadata["status"] = status.into();
+            set_report_time(entry, Some(at));
+            changed = true;
+        }
+        if changed {
+            self.touch_rows();
+        }
+    }
+}
+
 pub(super) fn tool(entry: &mut Entry) {
-    if entry.name != "subagent" || child_id(entry).is_none() {
+    if entry.name != "subagent" {
         return;
     }
+    // A follow-up already names its child in the input. Its launch receipt
+    // can be missing when the stream reconnects mid-call.
+    if entry.metadata["sessionID"].is_null() && entry.input.trim_end().ends_with('}') {
+        let input = serde_json::from_str::<Value>(&entry.input).unwrap_or_default();
+        if let Some(id) = input["sessionID"].as_str().filter(|id| valid_id(id)) {
+            set_metadata(entry, "sessionID", id);
+        }
+    }
+    let Some(child) = child_id(entry) else {
+        return;
+    };
 
     if matches!(entry.status(), "error" | "failed") {
         entry.metadata["status"] = entry.status().into();
@@ -19,28 +79,34 @@ pub(super) fn tool(entry: &mut Entry) {
         entry.metadata.as_object_mut().unwrap().remove("ended");
         entry.output.clear();
     } else if entry.complete() {
-        let id = child_id(entry).unwrap();
-        let header = format!("<subagent sessionID=\"{id}\" state=\"completed\">");
-        entry.output = body(&entry.output, &header).into();
+        let attributes = format!("sessionID=\"{child}\" state=\"completed\"");
+        entry.output = body(&entry.output, &attributes).into();
     }
 }
 
 pub(super) fn synthetic(data: &Value) -> Option<Entry> {
+    report(data, None, None)
+}
+
+pub(super) fn report(data: &Value, inbox_id: Option<&str>, created: Option<u64>) -> Option<Entry> {
     if data["metadata"]["source"] != "subagent" {
         return None;
     }
     let child = data["metadata"]["childID"]
         .as_str()
         .filter(|id| valid_id(id))?;
-    let id = data["id"].as_str().map(str::to_owned).or_else(|| {
-        data["_event_id"]
-            .as_str()
-            .map(|id| id.replacen("evt_", "msg_", 1))
-    })?;
+    let id = inbox_id
+        .or(data["id"].as_str())
+        .map(str::to_owned)
+        .or_else(|| {
+            data["_event_id"]
+                .as_str()
+                .map(|id| id.replacen("evt_", "msg_", 1))
+        })?;
     let description = data["description"].as_str().unwrap_or("Delegated task");
     let state = data["metadata"]["state"].as_str().unwrap_or("completed");
-    let header =
-        format!("<subagent sessionID=\"{child}\" state=\"{state}\" description=\"{description}\">");
+    let attributes =
+        format!("sessionID=\"{child}\" state=\"{state}\" description=\"{description}\"");
     let complete = state != "running";
     let mut entry = Entry::new(
         format!("opencode-{id}"),
@@ -53,20 +119,24 @@ pub(super) fn synthetic(data: &Value) -> Option<Entry> {
     entry.set_progress(complete, state.to_owned());
     entry.input =
         json!({"agent": data["metadata"]["agent"], "description": description}).to_string();
-    entry.output = body(data["text"].as_str().unwrap_or_default(), &header).into();
+    entry.output = body(data["text"].as_str().unwrap_or_default(), &attributes).into();
     entry.metadata = data["metadata"].clone();
     entry.metadata["sessionID"] = child.into();
-    let at = data["_created"]
-        .as_u64()
+    let at = created
+        .or(data["_created"].as_u64())
         .or(data["time"]["created"].as_u64())
         .or_else(|| observed_at(&entry));
     set_report_time(&mut entry, at);
     Some(entry)
 }
 
-fn body<'a>(text: &'a str, header: &str) -> &'a str {
-    text.strip_prefix(header)
-        .and_then(|body| body.strip_suffix("</subagent>"))
+fn body<'a>(text: &'a str, attributes: &str) -> &'a str {
+    let envelope = |tag: &str, kind: &str| {
+        text.strip_prefix(&format!("<{tag} {kind}{attributes}>"))?
+            .strip_suffix(&format!("</{tag}>"))
+    };
+    envelope("background-result", "kind=\"subagent\" ")
+        .or_else(|| envelope("subagent", ""))
         .map(|body| {
             let body = body.strip_prefix('\n').unwrap_or(body);
             body.strip_suffix('\n').unwrap_or(body)
@@ -124,16 +194,26 @@ pub(super) fn reconcile(entries: &mut Vec<Entry>) {
                 return None;
             }
             let child = child_id(entry)?;
-            let at = observed_at(entry);
+            let mut report = entry.clone();
             let call = calls.get(child).and_then(|calls| {
-                if at.is_none() {
-                    if let Some(&known) = calls
-                        .iter()
-                        .find(|&&i| entries[i].metadata["subagentReport"] == entry.id)
-                    {
+                // Delivery can replay an inbox result during the next run.
+                // Its original completion time still determines which calls it covers.
+                if let Some(&known) = calls
+                    .iter()
+                    .find(|&&i| entries[i].metadata["subagentReport"] == entry.id)
+                {
+                    if entries[known].complete() && report.complete() {
+                        let at = observed_at(&entries[known]).or_else(|| observed_at(&report));
+                        set_report_time(&mut report, at);
+                        if report.output.is_empty() {
+                            report.output.clone_from(&entries[known].output);
+                        }
+                    }
+                    if observed_at(&report).is_none() {
                         return Some(known);
                     }
                 }
+                let at = observed_at(&report);
                 calls
                     .iter()
                     .copied()
@@ -143,7 +223,7 @@ pub(super) fn reconcile(entries: &mut Vec<Entry>) {
                     })
                     .max_by_key(|&i| (entries[i].started_at, i))
             });
-            Some((index, entry.clone(), call))
+            Some((index, report, call))
         })
         .collect();
     for (index, entry, call) in &reports {

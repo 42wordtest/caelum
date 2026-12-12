@@ -287,6 +287,10 @@ interactions = {
     "subagents-hover": ("subagents-mixed", [{"t": 0.25, "type": "move", "key": "subagents-composer-toggle"}]),
     "subagents-transcript-expanded": ("subagents-mixed", [{"t": 0.25, "key": "subagent-0-batch-opencode-tool-explore"}, {"t": 0.5, "type": "move", "x": 0, "y": 0}]),
     "subagents-inspector": ("subagents-mixed", [{"t": 0.25, "key": "subagents-composer-inspect"}]),
+    "subagent-visit": ("subagent-peek", [{"t": 0.25, "key": "subagent-open-0-opencode-tool-explore"}]),
+    "subagent-return": ("subagent-peek", [
+        {"t": 0.25, "key": "subagent-open-0-opencode-tool-explore"}, {"t": 0.6, "key": "subagent-parent"},
+    ]),
     "composer-grow": ("composer-empty", [{"t": 0.15, "key": "live-draft-0"}, {"t": 0.25, "paste": "Keep the conversation visible above the editor.\nLet the draft grow naturally as I write.\nPreserve selection and undo history.\n\nReview the captured file snapshots before sending.\nUse the same syntax colours as the file viewer.\nKeep the toolbar quiet and compact.\n"}]),
     "composer-preview": ("composer-attachment-status", [{"t": 0.25, "key": "composer-attachment-source"}]),
     "expanded-image": ("composer-image-preview", [{"t": 0.25, "key": "media-expand"}]),

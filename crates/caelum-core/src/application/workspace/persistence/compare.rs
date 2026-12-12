@@ -69,7 +69,11 @@ impl Workspace {
             && retained()
                 .zip(sessions)
                 .all(|(s, saved)| s.matches_saved(saved))
-            && self.selected.and_then(saved_index) == *selected
+            && self
+                .selected
+                .and_then(|i| self.tab_owner(i))
+                .and_then(saved_index)
+                == *selected
             && self.saved_tabs(saved_index).eq(open_tabs.iter().cloned())
             && self.managed_worktrees == *managed_worktrees
             && self.project_roots == *project_roots

@@ -222,19 +222,9 @@ fn next_request_opens_questions_and_approvals_across_projects_and_wraps() {
     }
 }
 
-#[test]
-fn saved_working_set_restores_the_dragged_order_without_reopening_closed_tabs() {
-    use caelum_core::application::{Command, Event, FeedSession::Local, Reply};
-    let mut rt = design_runtime("thread-tabs", (1512., 950.));
-    close_tab(&mut rt, 7);
-    let (x, y) = rt.find("t-local-4").unwrap();
-    let (end, _) = rt.find("t-local-6").unwrap();
-    rt.pointer_down(x, y);
-    rt.pointer_move(x + 20., y);
-    rt.pointer_move(end, y);
-    rt.pointer_up(end, y);
-    advance(&mut rt, 0.4);
-    let saved = serde_json::to_vec(&live(&rt.state).app.snapshot()).unwrap();
+fn restore_tabs(rt: &mut Runtime<Workspace>, snapshot: &caelum_core::application::Snapshot) {
+    use caelum_core::application::{Command, Event, Reply};
+    let saved = serde_json::to_vec(snapshot).unwrap();
     rt.update(|s, _| {
         let l = live_mut(s);
         l.app = Default::default();
@@ -254,7 +244,63 @@ fn saved_working_set_restores_the_dragged_order_without_reopening_closed_tabs() 
             ))),
         ));
     });
+    advance(rt, 0.4);
+}
+
+#[test]
+fn inspecting_a_worker_keeps_seven_tabs_and_restores_the_parent_from_legacy_tabs() {
+    use caelum_core::application::FeedSession::Local;
+    let mut rt = design_runtime("thread-tabs", (1512., 982.));
+    rt.update(|s, _| crate::subagents::scene(s, "completed"));
+    advance(&mut rt, 0.3);
+    let tabs = live(&rt.state).app.open_tabs.clone();
+    assert_eq!(tabs.len(), 7);
+    click(&mut rt, "subagent-open-0-opencode-tool-explore");
+    let app = &live(&rt.state).app;
+    let child = app.selected.unwrap();
+    assert_ne!(child, 0);
+    assert_eq!(app.selected_tab(), Some(Local(0)));
+    assert_eq!(app.open_tabs, tabs);
+    assert!(tab(&rt, child).is_none());
+    let mut saved = app.snapshot();
+    assert_eq!(saved.open_tabs, tabs);
+    assert_eq!(saved.selected, Some(0));
+    saved.selected = Some(child);
+    saved.open_tabs.insert(1, Local(child));
+    key(
+        &mut rt,
+        Key::Tab,
+        Mods {
+            ctrl: true,
+            ..Default::default()
+        },
+    );
+    assert_eq!(live(&rt.state).app.selected, Some(6));
+    click(&mut rt, "rail-back");
+    assert_eq!(live(&rt.state).app.selected, Some(child));
+    close_tab(&mut rt, 0);
+    assert_eq!(live(&rt.state).app.selected, Some(4));
+    assert_eq!(live(&rt.state).app.open_tabs, &tabs[1..]);
+    restore_tabs(&mut rt, &saved);
+    assert_eq!(live(&rt.state).app.selected, Some(0));
+    assert_eq!(live(&rt.state).app.open_tabs, tabs);
+    assert!(tab(&rt, child).is_none());
+}
+
+#[test]
+fn saved_working_set_restores_the_dragged_order_without_reopening_closed_tabs() {
+    use caelum_core::application::FeedSession::Local;
+    let mut rt = design_runtime("thread-tabs", (1512., 950.));
+    close_tab(&mut rt, 7);
+    let (x, y) = rt.find("t-local-4").unwrap();
+    let (end, _) = rt.find("t-local-6").unwrap();
+    rt.pointer_down(x, y);
+    rt.pointer_move(x + 20., y);
+    rt.pointer_move(end, y);
+    rt.pointer_up(end, y);
     advance(&mut rt, 0.4);
+    let saved = live(&rt.state).app.snapshot();
+    restore_tabs(&mut rt, &saved);
     assert_eq!(live(&rt.state).app.selected, Some(4));
     assert_eq!(live(&rt.state).app.open_tabs, [0, 8, 3, 9, 6, 4].map(Local));
     assert!(tab(&rt, 7).is_none());

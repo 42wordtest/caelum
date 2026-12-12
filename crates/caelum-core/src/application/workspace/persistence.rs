@@ -328,6 +328,7 @@ impl Workspace {
             projects: self.projects.clone(),
             selected: self
                 .selected
+                .and_then(|index| self.tab_owner(index))
                 .and_then(|index| session_indices.get(&index).copied()),
             open_tabs: self
                 .saved_tabs(|i| session_indices.get(&i).copied())
@@ -363,6 +364,7 @@ impl Workspace {
         index: impl Fn(usize) -> Option<usize> + 'a,
     ) -> impl Iterator<Item = FeedSession> + 'a {
         self.open_tabs.iter().filter_map(move |tab| match tab {
+            FeedSession::Local(i) if !self.sessions.get(*i)?.can_open_tab() => None,
             FeedSession::Local(i) => index(*i).map(FeedSession::Local),
             FeedSession::Vm(_) => Some(tab.clone()),
         })

@@ -16,19 +16,6 @@ impl Conversation {
         })
     }
 
-    pub(in crate::application) fn inbox_shell(&mut self, item: &Value, created: Option<u64>) {
-        if item["type"] != "synthetic" {
-            return;
-        }
-        if let Some(mut result) = synthetic(&item["payload"]).filter(Entry::complete) {
-            if let Some(created) = created.or(item["time"]["created"].as_u64()) {
-                result.metadata["ended"] = created.into();
-            }
-            self.put(result);
-            self.touch_rows();
-        }
-    }
-
     pub(in crate::application) fn finish_shell(
         &mut self,
         shell: &Shell,

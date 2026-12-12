@@ -69,7 +69,7 @@ pub(crate) fn shortcut(s: &mut Workspace, ev: &KeyEvent, tx: &mut Tx) -> bool {
         .with(ChordMod::Ctrl)
         .matches_tx(ev, tx)
     {
-        let current = l.app.selected_feed_session();
+        let current = l.app.selected_tab();
         tabs.recent
             .iter()
             .rev()

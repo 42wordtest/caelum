@@ -5,17 +5,16 @@ use caelum_core::application::{Provider, Scope};
 
 impl Live {
     pub(crate) fn sync_tabs(&mut self) {
-        let active = self.app.selected_feed_session();
+        let active = self.app.selected_tab();
         let allow = matches!(self.panels.screen, Screen::Conversation | Screen::Remote);
         self.tabs.sync(&mut self.app, active.as_ref(), allow);
         self.panels
             .history
             .retain(|entry| crate::panels::history_is_open(&self.app, entry));
-        // Record every displayed active change so plus-created threads and Boat tabs enter
-        // history. Back/forward move the cursor before selecting, so this never re-records them.
+        // Back/forward visits the actual transcript, even within a parent tab.
         if allow
-            && let Some(active) =
-                active.filter(|entry| crate::panels::history_is_open(&self.app, entry))
+            && let Some(active) = self.app.selected_feed_session()
+            && crate::panels::history_is_open(&self.app, &active)
         {
             self.panels.history.record(active);
         }

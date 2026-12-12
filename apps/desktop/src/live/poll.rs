@@ -9,7 +9,7 @@ impl Live {
         let stream = self.stream_snapshot();
         self.sync_tabs();
         self.tabs.reveal(
-            self.app.selected_feed_session().as_ref(),
+            self.app.selected_tab().as_ref(),
             self.window_width.get(),
             tx,
         );

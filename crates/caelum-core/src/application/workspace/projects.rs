@@ -189,8 +189,7 @@ impl Workspace {
             .iter()
             .enumerate()
             .filter(|(_, session)| {
-                !session.archived()
-                    && !session.forgotten()
+                session.can_open_tab()
                     && !session.archiving()
                     && !session.deleting()
                     && (session.scope.project == path
@@ -279,8 +278,7 @@ impl Workspace {
             .iter()
             .enumerate()
             .filter(|(_, session)| {
-                !session.archived()
-                    && !session.forgotten()
+                session.can_open_tab()
                     && !session.archiving()
                     && !session.deleting()
                     && self.project_is_open(&session.scope.project)
@@ -340,8 +338,7 @@ impl Workspace {
         let usable = |i: usize| {
             let session = &self.sessions[i];
             session.scope.project == path
-                && !session.archived()
-                && !session.forgotten()
+                && session.can_open_tab()
                 && !session.archiving()
                 && !session.deleting()
         };
