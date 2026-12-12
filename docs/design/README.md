@@ -273,8 +273,9 @@ and divider stay in place as messages scroll above the draft.
 Slash commands, templates, custom commands and `@`/`#` choices float above the
 editor in grouped sections with quiet glyphs and right-aligned hints. A single
 compact bar keeps the execution target, context meter, model controls and Send
-together. The target names the local project, SSH host or VM. The branch
-shortens first, then moves into the tooltip when space is tight.
+together. The [execution target](previews/rune-dark-thread-tabs.png) shows
+**Local** on this computer and the machine name on SSH and VM connections.
+Hover for the checkout and branch.
 The target menu groups machines above branches and worktrees, with
 the current checkout and **New worktree…** first in the Git section. A search
 field appears when the choices exceed the available height.

@@ -248,26 +248,10 @@ impl Item {
     }
 }
 
-fn target_button(glyph: &'static Icon, value: &str, branch: Option<&str>, k: &Kit) -> El {
-    // Let the branch yield before wrapping the two sets of controls. Measure
-    // siblings, never the target itself, so a shorter label can't oscillate.
-    let available = match (
-        rune::memo::window_layout("composer-controls"),
-        rune::memo::window_layout("agent-trigger"),
-        rune::memo::window_layout("composer-submit"),
-    ) {
-        (Some(bar), Some(agent), Some(submit)) => {
-            (bar[2] - agent[2] - submit[2] - 48.).clamp(106., 202.)
-        }
-        _ => 158.,
-    };
-    let name_width = rune::text::measure(value, &[], k.ty.small_medium, None)
-        .0
-        .ceil();
-    let base = name_width + 36.;
-    let branch = branch.filter(|_| available - base >= 56.);
-    let mut control = row()
+fn target_button(glyph: &'static Icon, value: &str, k: &Kit) -> El {
+    let control = row()
         .min_w(0.)
+        .max_w(158.)
         .shrink()
         .h(28.)
         .px(8.)
@@ -280,17 +264,12 @@ fn target_button(glyph: &'static Icon, value: &str, branch: Option<&str>, k: &Ki
             text(value)
                 .font(k.ty.small_medium)
                 .color(k.c.text_muted)
-                .min_w(if branch.is_some() { name_width } else { 0. })
+                .min_w(0.)
+                .shrink()
                 .truncate_middle(),
         );
-    let mut width = base;
-    if let Some(branch) = branch {
-        let label = ui::metadata(branch, k).min_w(0.).shrink().truncate_middle();
-        width += rune::text::measure(branch, &[], k.ty.small.mono(), None).0 + 15.;
-        control = control.child(ui::caption("·", k)).child(label);
-    }
     let kind = Kind::Target;
-    k.interactive(control.w(width.clamp(42., available)))
+    k.interactive(control)
         .role("button")
         .label(kind.label())
         .a11y_value(value)
@@ -307,15 +286,14 @@ fn target_chip(s: &Workspace, k: &Kit) -> Option<El> {
     if let Some(pending) = &l.remote.ssh_switch {
         let label = format!("Opening {}…", pending.name());
         return Some(
-            target_button(&ui::SERVER, &label, None, k)
+            target_button(&ui::SERVER, &label, k)
                 .label("Cancel target switch")
                 .help(format!("{label} Click to cancel"))
                 .on_press(crate::remote::ssh_target::cancel),
         );
     }
     let checkout = draft.checkout(l);
-    let project = draft.project(l);
-    let switching = project.is_some_and(|project| {
+    let switching = draft.project(l).is_some_and(|project| {
         l.app
             .services
             .busy(&caelum_core::application::Task::SwitchBranch {
@@ -332,27 +310,15 @@ fn target_chip(s: &Workspace, k: &Kit) -> Option<El> {
             "VM"
         };
         format!("{kind} · {}", remote.title())
-    } else if matches!(draft, Draft::Session(_)) {
-        project
-            .map_or("General", |p| {
-                crate::checkouts::project_name(&l.app, l.app.session_group(p))
-            })
-            .to_owned()
     } else {
         "Local".to_owned()
     };
-    let branch = targets::branch(l, &draft).filter(|_| !switching);
-    let target = target_button(
-        if checkout.is_some() {
-            &ui::SERVER
-        } else {
-            &COMPUTER
-        },
-        &value,
-        branch,
-        k,
-    )
-    .expanded(
+    let glyph = if checkout.is_some() {
+        &ui::SERVER
+    } else {
+        &COMPUTER
+    };
+    let target = target_button(glyph, &value, k).expanded(
         l.composer
             .menu
             .as_ref()
@@ -365,13 +331,13 @@ fn target_chip(s: &Workspace, k: &Kit) -> Option<El> {
             match checkout {
                 Some(remote) if remote.ssh_machine_id().is_some() => format!("SSH · {location}"),
                 Some(_) => location,
-                None => format!("Local · {location}"),
+                None => format!("Local machine\n{location}"),
             }
         }
         Draft::Boat(..) => crate::checkouts::vm_location(&l.app, checkout?),
         Draft::Home(_) => value,
     };
-    if let Some(branch) = branch {
+    if let Some(branch) = targets::branch(l, &draft) {
         context.push_str(" · ");
         context.push_str(branch);
     }
@@ -399,7 +365,6 @@ pub(crate) fn toolbar(s: &Workspace, k: &Kit, actions: El, status: Option<El>) -
         .child(crate::models::agent_trigger(s, k))
         .children(target_chip(s, k));
     let submit = row()
-        .key("composer-submit")
         .min_w(0.)
         .shrink()
         .center_y()

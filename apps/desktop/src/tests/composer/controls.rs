@@ -1,28 +1,35 @@
 use super::*;
 
 #[test]
-fn the_execution_target_shows_the_project_before_shortening_the_branch() {
+fn the_execution_target_names_the_machine_and_leaves_room_for_the_model() {
     let mut rt = design_runtime("thread-tabs", (1280., 1000.));
     for width in [1280., 800.] {
         rt.set_viewport((width, 620.), 1.);
         advance(&mut rt, 0.5);
         let target = element(&rt, "composer-target");
-        let label = |text: &str| {
-            rt.elements()
-                .into_iter()
-                .find(|e| {
-                    !e.exiting
-                        && e.path.starts_with(&target.path)
-                        && e.text.as_deref() == Some(text)
-                })
-                .unwrap()
-        };
-        assert!(!label("caelum").text_cut);
-        if width > 800. {
-            assert!(!label("work/session-4").text_cut);
-        }
+        let elements = rt.elements();
+        let labels: Vec<_> = elements
+            .iter()
+            .filter(|e| !e.exiting && e.path.starts_with(&target.path))
+            .filter_map(|e| e.text.as_deref())
+            .collect();
+        assert_eq!(labels, ["Local"]);
         assert!(target.help.unwrap().contains("caelum · work/session-4"));
-        assert!(target.rect[0] + target.rect[2] <= element(&rt, "composer-submit").rect[0]);
+        for label in ["OpenCode · Build", "Local", "GPT-6.3 Astra Fast", "Maximum"] {
+            assert!(
+                elements.iter().any(|e| !e.exiting
+                    && e.text.as_deref() == Some(label)
+                    && !e.text_cut
+                    && e.visible[2] >= e.rect[2] - 1.),
+                "{label} at {width}"
+            );
+        }
+        if width > 800. {
+            let usage = element(&rt, "context-usage");
+            assert_eq!(usage.label.as_deref(), Some("Context 25%"));
+            assert!((target.rect[1] - usage.rect[1]).abs() < 1.);
+            assert!(usage.rect[0] - (target.rect[0] + target.rect[2]) >= 32.);
+        }
     }
 }
 

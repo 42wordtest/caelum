@@ -222,7 +222,24 @@ pub(super) fn scene(state: &mut Workspace, name: &str) -> bool {
             .get_mut("/projects/caelum")
             .unwrap();
         checkout.git.as_mut().unwrap().branch = Some("work/session-4".into());
-        l.app.sessions[0].last_activity = Some(NOW);
+        let session = &mut l.app.sessions[0];
+        session.last_activity = Some(NOW);
+        session.draft.clear();
+        session.scope.provider = Provider::OpenCode;
+        session.options.agent = Some("build".into());
+        session.options.model = Some("openai/gpt-6.3-astra-fast".into());
+        session.options.effort = Some("max".into());
+        session.conversation.used_tokens = Some(50_000);
+        session.conversation.context_window = Some(200_000);
+        l.app.choices.insert(
+            session.scope.clone(),
+            serde_json::from_value(json!({
+                "models": [{"id": session.options.model, "name": "GPT-6.3 Astra Fast",
+                            "efforts": [{"id": "max", "name": "Maximum"}]}],
+                "agents": [{"id": "build", "name": "Build"}]
+            }))
+            .unwrap(),
+        );
         l.app.sessions[1].title = "Restore the worktree sidebar".into();
         for index in [1, 5, 7, 6, 4, 8, 3, 0] {
             l.app.select(index);

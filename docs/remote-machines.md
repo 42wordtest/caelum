@@ -195,9 +195,9 @@ drops, click **Reconnect** beside the status to retry that checkout.
 
 ### Switch a project between your laptop and a host
 
-In a project conversation, click the project and branch in the composer.
-On **Home**, select a Git project and click **Local**. Choose the SSH machine
-to open the matching checkout in that pane. Click the machine name and choose
+In a project conversation or on **Home** with a Git project selected, click
+**Local** in the composer. Choose the SSH machine to open the matching
+checkout in that pane. Click the machine name and choose
 **Local machine** to return to the exact worktree you started from. If that
 worktree is closed or unavailable, **Local machine** opens **General**.
 

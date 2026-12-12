@@ -149,8 +149,8 @@ Choose the model, reasoning effort and available agent in the composer. Selectin
 a session automatically loads its catalogue when missing, including after a restart.
 Effort and agent controls have distinct icons and labelled popouts with readable names,
 selected checkmarks and options to return to the model/provider default.
-The composer’s execution target shows the local project, SSH host or VM
-alongside the branch. Hover for the full checkout and branch in a narrow pane. In a split,
+The composer shows **Local** for this computer, **SSH** with the host name,
+or **VM** with the machine name. Hover for the checkout and branch. In a split,
 the target follows the focused conversation. The controls share a single row
 when they fit. In narrow panes, the context meter, model, effort and send
 actions move together to a second row. Shortcut hints and full setting values appear
