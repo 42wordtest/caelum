@@ -33,7 +33,12 @@ build: app cli
 cli:
 	cargo build --locked -p caelum-cli
 cli-run:
+ifeq ($(CAELUM_DEV_BUILDER),nova)
+	nova run --compact --artifact target/debug/caelum -- nix develop -c cargo build --locked --target-dir target -p caelum-cli
+	./target/debug/caelum "$(PROJECT)"
+else
 	cargo run --locked -p caelum-cli -- "$(PROJECT)"
+endif
 format:
 	cargo fmt --all -- --check
 lint:
