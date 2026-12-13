@@ -543,6 +543,9 @@ pub fn presented_focus(rt: &rune::Runtime<Workspace>) -> Option<Option<String>> 
 }
 
 pub fn frame_drawn(rt: &rune::Runtime<Workspace>) {
+    rt.state
+        .performance
+        .drawn(rt.stats.commits, rt.stats.layout_nodes);
     crate::latency::drawn(rt);
     crate::updates::drawn(rt);
     if let Some(live) = &rt.state.live

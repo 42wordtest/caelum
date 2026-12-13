@@ -44,7 +44,7 @@ impl Recency {
 
 pub struct State {
     badges: badge::State,
-    discovered: std::collections::HashSet<caelum_core::application::Scope>,
+    discovered: std::collections::HashSet<String>,
     recency: Recency,
     collapsed: std::collections::HashSet<group::Group>,
     navigation: feed::Navigation,
@@ -105,23 +105,26 @@ impl State {
     }
 
     pub fn discover(&mut self, app: &mut Application) {
-        self.discovered
-            .retain(|scope| app.project_is_open(&scope.project));
-        let scopes: Vec<_> = app
-            .projects
-            .iter()
-            .flat_map(|p| {
-                caelum_core::application::Provider::ALL.map(|provider| {
-                    caelum_core::application::Scope {
-                        project: p.path.clone(),
+        // All providers are discovered together. Avoid rebuilding their scopes
+        // and resolving every project's worktree root on every animation tick.
+        if self.discovered.len() == app.projects.len()
+            && app
+                .projects
+                .iter()
+                .all(|p| self.discovered.contains(&p.path))
+        {
+            return;
+        }
+        self.discovered.retain(|path| app.project_is_open(path));
+        for i in 0..app.projects.len() {
+            let path = &app.projects[i].path;
+            if self.discovered.insert(path.clone()) {
+                for provider in caelum_core::application::Provider::ALL {
+                    app.discover_sessions(caelum_core::application::Scope {
+                        project: app.projects[i].path.clone(),
                         provider,
-                    }
-                })
-            })
-            .collect();
-        for scope in scopes {
-            if self.discovered.insert(scope.clone()) {
-                app.discover_sessions(scope);
+                    });
+                }
             }
         }
     }

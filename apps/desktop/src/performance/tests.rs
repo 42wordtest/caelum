@@ -5,16 +5,45 @@ fn idle_time_affects_fps_but_not_frame_work_or_spike_attribution() {
     let now = Instant::now();
     let mut h = History::default();
     for i in 0..FRAMES {
+        let at = now - Duration::from_secs(u64::from(i < FRAMES - 1) * 5);
         h.frames.push_back(Frame {
-            at: now - Duration::from_secs(u64::from(i < FRAMES - 1) * 5),
+            at,
+            started: at,
+            paced: false,
+            commits: 0,
             update: if i == 17 { 20. } else { 2. },
             encode: if i == 18 { 4. } else { 1. },
         });
     }
     let snap = Snapshot::new(&h, now);
     assert_eq!(snap.fps, 1);
+    assert_eq!(snap.gaps, [None; 2]);
     assert_eq!(snap.percentiles, [Some(3.); 3]);
     assert_eq!(snap.spike, [Some(20.), Some(1.)]);
     assert!(snap.bars.contains(&21.));
     assert!(snap.bars.len() <= 64);
+}
+
+#[test]
+fn draw_cadence_is_independent_of_cpu_work_and_excludes_older_frames() {
+    let now = Instant::now();
+    let mut history = History {
+        budget: Some(1000. / 120.),
+        ..Default::default()
+    };
+    for (ago, work) in [(1200, 12), (100, 2), (92, 5), (84, 11), (51, 4)] {
+        let started = now - Duration::from_millis(ago);
+        history.frames.push_back(Frame {
+            started,
+            at: started + Duration::from_millis(work),
+            paced: ago < 100,
+            commits: 1200 - ago,
+            update: work as f64,
+            encode: 0.,
+        });
+    }
+    let snap = Snapshot::new(&history, now);
+    assert_eq!((snap.fps, snap.paced, snap.over_budget), (4, 3, 1));
+    assert_eq!(snap.gaps, [Some(8.), Some(33.)]);
+    assert_eq!(snap.commits, 49);
 }

@@ -13,10 +13,16 @@ use rune_kit::{Kit, glyphs};
 
 const FRAMES: usize = 600;
 const SECONDS: usize = 60;
+// Refreshing the dock commits the workspace. Match the FPS window and
+// process sampler, while still recording every drawn frame.
+const REFRESH_SECONDS: f64 = 1.;
 
 #[derive(Clone, Copy)]
 struct Frame {
     at: Instant,
+    started: Instant,
+    paced: bool,
+    commits: u64,
     update: f64,
     encode: f64,
 }
@@ -30,6 +36,7 @@ impl Frame {
 #[derive(Default)]
 struct History {
     frames: VecDeque<Frame>,
+    nodes: usize,
     budget: Option<f64>,
     paused: bool,
 }
@@ -99,10 +106,24 @@ impl Monitor {
                 }
                 h.frames.push_back(Frame {
                     at: event.at(),
+                    started: event.started().unwrap_or(event.at()),
+                    paced: event.presents_at().is_some(),
+                    commits: 0,
                     update,
                     encode,
                 });
             }
+        }
+    }
+
+    // Rune calls on_frame_drawn immediately after reporting the encoded frame.
+    pub(crate) fn drawn(&self, commits: u64, nodes: usize) {
+        if let Some(h) = self.history.borrow_mut().as_mut()
+            && !h.paused
+            && let Some(frame) = h.frames.back_mut()
+        {
+            frame.commits = commits;
+            h.nodes = nodes;
         }
     }
 
@@ -124,7 +145,7 @@ impl Monitor {
 
     fn resume(&mut self, tx: &mut Tx) {
         self.sampler = Some(sample_process());
-        self.next = tx.clock() + 0.25;
+        self.next = tx.clock() + REFRESH_SECONDS;
         tx.wake_at(self.next);
     }
 
@@ -155,7 +176,7 @@ impl Monitor {
         if let Some(h) = self.history.borrow().as_ref() {
             self.snapshot = Snapshot::new(h, Instant::now());
         }
-        self.next = now + 0.25;
+        self.next = now + REFRESH_SECONDS;
         tx.wake_at(self.next);
         true
     }
@@ -168,8 +189,12 @@ impl Monitor {
             ..Default::default()
         };
         for i in 0..240 {
+            let at = now - Duration::from_secs_f64((239 - i) as f64 / 120.);
             h.frames.push_back(Frame {
-                at: now - Duration::from_secs_f64((239 - i) as f64 / 120.),
+                at,
+                started: at,
+                paced: true,
+                commits: i / 6,
                 update: if i == 172 {
                     17.
                 } else {
@@ -192,6 +217,11 @@ impl Monitor {
 #[derive(Default)]
 struct Snapshot {
     fps: usize,
+    paced: usize,
+    commits: u64,
+    nodes: usize,
+    gaps: [Option<f64>; 2],
+    over_budget: usize,
     seconds: f64,
     count: usize,
     budget: Option<f64>,
@@ -207,6 +237,7 @@ impl Snapshot {
         let mut out = Self {
             count: n,
             budget: h.budget,
+            nodes: h.nodes,
             ..Default::default()
         };
         let Some(first) = h.frames.front() else {
@@ -214,12 +245,21 @@ impl Snapshot {
         };
         out.seconds = now.saturating_duration_since(first.at).as_secs_f64();
         let mut work = Vec::with_capacity(n);
+        let mut gaps = Vec::with_capacity(n.min(120));
+        let mut previous = None;
         let mut peak = first;
         let mut update = 0.;
         let mut encode = 0.;
         for f in &h.frames {
             if now.saturating_duration_since(f.at) < Duration::from_secs(1) {
                 out.fps += 1;
+                out.paced += usize::from(f.paced);
+                out.over_budget += usize::from(h.budget.is_some_and(|ms| f.work() > ms));
+                if let Some((start, commits)) = previous {
+                    gaps.push(f.started.saturating_duration_since(start).as_secs_f64() * 1000.);
+                    out.commits += f.commits.saturating_sub(commits);
+                }
+                previous = Some((f.started, f.commits));
             }
             update += f.update;
             encode += f.encode;
@@ -229,6 +269,12 @@ impl Snapshot {
             work.push(f.work());
         }
         out.average = [Some(update / n as f64), Some(encode / n as f64)];
+        // Include idle gaps. A draw rate alone can't distinguish a short
+        // burst at panel refresh from continuous but slow redraws.
+        if !gaps.is_empty() {
+            gaps.sort_unstable_by(f64::total_cmp);
+            out.gaps = [50, 95].map(|p| Some(gaps[(p * gaps.len()).div_ceil(100) - 1]));
+        }
         out.spike = [Some(peak.update), Some(peak.encode)];
         // Preserve single-frame spikes even when hundreds of frames share the plot.
         out.bars = work
@@ -255,11 +301,18 @@ impl Monitor {
         let [a, b, c] = snap.percentiles.map(number);
         let [u, e] = snap.average.map(number);
         let [su, se] = snap.spike.map(number);
+        let [g50, g95] = snap.gaps.map(number);
+        let over = snap
+            .budget
+            .map_or_else(|| "—".into(), |_| snap.over_budget.to_string());
         format!(
-            "Caelum · {} drawn frames over {:.2} s · {} FPS (last second)\nCPU frame work (ms): p50 {a}, p95 {b}, p99 {c}, budget {}\nUpdate / encode (ms): mean {u} / {e}, worst frame {su} / {se}\nProcess CPU {}% (100% per core), RSS {} MiB",
+            "Caelum · {} drawn frames over {:.2} s · {} FPS (last second)\nLast second: frame start gaps (ms) p50 {g50}, p95 {g95} · {} display-link targets · {over} over CPU budget · {} commits between draws · {} layout nodes\nCPU frame work (ms): p50 {a}, p95 {b}, p99 {c}, budget {}\nUpdate / encode (ms): mean {u} / {e}, worst frame {su} / {se}\nProcess CPU {}% (100% per core), RSS {} MiB",
             snap.count,
             snap.seconds,
             snap.fps,
+            snap.paced,
+            snap.commits,
+            snap.nodes,
             number(snap.budget),
             number(p.cpu),
             number(p.rss)
