@@ -146,7 +146,7 @@ fn actions(
         .key(format!("response-actions-{index}-{row_id}"))
         .child(
             crate::copy_feedback::button(s, &copy_key, "Copy response")
-                .on_press_tx(move |s: &mut Workspace, tx| {
+                .on_press(move |s: &mut Workspace, tx: &mut rune::Tx| {
                     crate::copy_feedback::text(s, tx, feedback_key.clone(), body.clone());
                 })
                 .build(k)
@@ -487,7 +487,7 @@ fn file_row(
     ui::inline_action(ui::selected_row(line, active, k), k)
         .label(format!("Open recorded diff for {}", file.path))
         .focus_selected(active)
-        .on_press_tx(move |s: &mut Workspace, tx| {
+        .on_press(move |s: &mut Workspace, tx: &mut rune::Tx| {
             if super::recorded::inspecting(s, &key) {
                 super::back(s, tx);
             } else {

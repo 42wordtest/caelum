@@ -91,21 +91,21 @@ pub(super) fn view(
         .child(
             quiet_button(&glyphs::COPY, "Copy diagram source")
                 .help("Copy Mermaid source")
-                .on_press_tx(move |_: &mut Workspace, tx| tx.copy(source.to_string()))
+                .on_press(move |_: &mut Workspace, tx: &mut rune::Tx| tx.copy(source.to_string()))
                 .build(k)
                 .size(24.0, 24.0),
         )
         .child(
             quiet_button(&glyphs::FILE_IMAGE, "Copy diagram image")
                 .help("Copy image to clipboard")
-                .on_press_tx(move |_: &mut Workspace, tx| tx.copy_image(&image))
+                .on_press(move |_: &mut Workspace, tx: &mut rune::Tx| tx.copy_image(&image))
                 .build(k)
                 .size(24.0, 24.0),
         )
         .child(
             quiet_button(&ui::EXTERNAL, "Expand diagram")
                 .help("Expand to zoom and pan")
-                .on_press(move |s| {
+                .on_press(move |s: &mut Workspace| {
                     picture.expand(s, format!("mermaid-expand-{:x}-{}", block.0, block.1))
                 })
                 .build(k)

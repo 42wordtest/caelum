@@ -174,7 +174,7 @@ impl Search {
                     .px(7.)
                     .key(format!("file-mode-{}", name.to_lowercase()))
                     .help(ui::shortcut(help))
-                    .on_press_tx(move |s: &mut Workspace, tx| {
+                    .on_press(move |s: &mut Workspace, tx: &mut rune::Tx| {
                         super::focus_search(live_mut(s), content);
                         tx.scroll_to_instant(LIST, 0., 0.);
                         tx.focus(FIELD, true);

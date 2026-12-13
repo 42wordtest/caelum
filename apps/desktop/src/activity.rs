@@ -219,9 +219,8 @@ pub fn tool(
         .label(format!("{} {}", presentation.name, presentation.summary))
         .key(format!("tool-{index}-{row_id}"));
     let header = if can_expand {
-        ui::inline_action(header, k)
-            .expanded(open)
-            .on_press_tx(move |s: &mut Workspace, tx| {
+        ui::inline_action(header, k).expanded(open).on_press(
+            move |s: &mut Workspace, tx: &mut rune::Tx| {
                 tx.keep_on_screen(format!("tool-{index}-{id}"));
                 let set = if patch {
                     &mut live_mut(s).collapsed_patches
@@ -231,7 +230,8 @@ pub fn tool(
                 if !set.remove(&(index, id.clone())) {
                     set.insert((index, id.clone()));
                 }
-            })
+            },
+        )
     } else {
         header.role("group")
     };
@@ -240,7 +240,9 @@ pub fn tool(
         let path = presentation.paths[0].clone();
         heading = heading.child(
             quiet_button(&ui::EXTERNAL, "Open file")
-                .on_press_tx(move |s: &mut Workspace, tx| panels::open_link(s, index, &path, tx))
+                .on_press(move |s: &mut Workspace, tx: &mut rune::Tx| {
+                    panels::open_link(s, index, &path, tx)
+                })
                 .build(k)
                 .help(&presentation.paths[0])
                 .key(format!("open-tool-file-{index}-{row_id}")),
@@ -257,7 +259,7 @@ pub fn tool(
                     "Show tool details"
                 },
             )
-            .on_press_tx(move |s: &mut Workspace, tx| {
+            .on_press(move |s: &mut Workspace, tx: &mut rune::Tx| {
                 tx.keep_on_screen(format!("tool-{index}-{details_key}"));
                 let set = &mut live_mut(s).expanded;
                 if !set.remove(&(index, details_key.clone())) {
@@ -351,9 +353,11 @@ pub fn tool(
                                     .gap(2.0)
                                     .child(
                                         quiet_button(&ui::EXTERNAL, "Open file")
-                                            .on_press_tx(move |s: &mut Workspace, tx| {
-                                                panels::open_link(s, index, &path, tx)
-                                            })
+                                            .on_press(
+                                                move |s: &mut Workspace, tx: &mut rune::Tx| {
+                                                    panels::open_link(s, index, &path, tx)
+                                                },
+                                            )
                                             .build(&kit)
                                             .key(format!(
                                                 "open-patch-file-{index}-{}-{file}",
@@ -365,14 +369,16 @@ pub fn tool(
                                             format!("copy-patch-{index}-{}-{file}", file_owner.1);
                                         let feedback_key = copy_key.clone();
                                         crate::copy_feedback::button(s, &copy_key, "Copy patch")
-                                            .on_press_tx(move |s: &mut Workspace, tx| {
-                                                crate::copy_feedback::text(
-                                                    s,
-                                                    tx,
-                                                    feedback_key.clone(),
-                                                    copy.clone(),
-                                                );
-                                            })
+                                            .on_press(
+                                                move |s: &mut Workspace, tx: &mut rune::Tx| {
+                                                    crate::copy_feedback::text(
+                                                        s,
+                                                        tx,
+                                                        feedback_key.clone(),
+                                                        copy.clone(),
+                                                    );
+                                                },
+                                            )
                                             .build(&kit)
                                             .key(copy_key)
                                     })
@@ -572,7 +578,7 @@ fn tool_output(s: &Workspace, k: &Kit, index: usize, entry: &Entry, tool: &Tool,
                     &copy_key,
                     &format!("Copy {}", name.to_lowercase()),
                 )
-                .on_press_tx(move |s: &mut Workspace, tx| {
+                .on_press(move |s: &mut Workspace, tx: &mut rune::Tx| {
                     let entries = &live(s).app.sessions[index].conversation.entries;
                     if let Some(e) = entries.iter().rev().find(|e| e.id == entry_id) {
                         let t = Tool::from_entry(e, 0);
@@ -687,7 +693,7 @@ pub fn compaction(
             .label(title)
             .description("Compaction summary")
             .expanded(expanded)
-            .on_press_tx(move |s: &mut Workspace, tx| {
+            .on_press(move |s: &mut Workspace, tx: &mut rune::Tx| {
                 tx.keep_on_screen(format!("compaction-{index}-{id}"));
                 let set = &mut live_mut(s).expanded;
                 if !set.remove(&(index, id.clone())) {
@@ -733,7 +739,9 @@ pub fn compaction(
                         .child(ui::caption("Context summary", k).grow(1.0))
                         .child(
                             quiet_button(&glyphs::COPY, "Copy context summary")
-                                .on_press_tx(move |_: &mut Workspace, tx| tx.copy(copy.clone()))
+                                .on_press(move |_: &mut Workspace, tx: &mut rune::Tx| {
+                                    tx.copy(copy.clone())
+                                })
                                 .build(k)
                                 .key(format!("copy-compaction-{index}-{row_id}")),
                         ),

@@ -28,7 +28,7 @@ fn bookmark_filter(b: &Browser, k: &Kit) -> El {
             .help("Show only bookmarked prompts and replies")
     };
     button
-        .on_press_tx(|s: &mut Workspace, tx| {
+        .on_press(|s: &mut Workspace, tx: &mut rune::Tx| {
             if let Some(b) = &mut live_mut(s).commands.turns {
                 b.bookmarks = !b.bookmarks;
                 b.selected = None;
@@ -156,7 +156,9 @@ pub(super) fn list(
                 )
                 .key(format!("choose-{}", turn.key))
                 .disabled(disabled)
-                .on_press_tx(move |s: &mut Workspace, tx| select(s, &target[i], route, tx));
+                .on_press(move |s: &mut Workspace, tx: &mut rune::Tx| {
+                    select(s, &target[i], route, tx)
+                });
                 col()
                     .w_full()
                     .children(date.map(|day| heading(day, today, &k)))

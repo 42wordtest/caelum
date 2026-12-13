@@ -34,10 +34,18 @@ fn supplied_grid_keeps_its_spacing_colours_and_bounded_atlas() {
 
     assert!(
         cells
-            .chunks_exact(4)
+            .as_chunks::<4>()
+            .0
+            .iter()
             .any(|c| c[2] > c[0].saturating_add(30))
     );
-    assert!(cells.chunks_exact(4).any(|c| c[0] > 140 && c[2] > 140));
+    assert!(
+        cells
+            .as_chunks::<4>()
+            .0
+            .iter()
+            .any(|c| c[0] > 140 && c[2] > 140)
+    );
     assert!(cells.len() + ATLAS.len() < 128 * 1024);
 }
 
@@ -142,8 +150,10 @@ fn gpu_home_animates_without_commits_and_stops_for_motion_theme_and_navigation()
         "animation must not rebuild the editor"
     );
     let changed = before
-        .chunks_exact(4)
-        .zip(after.chunks_exact(4))
+        .as_chunks::<4>()
+        .0
+        .iter()
+        .zip(after.as_chunks::<4>().0.iter())
         .filter(|(a, b)| a != b)
         .count();
     assert!(
@@ -213,12 +223,26 @@ fn gpu_art_keeps_its_shape_with_shimmer_stars_and_a_smooth_loop() {
     let spinning = draw.phase(&mut rt, 3.25);
 
     let (blank_rows, displaced) = still
-        .chunks_exact(PIXEL_SIZE.0 as usize * 4)
-        .zip(spinning.chunks_exact(PIXEL_SIZE.0 as usize * 4))
-        .filter(|(row, _)| row.chunks_exact(4).all(|p| p[..3].iter().all(|c| *c < 24)))
+        .as_chunks::<{ PIXEL_SIZE.0 as usize * 4 }>()
+        .0
+        .iter()
+        .zip(
+            spinning
+                .as_chunks::<{ PIXEL_SIZE.0 as usize * 4 }>()
+                .0
+                .iter(),
+        )
+        .filter(|(row, _)| {
+            row.as_chunks::<4>()
+                .0
+                .iter()
+                .all(|p| p[..3].iter().all(|c| *c < 24))
+        })
         .fold((0, 0), |(rows, ink), (_, row)| {
             let moved = row
-                .chunks_exact(4)
+                .as_chunks::<4>()
+                .0
+                .iter()
                 .filter(|p| p[..3].iter().any(|c| *c > 90))
                 .count();
             (rows + 1, ink + moved)
@@ -231,7 +255,9 @@ fn gpu_art_keeps_its_shape_with_shimmer_stars_and_a_smooth_loop() {
 
     let sky = PIXEL_SIZE.0 as usize * 100 * 4;
     let stars = still[..sky]
-        .chunks_exact(4)
+        .as_chunks::<4>()
+        .0
+        .iter()
         .filter(|p| p[..3].iter().any(|c| *c > 64))
         .count();
     assert!((8..1000).contains(&stars), "a sparse star field: {stars}");
@@ -244,8 +270,10 @@ fn gpu_art_keeps_its_shape_with_shimmer_stars_and_a_smooth_loop() {
     let before = draw.phase(&mut rt, 1.0);
     let after = draw.phase(&mut rt, 9.0);
     let (brighter, dimmer) = before
-        .chunks_exact(4)
-        .zip(after.chunks_exact(4))
+        .as_chunks::<4>()
+        .0
+        .iter()
+        .zip(after.as_chunks::<4>().0.iter())
         .filter(|(a, b)| a[..3].iter().any(|c| *c > 90) && b[..3].iter().any(|c| *c > 90))
         .fold((0, 0), |(brighter, dimmer), (a, b)| {
             let delta =

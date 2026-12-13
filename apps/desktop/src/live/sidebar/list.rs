@@ -224,9 +224,11 @@ fn window(
                         item
                     };
                     let target = target.clone();
-                    return item.focus_selected(chosen).on_press_tx(move |s, tx| {
-                        crate::commands::sessions::choose(s, &target, tx)
-                    });
+                    return item.focus_selected(chosen).on_press(
+                        move |s: &mut Workspace, tx: &mut rune::Tx| {
+                            crate::commands::sessions::choose(s, &target, tx)
+                        },
+                    );
                 }
                 let l = live(s);
                 if l.panels.sessions.focused
@@ -243,7 +245,7 @@ fn window(
             },
         )
         // Keep the next arrow step mounted in both flat and grouped feeds.
-        .virtual_overscan(0.25, 0.1)
+        .virtual_overscan(0.2, 0.1)
         .virtual_rows_version(&items[range])
         .on_visible_rows(move |s: &mut Workspace, range| {
             let rows = range

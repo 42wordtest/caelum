@@ -63,7 +63,7 @@ impl Button {
         self
     }
     pub fn on_press_tx<S: 'static>(mut self, f: impl Fn(&mut S, &mut rune::Tx) + 'static) -> Self {
-        self.0 = self.0.on_press_tx(f);
+        self.0 = self.0.on_press(f);
         self
     }
     pub fn build(self, k: &Kit) -> El {
@@ -151,7 +151,7 @@ pub fn popup_scrim<S: 'static>(
 ) -> El {
     let secondary = close.clone();
     rune::el()
-        .key(key)
+        .key(key.into())
         .role("none")
         .absolute(0.0, 0.0)
         .w_full()
@@ -171,7 +171,7 @@ pub fn popup_header(
         .grow(1.0)
         .gap(2.0)
         .child(
-            text(title)
+            text(title.into())
                 .font(k.ty.ui_medium)
                 .color(k.c.text_base)
                 .truncate(),

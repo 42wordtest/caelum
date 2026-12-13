@@ -113,7 +113,7 @@ pub(crate) fn wrap_with_jump(
         .label(format!("Jump to {label}"))
         .focusable(true)
         .focus_ring(1.5, 0.0, k.c.border_focus)
-        .on_press_tx(move |s: &mut Workspace, tx| {
+        .on_press(move |s: &mut Workspace, tx: &mut rune::Tx| {
             let catchup = &mut super::live_mut(s).catchup;
             if let Some(mark) = catchup.get(&owner).filter(|m| !m.reached) {
                 mark.jump(prefix, &owner, tx);

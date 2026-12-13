@@ -220,8 +220,9 @@ pub(crate) fn review_image(
     let l = live(s);
     let image = if l.fixture {
         let image = l.media.image(data(s, project, source)?, true).ok()??;
+        // Headless fixtures can use decoded pixels before the ready wake.
         image.wait().ok()?;
-        image
+        return Some(image);
     } else {
         l.media
             .cached(
@@ -361,8 +362,7 @@ pub fn attachment_thumbnail(s: &Workspace, k: &Kit, attachment: &Attachment) -> 
     };
     if live(s).fixture {
         let _ = image.wait();
-    }
-    if !image.is_ready() {
+    } else if !image.is_ready() {
         return ui::caption("…", k)
             .label("Loading image preview")
             .size(22.0, 22.0);
@@ -436,8 +436,7 @@ impl Picture {
         };
         if l.fixture {
             let _ = image.wait();
-        }
-        if !image.is_ready() {
+        } else if !image.is_ready() {
             return Ok(None);
         }
         if let Some(error) = image.error() {
@@ -514,7 +513,7 @@ impl Picture {
                 )
                 .child(
                     copy_feedback::button(s, &key, "Copy diagram source")
-                        .on_press_tx(move |s, tx| {
+                        .on_press(move |s: &mut Workspace, tx: &mut rune::Tx| {
                             copy_feedback::text(s, tx, key.clone(), copy.to_string())
                         })
                         .build(k),
@@ -526,7 +525,7 @@ impl Picture {
         let image = self.image.clone();
         tools = tools.child(
             copy_feedback::button_with_icon(s, &copy_key, "Copy image", icon)
-                .on_press_tx(move |_: &mut Workspace, tx| {
+                .on_press(move |_: &mut Workspace, tx: &mut rune::Tx| {
                     copy_feedback::image(tx, copy_key.clone(), &image)
                 })
                 .build(k)
@@ -536,7 +535,7 @@ impl Picture {
             let picture = self.clone();
             tools = tools.child(
                 quiet_button(&ui::EXPAND, "Expand")
-                    .on_press(move |s| picture.expand(s, "media-expand".into()))
+                    .on_press(move |s: &mut Workspace| picture.expand(s, "media-expand".into()))
                     .build(k)
                     .key("media-expand"),
             );

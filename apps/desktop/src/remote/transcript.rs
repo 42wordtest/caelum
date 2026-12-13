@@ -573,7 +573,7 @@ fn reply(
         )
         .child(
             crate::copy_feedback::button(s, &copy_key, "Copy response")
-                .on_press_tx(move |s: &mut Workspace, tx| {
+                .on_press(move |s: &mut Workspace, tx: &mut rune::Tx| {
                     crate::copy_feedback::text(s, tx, feedback_key.clone(), copy.clone());
                 })
                 .build(k)

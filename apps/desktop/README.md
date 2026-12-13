@@ -8,7 +8,7 @@ Ctrl shortcuts, per-user installation and Linux development commands.
 
 ## Run and build
 
-From the repository root with Rust 1.95.0 and Xcode Command Line Tools:
+From the repository root with Rust 1.99.1 and Xcode Command Line Tools:
 
 ```sh
 make dev PROJECT=/path/to/project

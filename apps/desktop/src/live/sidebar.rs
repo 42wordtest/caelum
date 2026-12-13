@@ -541,7 +541,7 @@ fn action_bar(s: &Workspace, k: &Kit, project: Option<&str>, feed: &Feed) -> El 
         .child(
             quiet_button(&glyphs::SEARCH, "Search sessions · ⌘F")
                 .expanded(search_open)
-                .on_press_tx(toggle_search)
+                .on_press(toggle_search)
                 .build(k)
                 .key("search-sessions"),
         )

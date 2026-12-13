@@ -446,7 +446,7 @@ fn floating_approval_yields_to_inline_split_and_overview_prompts() {
         "the split pane shows its prompt inline"
     );
 
-    rt.update(|s, _| crate::split::close(s));
+    rt.update(crate::split::close);
     advance(&mut rt, 0.3);
     assert!(rt.find("floating-approval-overlay").is_some());
     click(&mut rt, "nav-overview");

@@ -127,7 +127,7 @@ fn summary(k: &Kit, owner: &SessionKey, count: usize, open: bool) -> El {
                 .truncate()
                 .min_w(0.),
         )
-        .on_press_tx(move |s: &mut Workspace, tx| {
+        .on_press(move |s: &mut Workspace, tx: &mut rune::Tx| {
             let l = live_mut(s);
             if open {
                 l.open_shells.remove(&owner);
@@ -282,7 +282,7 @@ impl CommandRow<'_> {
             } else {
                 ui::metadata(detail, k)
             })
-            .on_press_tx(move |s: &mut Workspace, tx| {
+            .on_press(move |s: &mut Workspace, tx: &mut rune::Tx| {
                 let l = live_mut(s);
                 if !expanded {
                     open(l, index, &id);
@@ -317,7 +317,7 @@ impl CommandRow<'_> {
             header = header.child(
                 copy_feedback::button(s, &key, "Copy command output")
                     .disabled(value.is_empty())
-                    .on_press_tx(move |s, tx| {
+                    .on_press(move |s: &mut Workspace, tx: &mut rune::Tx| {
                         copy_feedback::text(s, tx, copy_key.clone(), copy.clone())
                     })
                     .build(k)

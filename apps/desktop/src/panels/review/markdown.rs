@@ -50,7 +50,7 @@ pub(in crate::panels) fn markdown(
                 .help(&link)
                 .focusable(true)
                 .focus_ring(1.5, -1.5, focus)
-                .on_press_tx(move |_: &mut Workspace, tx| {
+                .on_press(move |_: &mut Workspace, tx: &mut rune::Tx| {
                     let _ = tx.open_url(&link);
                 })
         })

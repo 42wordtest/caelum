@@ -424,7 +424,7 @@ fn task_row(k: &Kit, index: usize, item: RowItem, detail: El) -> El {
     if item.session_id.is_some() {
         ui::inline_action(inner, k)
             .label(format!("Open subagent {}", item.description))
-            .on_press_tx(move |s: &mut Workspace, tx| {
+            .on_press(move |s: &mut Workspace, tx: &mut rune::Tx| {
                 super::open_child(s, index, parent, &open_id, tx)
             })
     } else {

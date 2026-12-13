@@ -251,7 +251,7 @@ fn summary(stats: &OpenCodeStats, k: &Kit) -> El {
         ("Est. cost", cost(stats.cost, stats.unpriced, stats.prompts)),
     ];
     // Wrap into two balanced pairs rather than leaving the cost on its own.
-    for pair in metrics.chunks_exact(2) {
+    for pair in metrics.as_chunks::<2>().0 {
         let mut group = row().w(0.).min_w(210.0).grow(1.0).gap(12.0);
         for (name, value) in pair {
             group = group.child(

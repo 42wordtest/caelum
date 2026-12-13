@@ -448,7 +448,7 @@ pub(crate) fn view(s: &Workspace, k: &Kit, width: f32) -> Option<El> {
         )
         .child(
             quiet_button(&ui::REFRESH, "Reset performance monitor")
-                .on_press_tx(move |s: &mut Workspace, tx| {
+                .on_press(move |s: &mut Workspace, tx: &mut rune::Tx| {
                     s.performance.close();
                     if paused {
                         s.performance.history.replace(Some(History {
@@ -464,7 +464,7 @@ pub(crate) fn view(s: &Workspace, k: &Kit, width: f32) -> Option<El> {
         )
         .child(
             copy_feedback::button(s, "perf-copy", "Copy performance snapshot")
-                .on_press_tx(|s: &mut Workspace, tx| {
+                .on_press(|s: &mut Workspace, tx: &mut rune::Tx| {
                     copy_feedback::text(s, tx, "perf-copy", s.performance.summary())
                 })
                 .build(k)

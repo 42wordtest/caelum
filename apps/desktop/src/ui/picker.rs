@@ -53,7 +53,7 @@ pub(crate) fn filter(
     let input = input.edit_menu_changed(field, editor, reset);
     search(input, k).children((!query.text.is_empty()).then(|| {
         quiet_button(&glyphs::CLOSE, "Clear search")
-            .on_press_tx(move |s, tx| {
+            .on_press(move |s: &mut Workspace, tx: &mut rune::Tx| {
                 if let Some(query) = editor(s) {
                     query.clear();
                     reset(s, tx);

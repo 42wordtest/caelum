@@ -26,6 +26,7 @@ pub(crate) fn menu_row(l: &Live, k: &Kit, id: &str, item: MenuItem) -> MenuItem 
         TabItemStatus::Attention => ui::status_dot(k.c.warning.fg),
         TabItemStatus::Failed => ui::status_dot(k.c.danger.fg),
         TabItemStatus::Unread => ui::status_dot(k.c.text_accent),
+        TabItemStatus::Saved => ui::status_dot(k.c.success.fg),
     });
     let badge = l
         .feed
