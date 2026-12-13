@@ -37,21 +37,25 @@ pub fn view(s: &Workspace, k: &Kit, reduced_motion: bool, layers: &mut Vec<El>) 
         .pin(Some(0.0), Some(0.0), Some(0.0), Some(0.0))
         .fill(k.c.bg_base)
         .a11y_hidden();
-    let background = if let Some(artwork) = &l.home.background {
-        let image = if k.dark {
-            &artwork.dark
-        } else {
-            &artwork.light
-        };
-        background.pixels_fit(image.pixels(), SurfaceFit::Fill)
-    } else {
-        background
+    let id = super::backgrounds::normalized(&l.app.preferences.home_background);
+    let is_default = id == super::backgrounds::DEFAULT;
+    let dark = is_default && k.dark;
+    let background = {
+        // Only the default preset has separate light and dark artwork.
+        let mut cached = l.home.background.borrow_mut();
+        if cached
+            .as_ref()
+            .is_some_and(|b| b.id != id || b.dark != dark)
+        {
+            cached.take();
+        }
+        let art = cached.get_or_insert_with(|| super::Background {
+            id,
+            dark,
+            image: l.media.home_background(id, dark),
+        });
+        background.pixels_fit(art.image.pixels(), SurfaceFit::Fill)
     };
-    let is_default = l
-        .home
-        .background
-        .as_ref()
-        .is_none_or(|artwork| artwork.id == super::backgrounds::DEFAULT);
     let background = background.children(
         (is_default && k.dark && l.panels.overlay().is_none())
             .then(|| super::art::view(reduced_motion)),

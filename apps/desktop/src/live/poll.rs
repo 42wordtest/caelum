@@ -17,6 +17,12 @@ impl Live {
         self.app.conversation_hidden =
             self.panels.screen != crate::panels::Screen::Conversation || self.base_obscured();
         let mut changed = self.media.poll() | self.diagrams.poll() | routes_changed;
+        let commit = rune::commit_generation();
+        if self.last_image_commit != commit {
+            self.last_image_commit = commit;
+            self.media.trim(commit);
+            self.diagrams.trim(commit);
+        }
         changed |= self.tabs.poll_preview();
         changed |= crate::home::sync(self, tx);
         let sync_text = |dst: &mut String, src: &str| {

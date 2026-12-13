@@ -123,13 +123,15 @@ fn gpu_home_animates_without_commits_and_stops_for_motion_theme_and_navigation()
     rt.poll = app.poll;
     advance(&mut rt, 1.0);
     // Finish the artwork redraw before counting the shader's idle frames.
-    let bg = crate::live::live(&rt.state)
+    crate::live::live(&rt.state)
         .home
         .background
+        .borrow()
         .as_ref()
+        .unwrap()
+        .image
+        .wait()
         .unwrap();
-    bg.dark.wait().unwrap();
-    bg.light.wait().unwrap();
     advance(&mut rt, 0.1);
     let mut draw = Draw::new();
     assert!(!draw.compositor.draws_own());
@@ -190,6 +192,15 @@ fn gpu_home_animates_without_commits_and_stops_for_motion_theme_and_navigation()
     assert!(!draw.compositor.animating());
     assert!(!draw.compositor.draws_own());
     assert!(rt.find("home-ascii").is_none());
+    assert!(
+        !crate::live::live(&rt.state)
+            .home
+            .background
+            .borrow()
+            .as_ref()
+            .unwrap()
+            .dark
+    );
 
     rt.update(|s, _| s.live.as_mut().unwrap().app.preferences.theme = "dark".into());
     advance(&mut rt, 1.0);
@@ -204,6 +215,13 @@ fn gpu_home_animates_without_commits_and_stops_for_motion_theme_and_navigation()
     assert!(!draw.compositor.animating());
     assert!(!draw.compositor.draws_own());
     assert!(rt.find("home-ascii").is_none());
+    assert!(
+        crate::live::live(&rt.state)
+            .home
+            .background
+            .borrow()
+            .is_none()
+    );
 }
 
 #[test]
