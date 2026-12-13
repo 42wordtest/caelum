@@ -1,3 +1,6 @@
+[cache]
+sccache = true
+
 [[artifacts]]
 command = ["make", "cli"]
 paths = ["target/debug/caelum"]
