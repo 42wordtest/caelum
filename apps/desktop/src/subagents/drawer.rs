@@ -12,7 +12,10 @@ use caelum_core::application::{
 };
 use rune::{El, ScrollSpec, TextEdit, col, icon, row, text, text_input};
 use rune_kit::{ButtonVariant, Kit, ScrollBar, glyphs};
-use std::collections::{HashMap, HashSet};
+use std::{
+    cell::Cell,
+    collections::{HashMap, HashSet},
+};
 
 #[derive(Debug, Default, Clone, Copy, PartialEq, Eq)]
 pub enum Filter {
@@ -33,11 +36,35 @@ pub struct State {
     expanded: HashMap<(usize, String), usize>,
     pub(super) return_to: HashMap<usize, usize>,
     pub composer_expanded: HashSet<usize>,
+    displayed_at: Cell<Option<u64>>,
 }
 
 impl State {
     pub(crate) fn peeking(&self, index: usize) -> bool {
         self.expanded.values().any(|child| *child == index)
+    }
+
+    pub(super) fn displayed_at(&self) -> u64 {
+        self.displayed_at.get().unwrap_or_else(now)
+    }
+
+    pub(super) fn show_timer(&self, at: u64, outcome: Outcome, timing: &str) {
+        if outcome == Outcome::Running && !timing.is_empty() {
+            self.displayed_at.set(Some(at));
+        }
+    }
+
+    // A rendered timer requests the next tick, even if the parent is idle.
+    // Pointer motion and scrolling between ticks use the same elapsed time.
+    pub(crate) fn tick(&mut self, tick: bool, tx: &mut rune::Tx) -> bool {
+        if self.displayed_at.get().is_none() {
+            return false;
+        }
+        tx.wake_after(std::time::Duration::from_secs(1));
+        if tick {
+            self.displayed_at.take();
+        }
+        tick
     }
 }
 
@@ -62,35 +89,6 @@ pub fn open(s: &mut Workspace, index: usize) {
     crate::panels::open_detail(l, Screen::Subagents);
 }
 
-pub(super) struct Counts {
-    pub total: usize,
-    pub waiting: usize,
-    pub running: usize,
-    pub completed: usize,
-    pub failed: usize,
-}
-
-impl Counts {
-    pub(super) fn from_items(items: &[RowItem]) -> Self {
-        Self {
-            total: items.len(),
-            waiting: items.iter().filter(|i| i.needs_input).count(),
-            running: items
-                .iter()
-                .filter(|i| i.outcome == Outcome::Running)
-                .count(),
-            completed: items
-                .iter()
-                .filter(|i| i.outcome == Outcome::Success)
-                .count(),
-            failed: items
-                .iter()
-                .filter(|i| matches!(i.outcome, Outcome::Failure | Outcome::Interrupted))
-                .count(),
-        }
-    }
-}
-
 pub(super) struct RowItem {
     pub owner_index: usize,
     pub depth: usize,
@@ -110,17 +108,22 @@ pub(super) struct RowItem {
 }
 
 impl RowItem {
-    fn matches(&self, filter: Filter, query: &str) -> bool {
-        let status_ok = match filter {
+    pub(super) fn can_stop(&self) -> bool {
+        self.outcome == Outcome::Running && self.session_id.is_some()
+    }
+
+    fn matches_filter(&self, filter: Filter) -> bool {
+        match filter {
             Filter::All => true,
             Filter::NeedsInput => self.needs_input,
+            _ if self.needs_input => false,
             Filter::Running => self.outcome == Outcome::Running,
             Filter::Completed => self.outcome == Outcome::Success,
             Filter::Failed => matches!(self.outcome, Outcome::Failure | Outcome::Interrupted),
-        };
-        if !status_ok {
-            return false;
         }
+    }
+
+    fn matches_query(&self, query: &str) -> bool {
         if query.is_empty() {
             return true;
         }
@@ -134,18 +137,30 @@ impl RowItem {
         haystack.contains(query)
     }
 
-    pub(super) fn sort_rank(&self) -> (u8, std::cmp::Reverse<usize>) {
-        let bucket = if self.needs_input {
-            0
-        } else if self.outcome == Outcome::Running {
-            1
-        } else if matches!(self.outcome, Outcome::Failure | Outcome::Interrupted) {
-            2
-        } else {
-            3
+    fn sort_rank(&self) -> (u8, std::cmp::Reverse<usize>) {
+        let bucket = match (self.needs_input, self.outcome) {
+            (true, Outcome::Running) => 0,
+            (true, _) => 1,
+            (_, Outcome::Running) => 2,
+            (_, Outcome::Failure | Outcome::Interrupted) => 3,
+            _ => 4,
         };
         (bucket, std::cmp::Reverse(self.order))
     }
+}
+
+/// Follow-ups can join a live child. Give it one row and one Stop action,
+/// retaining separate results for finished calls in the transcript and drawer.
+pub(super) fn order_tasks(items: &mut Vec<RowItem>) {
+    items.sort_by_key(RowItem::sort_rank);
+    let mut active = HashSet::new();
+    items.retain(|item| {
+        (!item.needs_input && item.outcome != Outcome::Running)
+            || item
+                .session_id
+                .as_ref()
+                .is_none_or(|id| active.insert(id.clone()))
+    });
 }
 
 pub(super) fn collect_items(s: &Workspace, root_index: usize, current_now: u64) -> Vec<RowItem> {
@@ -200,7 +215,7 @@ fn collect_tree(
             )
         })
         .collect();
-    siblings.sort_by_key(RowItem::sort_rank);
+    order_tasks(&mut siblings);
     for item in siblings {
         let child_idx = item
             .session_id
@@ -232,6 +247,65 @@ fn resumed_after_launch(child: &Session, launch: &Entry) -> bool {
         })
 }
 
+/// Mirror the composer's live tree for session rows without building task
+/// descriptions, output or previews for every conversation in the sidebar.
+pub(crate) fn active_counts(s: &Workspace, root: usize) -> Option<(usize, usize)> {
+    let l = live(s);
+    let app = &l.app;
+    let mut rows = l.caches.rows.borrow_mut();
+    if !rows.has_subagents(root, &app.sessions[root]) {
+        return None;
+    }
+    // Index loaded sessions once per tree rather than scanning them for each
+    // historical launch. Taking a child out also bounds cyclic references.
+    let mut loaded = HashMap::new();
+    for (index, child) in app.sessions.iter().enumerate() {
+        if index != root
+            && child.scope == app.sessions[root].scope
+            && !child.forgotten()
+            && !child.archived()
+            && let Some(id) = child.remote_id.as_deref()
+        {
+            loaded.insert(id, index);
+        }
+    }
+    let (mut waiting, mut running) = (0, 0);
+    let mut pending = vec![root];
+    while let Some(index) = pending.pop() {
+        let session = &app.sessions[index];
+        for &pos in rows.subagent_launches(index, session) {
+            let entry = &session.conversation.entries[pos];
+            if session
+                .previous_scope(entry)
+                .is_some_and(|scope| scope != &session.scope)
+            {
+                continue;
+            }
+            let id = subagents::child_id(entry);
+            let child = id.and_then(|id| loaded.remove(id));
+            pending.extend(child);
+            if needs_input(app, index, entry, id, child) {
+                waiting += 1;
+            } else if !entry.complete() {
+                running += 1;
+            }
+        }
+    }
+    (waiting + running > 0).then_some((waiting, running))
+}
+
+fn needs_input(
+    app: &caelum_core::application::Workspace,
+    index: usize,
+    entry: &Entry,
+    id: Option<&str>,
+    child: Option<usize>,
+) -> bool {
+    id.is_some_and(|id| app.subagent_needs_input(index, id))
+        && (!entry.complete()
+            || child.is_some_and(|i| resumed_after_launch(&app.sessions[i], entry)))
+}
+
 pub(super) fn build_item(
     s: &Workspace,
     index: usize,
@@ -240,7 +314,7 @@ pub(super) fn build_item(
     entry: &Entry,
     current_now: u64,
 ) -> Option<RowItem> {
-    build_item_with_preview(s, index, depth, order, entry, current_now, true)
+    build_item_with_preview(s, index, depth, order, entry, current_now, false)
 }
 
 fn build_item_with_preview(
@@ -263,13 +337,13 @@ fn build_item_with_preview(
     let needs_input = owner
         .previous_scope(entry)
         .is_none_or(|scope| scope == &owner.scope)
-        && task
-            .session_id
-            .as_deref()
-            .is_some_and(|id| l.app.subagent_needs_input(index, id))
-        && (tool.outcome == Outcome::Running
-            || child_index
-                .is_some_and(|child| resumed_after_launch(&l.app.sessions[child], entry)));
+        && needs_input(
+            &l.app,
+            index,
+            entry,
+            task.session_id.as_deref(),
+            child_index,
+        );
     let preview = include_preview
         .then(|| {
             child_index.and_then(|child_idx| {
@@ -338,68 +412,41 @@ pub fn panel(s: &Workspace, k: &Kit) -> El {
     let Some(index) = l.subagents.owner else {
         return ui::caption("Select a session to inspect its subagents.", k);
     };
-    let current_now = now();
+    let current_now = l.subagents.displayed_at();
     let items = collect_items(s, index, current_now);
 
     if items.is_empty() {
         return ui::caption("This session has not spawned any subagents yet.", k);
     }
 
-    let counts = Counts::from_items(&items);
     let filter = l.subagents.filter;
     let query = l.subagents.search.text.trim().to_lowercase();
-    let visible: Vec<_> = items
-        .into_iter()
-        .filter(|item| item.matches(filter, &query))
-        .collect();
-
     let mut filters = row().min_w(0.0).grow(1.0).flex_wrap().gap(2.0);
-    let tabs: &[(Filter, String, &str)] = &[
-        (
-            Filter::All,
-            format!("All ({})", counts.total),
-            "subagent-filter-all",
-        ),
-        (
-            Filter::NeedsInput,
-            format!("Waiting ({})", counts.waiting),
-            "subagent-filter-waiting",
-        ),
-        (
-            Filter::Running,
-            format!("Running ({})", counts.running),
-            "subagent-filter-running",
-        ),
-        (
-            Filter::Completed,
-            format!("Completed ({})", counts.completed),
-            "subagent-filter-completed",
-        ),
-        (
-            Filter::Failed,
-            format!("Failed ({})", counts.failed),
-            "subagent-filter-failed",
-        ),
-    ];
-    for &(tab, ref label, key) in tabs {
-        if tab == Filter::NeedsInput && counts.waiting == 0 && filter != Filter::NeedsInput {
-            continue;
-        }
-        if tab == Filter::Failed && counts.failed == 0 && filter != Filter::Failed {
+    for (tab, name, key) in [
+        (Filter::All, "All", "subagent-filter-all"),
+        (Filter::NeedsInput, "Waiting", "subagent-filter-waiting"),
+        (Filter::Running, "Running", "subagent-filter-running"),
+        (Filter::Completed, "Completed", "subagent-filter-completed"),
+        (Filter::Failed, "Failed", "subagent-filter-failed"),
+    ] {
+        let count = items.iter().filter(|i| i.matches_filter(tab)).count();
+        if count == 0 && tab != filter && matches!(tab, Filter::NeedsInput | Filter::Failed) {
             continue;
         }
         filters = filters.child(
-            ui::segment(label, filter == tab, k)
+            ui::segment(&format!("{name} ({count})"), filter == tab, k)
                 .key(key)
                 .on_press(move |s: &mut Workspace| live_mut(s).subagents.filter = tab),
         );
     }
     let mut filter_bar = row().w_full().center_y().gap(6.0).child(filters);
-    if counts.running > 0 {
-        let stop_label = if counts.running == 1 {
+    // A waiting launch can still be stopped, even though it isn't in Running.
+    let stoppable = items.iter().filter(|item| item.can_stop()).count();
+    if stoppable > 0 {
+        let stop_label = if stoppable == 1 {
             "Stop".to_owned()
         } else {
-            format!("Stop all ({})", counts.running)
+            format!("Stop all ({stoppable})")
         };
         filter_bar = filter_bar.child(
             ui::Button::new(stop_label)
@@ -456,6 +503,10 @@ pub fn panel(s: &Workspace, k: &Kit) -> El {
                 .on_input_key(crate::on_key),
         );
 
+    let visible: Vec<_> = items
+        .into_iter()
+        .filter(|item| item.matches_filter(filter) && item.matches_query(&query))
+        .collect();
     let selected_idx = l
         .subagents
         .selected
@@ -472,6 +523,8 @@ pub fn panel(s: &Workspace, k: &Kit) -> El {
         list = list.child(ui::caption("No subagents match this filter.", k).padding(12.0));
     } else {
         for (i, item) in visible.iter().enumerate() {
+            l.subagents
+                .show_timer(current_now, item.outcome, &item.timing);
             if i > 0 {
                 list = list.child(ui::divider(k));
             }
@@ -533,24 +586,7 @@ fn render_row(s: &Workspace, k: &Kit, item: &RowItem, selected: bool) -> El {
     let origin = l.subagents.owner.unwrap_or(parent);
     let mut actions = row().center_y().gap(2.0);
     if item.session_id.is_some() {
-        if item.needs_input {
-            let respond_id = item.entry_id.clone();
-            actions = actions.child(
-                ui::Button::new("Respond")
-                    .variant(ButtonVariant::Contrast)
-                    .on_press_tx(move |s: &mut Workspace, tx| {
-                        super::open_child(s, origin, parent, &respond_id, tx)
-                    })
-                    .build(k)
-                    .h(24.0)
-                    .px(8.0)
-                    .key(format!(
-                        "subagent-drawer-respond-{parent}-{}",
-                        item.entry_id
-                    )),
-            );
-        }
-        if item.outcome == Outcome::Running {
+        if item.can_stop() {
             let stop_id = item.entry_id.clone();
             actions = actions.child(
                 crate::quiet_button(&crate::STOP, "Stop subagent")
@@ -562,8 +598,13 @@ fn render_row(s: &Workspace, k: &Kit, item: &RowItem, selected: bool) -> El {
             );
         }
         let open_id = item.entry_id.clone();
+        let label = if item.needs_input {
+            "Respond"
+        } else {
+            "Open subagent"
+        };
         actions = actions.child(
-            crate::quiet_button(&glyphs::CARET_RIGHT, "Open subagent")
+            crate::quiet_button(&glyphs::CARET_RIGHT, label)
                 .on_press_tx(move |s: &mut Workspace, tx| {
                     super::open_child(s, origin, parent, &open_id, tx)
                 })
@@ -617,7 +658,10 @@ fn render_row(s: &Workspace, k: &Kit, item: &RowItem, selected: bool) -> El {
             } else {
                 k.c.text_muted
             };
-            ui::caption(line, k).color(color).truncate()
+            ui::caption(&line, k)
+                .color(color)
+                .help_when_truncated(line)
+                .truncate()
         }));
 
     let summary_inner = row()
@@ -627,14 +671,7 @@ fn render_row(s: &Workspace, k: &Kit, item: &RowItem, selected: bool) -> El {
         .px(6.0)
         .py(if compact { 5.0 } else { 6.0 })
         .radius(6.0)
-        .child(
-            rune::el()
-                .mt(5.0)
-                .size(6.0, 6.0)
-                .radius(3.0)
-                .fill(ink)
-                .a11y_hidden(),
-        )
+        .child(ui::status_dot(ink).mt(5.))
         .child(text_col);
 
     let summary = if item.session_id.is_some() {

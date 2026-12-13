@@ -287,6 +287,14 @@ interactions = {
     "message-actions-hover": ("message-actions", [{"t": 0.25, "type": "move", "key": "bookmark-response-0-opencode-action"}]),
     "message-actions-pinned": ("message-actions", [{"t": 0.25, "key": "bookmark-response-0-opencode-action"}]),
     "subagents-expanded": ("subagents-mixed", [{"t": 0.25, "key": "subagents-composer-toggle"}, {"t": 0.5, "type": "move", "x": 0, "y": 0}]),
+    "subagents-scrolled": ("subagents-mixed", [
+        {"t": 0.25, "key": "subagents-composer-toggle"},
+        {"t": 0.7, "type": "scroll", "key": "subagents-composer-list-0", "dy": -240, "dur": 0.15},
+    ]),
+    "thread-subagents-expanded": ("thread-subagents", [
+        {"t": 0.25, "key": "subagents-composer-toggle"},
+        {"t": 0.5, "type": "move", "x": 0, "y": 0},
+    ]),
     "subagents-hover": ("subagents-mixed", [{"t": 0.25, "type": "move", "key": "subagents-composer-toggle"}]),
     "subagents-transcript-expanded": ("subagents-mixed", [{"t": 0.25, "key": "subagent-0-batch-opencode-tool-explore"}, {"t": 0.5, "type": "move", "x": 0, "y": 0}]),
     "subagents-inspector": ("subagents-mixed", [{"t": 0.25, "key": "subagents-composer-inspect"}]),
@@ -386,7 +394,7 @@ interactions = {
 }
 scenes += ("worktree-create", "shell-output", "shells-many", "messages", "archive", "overview", "overview-empty", "overview-blocked", "overview-long", "overview-stale")
 scenes += ("composer-options", "composer-commands", "composer-long-command", "composer-split", "files-tabs", "files-image", "files-browse", "files-search", "tools-collapsed", "merge-ready", "merge-blocked", "merge-pending", "merge-conflicts", "merge-behind", "merge-draft", "merge-merged", "merge-closed")
-scenes += ("terminal", "vercel-solo", "vercel-workspace", "thread-tabs", "thread-catchup")
+scenes += ("terminal", "vercel-solo", "vercel-workspace", "thread-tabs", "thread-catchup", "thread-subagents")
 scenes += ("merge-auto-enabled", "merge-auto-error")
 scenes += ("overview-cached", "overview-image")
 scenes += ("provider-timeout", "provider-rejection")
@@ -468,6 +476,13 @@ EXPECTATIONS = {
     ),
     "home-projects": Expect((("dialog", "Choose a destination"), ("button", "Use project caelum for this draft"))),
     "thread-tabs": Expect(texts=("All projects", "work/session-4")),
+    "subagents-expanded": Expect((("region", "Active subagents"), ("button", "Inspect all")), texts=("7 running · 1 completed",)),
+    "subagents-scrolled": Expect((("region", "Active subagents"), ("button", "Open subagent Check router retries"))),
+    "thread-subagents": Expect((("button", "2 queued"), ("button", "Stop all")), texts=("1 waiting · 6 running",)),
+    "thread-subagents-expanded": Expect(
+        (("region", "Active subagents"), ("button", "2 queued"), ("button", "Open subagent Check router retries")),
+        texts=("1 waiting · 6 running", "Waiting"),
+    ),
     "thread-catchup": Expect(texts=("New since 19:42", "Review", "2m ago", "Build · 14.0s")),
     "thread-switcher": Expect((("menu", "Open threads"), ("menuitemcheckbox", "Keep keyboard focus in the editor"))),
     "thread-preview": Expect((("tooltip", "Ship the refreshed landing page"),), texts=("Thinking…",)),
@@ -656,6 +671,7 @@ def capture_plan(binary, output, only=()):
                     *(["--chrome"] if label in ("window-chrome", "window-chrome-collapsed") else []),
                     "--scale", "1", "--at", "1.8" if label == "patch-expanded" else "1", "--size",
                     "800x620" if compact or scene in ("compact", "crowded") else
+                    "1512x982" if scene == "thread-subagents" else
                     "1512x950" if scene in ("thread-tabs", "thread-catchup") else "1280x1000",
                     *(["--scene", scene] if scene else []),
                     "--snap", str(output / f"{name}.png"),

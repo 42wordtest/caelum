@@ -82,6 +82,9 @@ pub fn activity(session: &Session, needs_input: bool) -> Option<Activity> {
     } else {
         return None;
     };
+    if kind == ActivityKind::Background {
+        compact = Some("Waiting on commands");
+    }
     Some(Activity {
         kind,
         label,

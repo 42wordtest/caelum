@@ -57,8 +57,7 @@ pub(super) fn view(
         && !session.deleting()
         && activity
             .as_ref()
-            .is_some_and(|activity| activity.kind == ActivityKind::Background);
-    let subagents = waiting && l.caches.rows.borrow_mut().running_subagents(index, session) > 0;
+            .is_some_and(|a| matches!(a.kind, ActivityKind::Background | ActivityKind::Input));
     let busy = session.working() && !pending && !waiting;
     let progress = busy
         && !session.stopping()
@@ -84,7 +83,11 @@ pub(super) fn view(
     } else {
         ""
     };
-    let ink = if pending {
+    let ink = if pending
+        || activity
+            .as_ref()
+            .is_some_and(|a| a.kind == ActivityKind::Input)
+    {
         k.c.warning.icon
     } else if waiting {
         k.c.text_accent
@@ -173,12 +176,10 @@ pub(super) fn view(
         && (!projects || personal.is_some() || child_source.is_some());
     let badge = if pending || waiting {
         Some((
-            if pending || subagents {
-                status
-            } else if personal.is_some() {
-                "Waiting"
-            } else {
-                "Waiting on commands"
+            match activity.as_ref().and_then(|a| a.compact) {
+                Some(_) if personal.is_some() => "Waiting",
+                Some(short) => short,
+                None => status,
             },
             status,
             ink,

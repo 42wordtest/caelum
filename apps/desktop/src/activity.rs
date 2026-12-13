@@ -24,23 +24,35 @@ pub fn session_activity(
     let session = &app.sessions[index];
     let input = app.needs_input(session);
     let activity = caelum_core::application::presentation::activity(session, input);
-    let running = l.caches.rows.borrow_mut().running_subagents(index, session);
     use caelum_core::application::presentation::{Activity, ActivityKind};
-    if running > 0
-        && !session.submitting()
+    if !session.submitting()
         && !session.disconnected
         && activity
             .as_ref()
             .is_none_or(|a| matches!(a.kind, ActivityKind::Working | ActivityKind::Background))
+        && let Some((waiting, running)) = crate::subagents::active_counts(s, index)
         && session.conversation.foreground_entry().is_none()
     {
+        let noun = if waiting + running == 1 {
+            "subagent"
+        } else {
+            "subagents"
+        };
+        let label = if waiting == 0 {
+            format!("{running} {noun} running")
+        } else if running == 0 {
+            format!("{waiting} {noun} waiting")
+        } else {
+            format!("{waiting} waiting · {running} running")
+        };
         Some(Activity {
-            kind: ActivityKind::Background,
+            kind: if waiting == 0 {
+                ActivityKind::Background
+            } else {
+                ActivityKind::Input
+            },
             compact: None,
-            label: format!(
-                "{running} subagent{} running",
-                if running == 1 { "" } else { "s" }
-            ),
+            label,
         })
     } else {
         activity
@@ -106,11 +118,11 @@ pub fn tool(
     density: theme::Density,
 ) -> El {
     let entry = &entries[0];
-    if let Some(task) = caelum_core::application::subagents::Subagent::from_entry(entry) {
-        if entries.len() > 1 {
-            return crate::subagents::batch_view(s, k, index, entries);
-        }
-        return crate::subagents::view(s, k, index, entry, &task);
+    if entry.name == "subagent"
+        && entry.kind() == EntryKind::Tool
+        && let Some(view) = crate::subagents::view(s, k, index, entries)
+    {
+        return view;
     }
     let presentation = Tool::from_entry(entry, now());
     let row_id = live(s).app.sessions[index].transcript_id(entry);

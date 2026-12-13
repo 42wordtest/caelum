@@ -428,6 +428,15 @@ Choosing another PR updates that column. At 800 points the
 | --- | --- |
 | ![Five visible follow-ups above the draft](previews/rune-dark-composer-inbox-expanded-small.png) | ![The queue count stays visible as the hovered message reveals its remove action](previews/rune-light-composer-inbox-scrolled-small.png) |
 
+The composer shows waiting and running subagents first. If the completed count
+won’t fit, hover the heading for the full breakdown. Expand it to scroll through
+active tasks four rows at a time. The queue and draft stay in place, with
+**Stop all** and **Inspect all** in the heading.
+
+| Seven tabs · active subagents | Compact composer · waiting first |
+| --- | --- |
+| ![Seven tabs and two queued prompts with a question above six running tasks](previews/rune-dark-thread-subagents-expanded.png) | ![The waiting task, queue and full composer options at 800 points](previews/rune-light-thread-subagents-expanded-small.png) |
+
 | Natural prompt growth | Long prompt · compact |
 | --- | --- |
 | ![Naturally growing docked editor](previews/rune-dark-composer-long.png) | ![Compact long-prompt editor](previews/rune-light-composer-long-small.png) |

@@ -64,7 +64,8 @@ impl Subagent {
     }
 }
 
-pub(crate) fn child_id(entry: &Entry) -> Option<&str> {
+/// The provider's linked child, shared by a launch and any calls joining it.
+pub fn child_id(entry: &Entry) -> Option<&str> {
     (entry.kind() == EntryKind::Tool && entry.name == "subagent")
         .then(|| entry.metadata["sessionID"].as_str())
         .flatten()

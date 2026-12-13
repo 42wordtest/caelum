@@ -343,6 +343,9 @@ pub fn poll(s: &mut Workspace, now: f64, tx: &mut Tx) -> bool {
         }
         crate::remote::native::ensure_terminal(live);
         let mut changed = live.poll(tx);
+        if !live.app.window_background {
+            changed |= live.subagents.tick(tick, tx);
+        }
         if live.app.preferences.group_tool_calls
             && !live.app.preferences.peaceful_mode
             && live.visible_work()

@@ -302,6 +302,32 @@ fn bundled_history_and_selected_updates_invalidate_mixed_streams() {
 }
 
 #[test]
+fn idle_parent_only_refreshes_while_subagent_timers_are_shown() {
+    let mut rt = live_runtime_size((800., 620.));
+    rt.update(|s, _| {
+        s.live.as_mut().unwrap().fixture = true;
+        crate::subagents::scene(s, "mixed");
+    });
+    advance(&mut rt, 0.5);
+    assert!(!rt.state.live.as_ref().unwrap().app.sessions[0].working());
+    for toggle in [
+        "subagents-composer-toggle",
+        "subagent-0-batch-opencode-tool-explore",
+    ] {
+        click(&mut rt, toggle);
+        advance(&mut rt, 0.5);
+        let before = rt.stats.commits;
+        advance(&mut rt, 1.1);
+        assert!(rt.stats.commits > before, "{toggle}");
+        click(&mut rt, toggle);
+        advance(&mut rt, 1.2);
+        let after = rt.stats.commits;
+        advance(&mut rt, 1.1);
+        assert_eq!(rt.stats.commits, after, "{toggle}");
+    }
+}
+
+#[test]
 fn background_streaming_preserves_idle_commits_typing_undo_and_navigation() {
     let provider = Provider::Codex;
     let app = spec();

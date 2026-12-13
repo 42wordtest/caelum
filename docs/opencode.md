@@ -72,18 +72,19 @@ Caelum stops the timer when OpenCode reports that the child finished, even if
 the result is still in the parent's inbox. After a reconnect, opening the child
 can recover a missed completion from its history. Follow-ups that share a child
 show the result once, and an older result cannot stop a newer run.
-The composer and sidebar indicate outstanding subagents while the parent waits.
-While subagents are active, a docked strip above the composer shows live progress.
-A single active subagent with no successful siblings appears as a flat row with its
-task description and status, **Stop** while it runs, and **Inspect**; **Inspect**
-opens the **Subagents** drawer. Two or more active tasks, or successful tasks
-alongside active ones, keep the summary row with expand/collapse, **Inspect all**,
-and **Stop all** while any task is running.
-The drawer lets you filter by status, search by task/agent/model, peek at child
-output, stop a running subagent, or jump straight to a child needing input. **Open
-session** shows the child in the parent's tab and loads its history from the
-original checkout. Use **Back** to return to the parent and its draft. Restarting
-Caelum restores the parent tab, even if you were viewing a nested subagent.
+
+Click a task name above the draft to visit its conversation in the parent’s tab.
+A single running task has **Stop** and **Inspect** actions. For a group, expand
+the [counts above the draft](design/previews/rune-light-thread-subagents-expanded-small.png)
+to see every active task. Questions and approvals come first. Scroll the list
+independently of the queue and draft. **Stop all** and **Inspect all** stay in
+the heading. With focus in the list, press Escape to collapse it.
+
+In the drawer, filter by status, search by task, agent or model, and preview
+child output. Choose **Respond** for a question or approval, or **Open thread**
+to load the child’s history from the original checkout. Use **Back** to return
+to the parent and its draft. Restarting Caelum restores the parent tab, even if
+you were viewing a nested subagent.
 
 ![A child conversation expanded beneath its parent prompt](design/previews/rune-dark-subagent-peek-small.png)
 

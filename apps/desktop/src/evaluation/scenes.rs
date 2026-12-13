@@ -1,6 +1,6 @@
 //! Native preview registrations, shared by the app and interaction harness.
 use super::{scene, turns};
-use crate::{Workspace, panels, remote};
+use crate::{Workspace, panels, remote, subagents};
 use caelum_core::application::TranscriptDensity;
 
 type Scene = (&'static str, fn(&mut Workspace));
@@ -61,12 +61,10 @@ pub(crate) const SCENES: &[Scene] = &[
     ("ssh-machine-forget", |s| {
         remote::scene(s, "ssh-machine-forget")
     }),
-    ("subagent-running", |s| {
-        crate::subagents::scene(s, "running")
-    }),
-    ("subagents-mixed", |s| crate::subagents::scene(s, "mixed")),
+    ("subagent-running", |s| subagents::scene(s, "running")),
+    ("subagents-mixed", |s| subagents::scene(s, "mixed")),
     ("subagent-peek", |s| {
-        crate::subagents::scene(s, "running");
+        subagents::scene(s, "running");
         let l = s.live.as_mut().unwrap();
         let child = l.app.peek_subagent(0, "opencode-tool-explore").unwrap();
         l.app.sessions[child].conversation.entries.push(caelum_core::application::Entry::new(
@@ -74,10 +72,8 @@ pub(crate) const SCENES: &[Scene] = &[
             "I found where the retry timer is armed. I’m checking what happens after a manual disconnect.".into(), true));
         l.sync_editors();
     }),
-    ("subagent-completed", |s| {
-        crate::subagents::scene(s, "completed")
-    }),
-    ("subagent-failed", |s| crate::subagents::scene(s, "error")),
+    ("subagent-completed", |s| subagents::scene(s, "completed")),
+    ("subagent-failed", |s| subagents::scene(s, "error")),
     ("update-downloading", |s| {
         crate::updates::scene(s, "downloading")
     }),
@@ -232,6 +228,7 @@ pub(crate) const SCENES: &[Scene] = &[
     ("session-feed-empty", |s| scene(s, "session-feed-empty")),
     ("session-feed-many", |s| scene(s, "session-feed-many")),
     ("thread-tabs", |s| scene(s, "thread-tabs")),
+    ("thread-subagents", |s| scene(s, "thread-subagents")),
     ("thread-catchup", super::feed::catchup),
     ("messages", |s| scene(s, "messages")),
     ("archive", |s| scene(s, "archive")),

@@ -1,4 +1,4 @@
-use rune::{El, col};
+use rune::{El, col, row};
 use rune_kit::{Kit, ScrollBar, ScrollBarStyle};
 
 impl super::Button {
@@ -27,6 +27,22 @@ fn dock(padding: f32) -> El {
 
 pub(crate) fn composer(input: El, controls: El, context: El, padding: f32, k: &Kit) -> El {
     dock(padding).child(composer_card(input, controls, context, k))
+}
+
+pub(crate) fn composer_disclosure(k: &Kit, open: bool) -> El {
+    super::inline_action(
+        row()
+            .center_y()
+            .min_w(0.)
+            .gap(8.)
+            .px(6.)
+            .h(28.)
+            .radius(k.radius.md)
+            .child(super::disclosure(open, k).size(18., 18.).mx(-3.)),
+        k,
+    )
+    .expanded(open)
+    .focus_ring(1.5, -1.5, k.c.border_focus)
 }
 
 /// Share the context scroller with attachments, keeping the disclosure and the

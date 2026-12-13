@@ -112,26 +112,10 @@ fn close_output(l: &mut Live, owner: &SessionKey, many: bool) {
     }
 }
 
-fn disclosure(k: &Kit, open: bool) -> El {
-    ui::inline_action(
-        row()
-            .center_y()
-            .min_w(0.)
-            .gap(8.)
-            .px(6.)
-            .h(28.)
-            .radius(k.radius.md)
-            .child(ui::disclosure(open, k).size(18., 18.).mx(-3.)),
-        k,
-    )
-    .expanded(open)
-    .focus_ring(1.5, -1.5, k.c.border_focus)
-}
-
 fn summary(k: &Kit, owner: &SessionKey, count: usize, open: bool) -> El {
     let owner = owner.clone();
     let label = format!("{count} background commands");
-    disclosure(k, open)
+    ui::composer_disclosure(k, open)
         .key("toggle-background-shells")
         .w_full()
         .label(&label)
@@ -273,7 +257,7 @@ impl CommandRow<'_> {
             .truncate()
             .min_w(0.)
             .grow(1.);
-        disclosure(k, expanded)
+        ui::composer_disclosure(k, expanded)
             .key(format!("toggle-shell-{id}"))
             .grow(1.)
             .label(&label)

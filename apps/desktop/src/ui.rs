@@ -10,7 +10,8 @@ pub(crate) mod titlebar;
 pub(crate) mod workspace;
 
 pub(crate) use composer::{
-    composer, composer_card, composer_dock, composer_editor, composer_list, composer_surface,
+    composer, composer_card, composer_disclosure, composer_dock, composer_editor, composer_list,
+    composer_surface,
 };
 pub(crate) use prompt::prompt;
 use rune::{El, Icon, TextStyle, col, icon, row, text};

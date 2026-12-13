@@ -41,6 +41,27 @@ pub(super) fn worktree_sessions(l: &mut Live) {
 }
 
 pub(super) fn scene(state: &mut Workspace, name: &str) -> bool {
+    if name == "thread-subagents" {
+        scene(state, "thread-tabs");
+        crate::subagents::scene(state, "mixed");
+        let l = crate::live::live_mut(state);
+        let parent = &mut l.app.sessions[0];
+        parent.title = "Review request retries".into();
+        parent.conversation.used_tokens = Some(50_000);
+        parent.conversation.context_window = Some(200_000);
+        super::requests::composer_queue(parent, "composer-queued");
+        l.app.questions.push(caelum_protocol::QuestionPrompt {
+            provider: parent.scope.provider.as_str().into(),
+            project_path: parent.scope.project.clone(),
+            session_id: "ses_review_0".into(),
+            request_id: "retry-choice".into(),
+            title: "Should a manual disconnect stop retries?".into(),
+            fields: vec![
+                json!({"key":"retry","type":"boolean","title":"Stop retries", "default":true}),
+            ],
+        });
+        return true;
+    }
     if name == "session-feed-child" {
         scene(state, "session-feed");
         super::review::scene(state, "session-review-feedback");
