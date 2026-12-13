@@ -24,6 +24,103 @@ fn choose_palette(rt: &mut Runtime<Workspace>, query: &str) {
 }
 
 #[test]
+fn monitor_shortcuts_and_menu_share_one_dock_and_restore_section_choices() {
+    use caelum_core::application::MonitorKind;
+    let mut rt = design_runtime("messages", (800., 620.));
+    let mods = Mods {
+        cmd: true,
+        shift: true,
+        ..Default::default()
+    };
+    fill(&mut rt, "live-draft-0", "keep this draft");
+    key(&mut rt, Key::Command('m'), mods);
+    advance(&mut rt, 0.3);
+    assert!(rt.find("monitor-dock").is_some());
+    click(&mut rt, "monitor-trigger");
+    click(&mut rt, "monitor-Tokens");
+    assert!(
+        live(&rt.state)
+            .app
+            .preferences
+            .monitor
+            .hidden_sections
+            .contains("Tokens")
+    );
+    click(&mut rt, "monitor-trigger");
+    click(&mut rt, "monitor-Performance");
+    assert!(rt.state.performance.active());
+    assert!(rt.find("monitor-dock").is_none());
+    key(&mut rt, Key::Command(']'), mods);
+    advance(&mut rt, 0.3);
+    assert!(!rt.state.performance.active());
+    assert_eq!(
+        live(&rt.state).app.preferences.monitor.selected,
+        MonitorKind::Session
+    );
+    key(&mut rt, Key::Command('['), mods);
+    advance(&mut rt, 0.3);
+    assert!(rt.state.performance.active());
+    choose_palette(&mut rt, "Toggle workspace monitor");
+    assert!(rt.find("monitor-overview").is_some());
+    assert!(!rt.state.performance.active());
+    click(&mut rt, "monitor-close");
+    choose_palette(&mut rt, "Toggle monitor");
+    assert!(rt.find("monitor-overview").is_some());
+    choose_palette(&mut rt, "Toggle delivery monitor");
+    assert!(rt.find("monitor-changes").is_some());
+    choose_palette(&mut rt, "Toggle delivery monitor");
+    assert!(rt.find("monitor-dock").is_none());
+    assert_eq!(live(&rt.state).drafts[0].text, "keep this draft");
+}
+
+#[test]
+fn restored_monitor_uses_current_checkout_and_releases_performance_sampling() {
+    use caelum_core::application::{MonitorKind, Preferences};
+    let mut rt = design_runtime("session-review-feedback", (1280., 900.));
+    let mut prefs = Preferences::default();
+    prefs.monitor.selected = MonitorKind::Performance;
+    prefs.monitor.visible = true;
+    prefs.monitor.hidden_sections.insert("Stages".into());
+    let saved = serde_json::to_value(&prefs).unwrap();
+    rt.update(|s, _| live_mut(s).app.preferences = serde_json::from_value(saved).unwrap());
+    advance(&mut rt, 0.3);
+    assert!(rt.state.performance.active());
+    assert!(
+        live(&rt.state)
+            .app
+            .preferences
+            .monitor
+            .hidden_sections
+            .contains("Stages")
+    );
+    choose_palette(&mut rt, "Toggle delivery monitor");
+    assert!(!rt.state.performance.active());
+    assert!(rt.find("monitor-pr").is_none());
+    rt.update(|s, _| {
+        let l = live_mut(s);
+        let checkout = l
+            .app
+            .services
+            .checkouts
+            .get_mut("/projects/caelum")
+            .unwrap();
+        checkout.git.as_mut().unwrap().branch = Some("feat/session-navigation".into());
+    });
+    advance(&mut rt, 0.3);
+    assert!(rt.find("monitor-pr").is_some());
+    click(&mut rt, "monitor-pr");
+    assert!(
+        live(&rt.state)
+            .panels
+            .review
+            .as_ref()
+            .unwrap()
+            .1
+            .ends_with("/95")
+    );
+}
+
+#[test]
 fn performance_monitor_docks_below_the_draft_and_copies_only_metrics() {
     for size in [(800., 620.), (1280., 1000.)] {
         let mut rt = design_runtime("messages", size);

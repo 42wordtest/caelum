@@ -444,16 +444,25 @@ pub fn sync(l: &mut Live, tx: &mut Tx) -> bool {
         l.park_reading(mark);
         l.clear_visible_entries();
     }
-    if !visible(l) || l.base_obscured() {
+    let dashboard = visible(l) && !l.base_obscured();
+    let monitor = &l.app.preferences.monitor;
+    let machines = monitor.visible
+        && monitor.selected == caelum_core::application::MonitorKind::Workspace
+        && !monitor.hidden_sections.contains("Machines");
+    if !dashboard {
         l.overview.hold_approval_position.set(false);
-        l.overview.host_poll_at = None;
         l.overview.frame.get_mut().reset();
-        return false;
+        if !machines {
+            l.overview.host_poll_at = None;
+            return false;
+        }
     }
     let mut changed = false;
     if !l.fixture && !l.app.window_background {
-        changed |= l.overview.tick(l.feed.displayed_at(), tx);
-        if !l.overview.summary_open {
+        if dashboard {
+            changed |= l.overview.tick(l.feed.displayed_at(), tx);
+        }
+        if !machines && !l.overview.summary_open {
             return changed;
         }
         let now = Instant::now();
@@ -467,7 +476,7 @@ pub fn sync(l: &mut Live, tx: &mut Tx) -> bool {
             changed = true;
         }
         tx.wake_after(Duration::from_secs(5));
-        if !l.overview.usage_requested {
+        if dashboard && l.overview.summary_open && !l.overview.usage_requested {
             l.overview.usage_requested = true;
             request_usage(l);
         }

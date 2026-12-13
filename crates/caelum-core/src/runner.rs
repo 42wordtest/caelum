@@ -189,6 +189,15 @@ pub struct WorkspaceRunner {
 }
 
 impl WorkspaceRunner {
+    pub fn running_commands(&self) -> impl Iterator<Item = (&str, &str)> {
+        self.checkouts.iter().filter_map(|(path, run)| {
+            if !run.state.running() {
+                return None;
+            }
+            Some((path.as_str(), run.state.command()?))
+        })
+    }
+
     pub fn get(&self, project: &str) -> Option<&CheckoutRun> {
         self.checkouts.get(project)
     }

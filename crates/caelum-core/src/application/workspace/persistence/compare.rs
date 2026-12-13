@@ -84,6 +84,7 @@ impl Workspace {
 
     fn matches_preferences(&self, saved: &Preferences) -> bool {
         let Preferences {
+            monitor,
             files,
             theme,
             theme_family,
@@ -117,7 +118,8 @@ impl Workspace {
             context_warning_percent,
             context_critical_percent,
         } = &self.preferences;
-        if *theme != saved.theme
+        if *monitor != saved.monitor
+            || *theme != saved.theme
             || *theme_family != saved.theme_family
             || *mode_themes != saved.mode_themes
             || *accent_color != saved.accent_color

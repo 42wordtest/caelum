@@ -8,6 +8,7 @@ use std::{
 };
 
 use crate::{Workspace, copy_feedback, quiet_button, ui};
+use caelum_core::application::MonitorPreferences;
 use rune::{El, FrameEncoded, FrameOutcome, Tx, col, el, row};
 use rune_kit::{Kit, glyphs};
 
@@ -82,6 +83,10 @@ pub(crate) struct Monitor {
 }
 
 impl Monitor {
+    pub(crate) fn active(&self) -> bool {
+        self.history.borrow().is_some()
+    }
+
     pub(crate) fn observer(&self) -> impl Fn(&FrameEncoded) + use<> {
         let history = self.history.clone();
         move |event| {
@@ -298,22 +303,28 @@ fn plot(values: &[f64], budget: Option<f64>, height: f32, k: &Kit) -> El {
     rune::canvas(shape).w_full().h(height).a11y_hidden()
 }
 
-pub(crate) fn view(s: &Workspace, k: &Kit, width: f32) -> Option<El> {
+pub(crate) fn view(s: &Workspace, k: &Kit, width: f32, prefs: &MonitorPreferences) -> Option<El> {
     let m = &s.performance;
     let paused = m.history.borrow().as_ref()?.paused;
     let snap = &m.snapshot;
     let process = m.process.back().copied().unwrap_or_default();
-    let compact = width < 1120.;
+    let compact = width < 1230.;
     let [p50, p95, p99] = snap.percentiles.map(number);
     let label = |value: String| ui::metadata(value, k).color(k.c.text_base);
     let frame = col()
         .w(0.)
         .grow(1.)
         .gap(4.)
-        .child(label(format!(
-            "{} FPS   p50 {p50}   p95 {p95}   p99 {p99} ms",
-            snap.fps
-        )))
+        .child(
+            label(
+                if width < 945. && !prefs.hidden_sections.contains("Resources") {
+                    format!("{} FPS · p99 {p99} ms", snap.fps)
+                } else {
+                    format!("{} FPS   p50 {p50}   p95 {p95}   p99 {p99} ms", snap.fps)
+                },
+            )
+            .truncate(),
+        )
         .child(plot(
             &snap.bars,
             snap.budget,
@@ -419,7 +430,7 @@ pub(crate) fn view(s: &Workspace, k: &Kit, width: f32) -> Option<El> {
         )
         .child(
             quiet_button(&glyphs::CLOSE, "Close performance monitor")
-                .on_press(|s: &mut Workspace| s.performance.close())
+                .on_press_tx(|s: &mut Workspace, tx| crate::monitor::toggle(s, None, tx))
                 .build(k)
                 .key("perf-close"),
         );
@@ -434,10 +445,14 @@ pub(crate) fn view(s: &Workspace, k: &Kit, width: f32) -> Option<El> {
                     .w_full()
                     .items_center()
                     .padding(12.)
-                    .gap(16.)
+                    .gap(if width < 945. { 8. } else { 16. })
+                    .child(crate::context::monitor::trigger(s, k))
                     .child(frame)
-                    .children((!compact).then(stages))
-                    .child(resources)
+                    .children((!compact && !prefs.hidden_sections.contains("Stages")).then(stages))
+                    .children(
+                        (width >= 770. && !prefs.hidden_sections.contains("Resources"))
+                            .then_some(resources),
+                    )
                     .child(controls),
             ),
     )
