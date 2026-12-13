@@ -132,6 +132,7 @@ enum Action {
     SideQuestion(usize),
     SelectSession(FeedSession),
     SelectCheckout(String),
+    VmChatGptLogin(String),
     Review { project: String, url: String },
 }
 
@@ -502,6 +503,7 @@ fn build_entries(s: &Workspace, state: &State) -> (Vec<Entry>, usize) {
         commands(s, &mut entries);
     }
     projects::append_entries(l, split, &mut entries);
+    projects::append_vm_login(l, &mut entries);
     if !split {
         settings(&mut entries);
     }

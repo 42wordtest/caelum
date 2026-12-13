@@ -96,6 +96,7 @@ impl Live {
         changed |= self.sync_catchup(tx);
         changed |= crate::remote::sync(self, tx);
         changed |= crate::remote::native::poll(self);
+        changed |= crate::remote::login::poll(self, tx);
         changed |= self.app.acknowledge();
         changed |= self.sync_patches_for_poll(tx);
         if self.last_selected != self.app.selected
@@ -171,6 +172,7 @@ impl Live {
                     }
                     continue;
                 }
+                crate::remote::login::observe_command(self, id, &command);
                 let wake = self.waker();
                 let app = &self.app;
                 let runtime = self.runtime.as_mut().unwrap();

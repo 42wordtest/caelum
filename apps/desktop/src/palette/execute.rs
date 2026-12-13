@@ -88,6 +88,7 @@ pub(super) fn execute(s: &mut Workspace, tx: &mut Tx, action: Action) {
             live_mut(s).focus();
         }
         Action::SelectCheckout(path) => super::destinations::select_checkout(s, &path),
+        Action::VmChatGptLogin(id) => crate::remote::login::open_for(s, &id),
         Action::Review { project, url } => crate::panels::open_review(s, project, url),
     }
 }
