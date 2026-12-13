@@ -189,7 +189,7 @@ changed focus key is copied into application state.
 
 Upstream Rune added `Runtime::presented_focus_key()` in
 [Rune #1976](https://github.com/anomalyco/rune/pull/1976) (resolving
-[Rune #833](https://github.com/anomalyco/rune/issues/833)). Caelum now pins
+[Rune #833](https://github.com/anomalyco/rune/issues/833)). Caelum first adopted it from
 upstream `anomalyco/rune` at `9396dcb898b906c9b542fa28e728738f882cdfd7`
 (closing [Caelum #167](https://github.com/caelurium/caelum/issues/167)). The
 before/after numbers below are from the original `e5e9ea9a` measurement pass.

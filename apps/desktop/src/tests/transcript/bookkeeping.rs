@@ -84,10 +84,14 @@ fn continued_scrolling_away_from_the_tail_does_not_rebuild_for_bookmarks() {
 #[test]
 fn scrolling_within_mounted_rows_updates_the_timeline_without_rebuilding_the_view() {
     let mut rt = history();
-    let prompt = rt.state.live.as_ref().unwrap().current_prompt.clone();
-    let commits = rt.stats.commits;
+    // The first wheel movement can mount more history. Measure the return
+    // through those rows, where only the visible prompt should change.
     let [left, top, _, height] = element(&rt, "live-transcript-0").rect;
     rt.wheel(left + 2.0, top + height / 2.0, 120.0);
+    advance(&mut rt, 0.3);
+    let prompt = rt.state.live.as_ref().unwrap().current_prompt.clone();
+    let commits = rt.stats.commits;
+    rt.wheel(left + 2.0, top + height / 2.0, -80.0);
     advance(&mut rt, 0.1);
     assert_eq!(rt.scroll_at_bottom("live-transcript-0"), Some(false));
     assert_ne!(rt.state.live.as_ref().unwrap().current_prompt, prompt);

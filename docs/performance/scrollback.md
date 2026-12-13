@@ -102,6 +102,21 @@ Host load varied; the concurrent replay still missed the CPU budget about
 `Historical` and scrolling 4,200 points out and back reduced the final layout
 from 1,420 nodes to 580 with the same 1,276 glyphs at this window size.
 
+### macOS display-link pacing
+
+The scripted clock does not exercise macOS display-link admission. Rune
+`9396dcb` required half a refresh period between submission and the next
+tick. At 120 Hz, even a 4.4 ms draw can leave too little time (3.93 ms) and
+skip alternate ticks. [Rune #3002](https://github.com/anomalyco/rune/pull/3002)
+reduces that minimum to a quarter period and rejects stale ticks.
+
+With a simulated 120 Hz clock, targets 1.5 periods ahead, and constant 4.4 ms
+or 6.0 ms work, the two revisions' `permits_paced` functions admitted 60 and
+120 ticks per second respectively. At 6.5 ms both admitted 60. These are
+scheduling decisions, not measured display FPS. For a native comparison,
+check the monitor's frame-start gaps during continuous scrolling: a median
+near 8.3 ms means consecutive refreshes, versus 16.7 ms for alternate ones.
+
 ## Native results, 15 November 2026
 
 The baseline is `fc91bac` (base `60115a0` plus the scrollback harness); the production

@@ -31,11 +31,11 @@ strip = true
 
 # Cargo ignores `[patch.crates-io]` in dependencies; mirror upstream Rune's vendored patches.
 [patch.crates-io]
-accesskit_atspi_common = { git = "https://github.com/anomalyco/rune", rev = "9396dcb898b906c9b542fa28e728738f882cdfd7" }
-accesskit_macos = { git = "https://github.com/anomalyco/rune", rev = "9396dcb898b906c9b542fa28e728738f882cdfd7" }
-accesskit_windows = { git = "https://github.com/anomalyco/rune", rev = "9396dcb898b906c9b542fa28e728738f882cdfd7" }
-naga = { git = "https://github.com/anomalyco/rune", rev = "9396dcb898b906c9b542fa28e728738f882cdfd7" }
-parley_engine = { git = "https://github.com/anomalyco/rune", rev = "9396dcb898b906c9b542fa28e728738f882cdfd7" }
-sctk-adwaita = { git = "https://github.com/anomalyco/rune", rev = "9396dcb898b906c9b542fa28e728738f882cdfd7" }
-wgpu-hal = { git = "https://github.com/anomalyco/rune", rev = "9396dcb898b906c9b542fa28e728738f882cdfd7" }
-winit = { git = "https://github.com/anomalyco/rune", rev = "9396dcb898b906c9b542fa28e728738f882cdfd7" }
+accesskit_atspi_common = { git = "https://github.com/anomalyco/rune", rev = "f3713f11dc041ec439c7149a62122906c20386d2" }
+accesskit_macos = { git = "https://github.com/anomalyco/rune", rev = "f3713f11dc041ec439c7149a62122906c20386d2" }
+accesskit_windows = { git = "https://github.com/anomalyco/rune", rev = "f3713f11dc041ec439c7149a62122906c20386d2" }
+naga = { git = "https://github.com/anomalyco/rune", rev = "f3713f11dc041ec439c7149a62122906c20386d2" }
+parley_engine = { git = "https://github.com/anomalyco/rune", rev = "f3713f11dc041ec439c7149a62122906c20386d2" }
+sctk-adwaita = { git = "https://github.com/anomalyco/rune", rev = "f3713f11dc041ec439c7149a62122906c20386d2" }
+wgpu-hal = { git = "https://github.com/anomalyco/rune", rev = "f3713f11dc041ec439c7149a62122906c20386d2" }
+winit = { git = "https://github.com/anomalyco/rune", rev = "f3713f11dc041ec439c7149a62122906c20386d2" }
