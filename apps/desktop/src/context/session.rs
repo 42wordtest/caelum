@@ -67,6 +67,19 @@ fn open(s: &mut Workspace, anchor: Anchor, index: usize, place: Place) {
                     .enabled(!session.loading() && !session.submitting()),
             );
     }
+    let runner = caelum_core::remote::native::checkout_id(&session.scope.project)
+        .filter(|id| {
+            session.scope.provider == caelum_core::application::Provider::OpenCode
+                && crate::remote::login::is_runner(live(s), id)
+        })
+        .map(str::to_owned);
+    if let Some(id) = &runner {
+        menu = menu.item(
+            Item::new("chatgpt", "ChatGPT sign-in on VM…")
+                .icon(&ui::SERVER)
+                .enabled(live(s).app.can_open_vm_session(id)),
+        );
+    }
     if unbound {
         menu = menu.item(
             Item::new("attach", "Attach to project…")
@@ -130,6 +143,11 @@ fn open(s: &mut Workspace, anchor: Anchor, index: usize, place: Place) {
                 live_mut(s).app.toggle_pin(index);
             }
             "copy" => tx.copy(title.clone()),
+            "chatgpt" => {
+                if let Some(id) = runner {
+                    crate::remote::login::open_for(s, &id);
+                }
+            }
             "id" => tx.copy(id.unwrap_or_default()),
             "rename" if owner.is_some() && live(s).app.sessions[index].key() == owner => {
                 crate::commands::rename::from_row(s, index, place, tx);

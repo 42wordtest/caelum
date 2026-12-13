@@ -201,10 +201,21 @@ async fn verify(client: &Client, port: u16, reg: &Registration, host: Host) -> R
         ("get", "/api/session/{sessionID}/message"),
         ("get", "/api/event"),
     ];
+    let login = [
+        ("get", "/api/integration"),
+        ("post", "/api/integration/{integrationID}/connect/oauth"),
+        (
+            "get",
+            "/api/integration/{integrationID}/connect/oauth/{attemptID}",
+        ),
+    ];
     if !fields.iter().all(|k| create.get(k).is_some())
         || !methods.iter().all(|(m, p)| paths[p][m].is_object())
     {
         return Err("The running OpenCode service lacks the required session API.".into());
+    }
+    if host == Host::Boat && !login.iter().all(|(m, p)| paths[p][m].is_object()) {
+        return Err("The VM's OpenCode service lacks the required login API.".into());
     }
     if !read(client, port, &reg.password, "/api/session?limit=1").await?["data"].is_array() {
         return Err("OpenCode did not return a session list.".into());

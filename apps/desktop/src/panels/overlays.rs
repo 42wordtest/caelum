@@ -63,6 +63,7 @@ standard_overlays!(
     Context,
     ApprovalRules,
     RestoreCheckpoint,
+    VmLogin,
     VmSetup,
     Fork,
     Runner,
@@ -238,6 +239,7 @@ pub(super) fn dismiss(l: &mut crate::live::Live, overlay: Option<Screen>) {
         Some(Screen::Worktrees) => crate::worktree::cancel(l),
         Some(Screen::VmSetup) => crate::remote::close_setup(l),
         Some(Screen::VmStats) => crate::remote::close_inspection(l),
+        Some(Screen::VmLogin) => crate::remote::login::cancel(l),
         _ => {}
     }
 }
@@ -256,6 +258,7 @@ impl Overlay {
                 StandardOverlay::Context => "Context usage",
                 StandardOverlay::ApprovalRules => "Session approval rules",
                 StandardOverlay::RestoreCheckpoint => "Restore checkpoint files?",
+                StandardOverlay::VmLogin => "ChatGPT sign-in on VM",
                 StandardOverlay::Fork => "Confirm rewind",
                 StandardOverlay::Stats => "Overview / Statistics",
             },
@@ -294,6 +297,7 @@ impl Overlay {
                 StandardOverlay::Context => super::context_breakdown::view(s, k),
                 StandardOverlay::ApprovalRules => crate::live::rules_view(s, k),
                 StandardOverlay::RestoreCheckpoint => crate::commands::restore_confirmation(s, k),
+                StandardOverlay::VmLogin => crate::remote::login::view(s, k),
                 StandardOverlay::Fork => crate::commands::rewind_confirmation(s, k),
             },
             Self::VmStats(_) => crate::remote::machine(s, k),
@@ -341,7 +345,7 @@ pub fn overlays(s: &Workspace, k: &Kit, layers: &mut Vec<El>) {
         .children(media_actions)
         .child(body);
     let shell = rune::memo::window_layout("shell");
-    let (width, frame) = if screen == Screen::RestoreCheckpoint {
+    let (width, frame) = if matches!(screen, Screen::RestoreCheckpoint | Screen::VmLogin) {
         (520.0, frame.shrink())
     } else if screen == Screen::RemoveVm {
         let available = shell.map_or(420.0, |r| (r[3] - 170.0).max(220.0));
