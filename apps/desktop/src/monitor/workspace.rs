@@ -1,5 +1,5 @@
 use super::{Live, MonitorPreferences, Workspace, detail, section, value};
-use crate::{activity, checkouts, overview, ui};
+use crate::{activity, checkouts, overview, panels, ui};
 use caelum_core::application::{
     FeedSession, SessionBucket,
     presentation::{duration, now, relative},
@@ -107,7 +107,7 @@ pub(super) fn view(s: &Workspace, l: &Live, k: &Kit, prefs: &MonitorPreferences)
             SessionBucket::Running => ("Running", k.c.text_muted),
             SessionBucket::Settled => ("Settled", k.c.border_base),
         };
-        let (title, activity, machine, provider, pr) = match id {
+        let (title, activity, machine, provider, pr, queued) = match id {
             FeedSession::Local(i) => {
                 let Some(session) = app.sessions.get(*i) else {
                     continue;
@@ -119,6 +119,7 @@ pub(super) fn view(s: &Workspace, l: &Live, k: &Kit, prefs: &MonitorPreferences)
                     checkouts::session_context(l, session),
                     session.scope.provider.name(),
                     app.session_pull_request(session),
+                    session.queue.len(),
                 )
             }
             FeedSession::Vm(link) => {
@@ -131,6 +132,7 @@ pub(super) fn view(s: &Workspace, l: &Live, k: &Kit, prefs: &MonitorPreferences)
                     checkouts::vm_context(app, c),
                     thread.provider.name(),
                     None,
+                    0,
                 )
             }
         };
@@ -157,6 +159,10 @@ pub(super) fn view(s: &Workspace, l: &Live, k: &Kit, prefs: &MonitorPreferences)
                         .gap(5.)
                         .items_center()
                         .child(detail(status, k).w(0.).grow(1.))
+                        .children(
+                            (queued > 0 && l.window_width.get() >= 1100.)
+                                .then(|| detail(format!("{queued} queued"), k)),
+                        )
                         .children(elapsed.as_ref().map(|time| ui::metadata(time, k)))
                 }))
                 .children(
@@ -172,6 +178,25 @@ pub(super) fn view(s: &Workspace, l: &Live, k: &Kit, prefs: &MonitorPreferences)
                 .children(section(prefs, "Machines", || {
                     detail(machine, k).w(0.).grow(1.1)
                 }))
+                .children(
+                    (l.window_width.get() >= 1150. && !prefs.hidden_sections.contains("Activity"))
+                        .then(|| {
+                            let usage = match id {
+                                FeedSession::Local(i) => app.sessions[*i]
+                                    .conversation
+                                    .used_tokens
+                                    .zip(panels::resolved_limit(s, *i)),
+                                FeedSession::Vm(_) => None,
+                            };
+                            row().w(88.).children(usage.map(|(used, limit)| {
+                                detail(
+                                    format!("{:.0}% context", 100. * used as f64 / limit as f64),
+                                    k,
+                                )
+                                .help(format!("{used} / {limit} tokens"))
+                            }))
+                        }),
+                )
                 .children(section(prefs, "Activity", || {
                     rune::icon(ui::provider_glyph_named(provider), 14.)
                         .color(k.c.icon_muted)

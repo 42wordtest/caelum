@@ -39,8 +39,15 @@ pub(crate) fn sections(kind: MonitorKind) -> &'static [&'static str] {
 }
 
 pub(crate) fn preview(s: &mut Workspace, kind: MonitorKind) {
-    live_mut(s).app.preferences.theme_family = "vercel".into();
-    let prefs = &mut live_mut(s).app.preferences.monitor;
+    let app = &mut live_mut(s).app;
+    if kind == Workspace {
+        for (i, session) in app.sessions.iter_mut().enumerate() {
+            session.conversation.used_tokens = Some(24_000 + i as u64 * 8_000);
+            session.conversation.context_window = Some(200_000);
+        }
+    }
+    app.preferences.theme_family = "vercel".into();
+    let prefs = &mut app.preferences.monitor;
     prefs.selected = kind;
     prefs.visible = true;
 }
@@ -189,7 +196,7 @@ pub(crate) fn view(s: &Workspace, k: &Kit, width: f32) -> Option<El> {
         col()
             .key("monitor-dock")
             .w_full()
-            .fill(k.c.layer_01)
+            .fill(k.c.page)
             .child(ui::divider(k))
             .child(
                 row()

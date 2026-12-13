@@ -69,29 +69,38 @@ pub(super) fn view(l: &Live, k: &Kit, prefs: &MonitorPreferences) -> El {
                 let project = project.to_owned();
                 let (code, ink) =
                     panels::status_badge(&file.index_status, &file.worktree_status, k);
+                let stage = match (file.index_status.trim(), file.worktree_status.trim()) {
+                    ("?", "?") => "Untracked",
+                    ("U", _) | (_, "U") | ("A", "A") | ("D", "D") => "Conflict",
+                    ("", _) => "Unstaged",
+                    (_, "") => "Staged",
+                    _ => "Partial",
+                };
                 let (dir, name) = path.rsplit_once('/').unwrap_or(("", &path));
-                files =
-                    files.child(
-                        ui::inline_action(
-                            row()
-                                .w_full()
-                                .gap(6.)
-                                .items_center()
-                                .child(ui::metadata(code, k).w(15.).group_color(ink))
-                                .child(value(name, k))
-                                .children((!dir.is_empty() && l.window_width.get() >= 1050.).then(
-                                    || detail(dir, k).w(0.).grow(1.).group_color(k.c.text_base),
-                                )),
-                            k,
-                        )
-                        .help(&path)
-                        .label(format!("Open diff for {path}"))
-                        .key(format!("monitor-file-{i}"))
-                        .on_press(move |s: &mut Workspace| {
-                            panels::show(s, panels::Screen::Changes);
-                            panels::select_change(s, project.clone(), path.clone());
-                        }),
-                    );
+                files = files.child(
+                    ui::inline_action(
+                        row()
+                            .w_full()
+                            .gap(6.)
+                            .items_center()
+                            .child(ui::metadata(code, k).w(15.).group_color(ink))
+                            .child(value(name, k))
+                            .children(
+                                (l.window_width.get() >= 1050.).then(|| {
+                                    detail(dir, k).w(0.).grow(1.).group_color(k.c.text_base)
+                                }),
+                            )
+                            .children((l.window_width.get() >= 1050.).then(|| detail(stage, k))),
+                        k,
+                    )
+                    .help(format!("{path} · {stage}"))
+                    .label(format!("Open diff for {path}"))
+                    .key(format!("monitor-file-{i}"))
+                    .on_press(move |s: &mut Workspace| {
+                        panels::show(s, panels::Screen::Changes);
+                        panels::select_change(s, project.clone(), path.clone());
+                    }),
+                );
             }
             files
         }));
@@ -159,6 +168,15 @@ pub(super) fn view(l: &Live, k: &Kit, prefs: &MonitorPreferences) -> El {
                         )
                         .child(
                             ui::metadata(format!("−{}", d.deletions), k).group_color(k.c.danger.fg),
+                        )
+                        .children(
+                            d.author
+                                .as_ref()
+                                .filter(|_| l.window_width.get() >= 1050.)
+                                .map(|author| {
+                                    let handle = format!("@{}", author.login);
+                                    detail(&handle, k).help_when_truncated(handle)
+                                }),
                         )
                 })),
             k,
