@@ -107,12 +107,18 @@ impl Attachment {
     }
 
     pub fn image(path: String, bytes: &[u8]) -> Result<Self, String> {
-        let content = crate::images::data_url(bytes)?;
-        let mut attachment = Self::new(path, String::new(), None, false);
-        attachment.kind = AttachmentKind::Image;
-        attachment.content = content;
-        Ok(attachment)
+        Ok(Self::image_data(path, crate::images::data_url(bytes)?))
     }
+
+    /// Keep an already bounded image snapshot intact, bypassing the text size limit.
+    pub fn image_data(path: String, data: String) -> Self {
+        Self {
+            kind: AttachmentKind::Image,
+            content: data,
+            ..Self::new(path, String::new(), None, false)
+        }
+    }
+
     pub fn image_bytes(source: &str) -> Option<(String, Vec<u8>)> {
         use base64::{engine::general_purpose::STANDARD, Engine};
         let (mime, data) = source.strip_prefix("data:")?.split_once(";base64,")?;

@@ -46,6 +46,34 @@ impl Pin {
 }
 
 impl Services {
+    pub(in crate::application) fn invalidate_shell(
+        &mut self,
+        owner: &crate::application::SessionKey,
+        id: &str,
+    ) {
+        for stop in [false, true] {
+            let task = Task::Shell {
+                project: owner.scope.project.clone(),
+                session: owner.id.clone(),
+                id: id.into(),
+                stop,
+            };
+            self.requests.remove(&task.slot());
+        }
+    }
+
+    pub(in crate::application) fn release_shell(
+        &mut self,
+        owner: &crate::application::SessionKey,
+        id: &str,
+    ) -> Option<String> {
+        self.invalidate_shell(owner, id);
+        self.checkouts
+            .get_mut(&owner.scope.project)?
+            .shell_output
+            .remove(&(owner.id.clone(), id.into()))
+    }
+
     pub(in crate::application) fn current(&self, id: u64, task: &Task) -> bool {
         let Some(Slot::Running(request)) = self.requests.get(&task.slot()) else {
             return false;
@@ -72,6 +100,26 @@ impl Services {
 
     pub fn busy(&self, task: &Task) -> bool {
         matches!(self.requests.get(&task.slot()), Some(Slot::Running(_)))
+    }
+
+    /// Worktree operations are keyed by the original Git path, which can differ
+    /// from the project directory used for session navigation.
+    pub fn pending_worktree_change(&self, project: &str, path: &str) -> Option<Task> {
+        let remove = Task::RemoveWorktree {
+            project: project.into(),
+            path: path.into(),
+            discard: None,
+        };
+        if self.busy(&remove) {
+            return Some(remove);
+        }
+        let rename = Task::RenameWorktree {
+            project: project.into(),
+            path: path.into(),
+            name: String::new(),
+            directory: String::new(),
+        };
+        self.busy(&rename).then_some(rename)
     }
 
     pub fn review_mutating(&self, project: &str, url: &str) -> bool {
@@ -122,7 +170,7 @@ impl Services {
             .insert(task.slot(), Slot::Running(Request { id, owner }));
     }
 
-    pub(super) fn finish_slot(&mut self, task: &Task, id: u64) -> bool {
+    pub(in crate::application) fn finish_slot(&mut self, task: &Task, id: u64) -> bool {
         let current = self.current(id, task);
         let slot = task.slot();
         if matches!(self.requests.get(&slot), Some(Slot::Running(request)) if request.id == id) {

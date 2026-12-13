@@ -4,6 +4,14 @@
 //! session opens it, switching never reorders the set, and closing a tab removes only the
 //! tab: the session, its draft and any running work stay untouched in the sidebar.
 
+mod layout;
+mod preview;
+mod switching;
+
+pub(crate) use switching::{menu_row, shortcut};
+
+use std::{collections::HashMap, time::Duration};
+
 use crate::{
     PLUS, Workspace,
     live::{live, live_mut},
@@ -13,7 +21,7 @@ use caelum_core::{
     application::{FeedSession, Workspace as Application},
     remote::VmLink,
 };
-use rune::{El, Tx, icon};
+use rune::{El, Tx, row};
 use rune_kit::{
     ControlSize, IconButton, IconButtonVariant, Kit, glyphs,
     shell::{TabDragState, TabItem, TabItemStatus, TabOrientation, TabReorder, TabStrip, TabWords},
@@ -33,7 +41,7 @@ impl Open {
         match feed {
             FeedSession::Local(index) => {
                 let session = app.sessions.get(*index)?;
-                (!session.forgotten() && !session.archived()).then(|| Self::Local {
+                session.can_open_tab().then(|| Self::Local {
                     index: *index,
                     remote_id: session.remote_id.clone(),
                 })
@@ -77,10 +85,7 @@ impl Open {
             Self::Local {
                 index, remote_id, ..
             } => {
-                let session = app
-                    .sessions
-                    .get(*index)
-                    .filter(|session| !session.forgotten() && !session.archived())?;
+                let session = app.sessions.get(*index).filter(|s| s.can_open_tab())?;
                 if remote_id
                     .as_ref()
                     .zip(session.remote_id.as_ref())
@@ -102,25 +107,60 @@ pub(crate) struct Close {
     pub(crate) next: Option<Open>,
 }
 
+#[derive(Default, PartialEq)]
+enum Preview {
+    #[default]
+    Hidden,
+    Open,
+    Dismissing,
+}
+
 #[derive(Default)]
 pub struct State {
     open: Vec<Open>,
+    recent: Vec<FeedSession>,
     drag: TabDragState,
+    locked_widths: Vec<f32>,
+    preview: Preview,
+    revealed: Option<(usize, usize, u32)>,
 }
 
 impl State {
+    pub(crate) fn restore(&mut self, app: &Application) {
+        self.open = app
+            .open_tabs
+            .iter()
+            .filter_map(|id| Open::from_feed(app, id))
+            .collect();
+        self.recent.clear();
+    }
+
+    fn remember(&self, app: &mut Application) {
+        if self.open.len() != app.open_tabs.len()
+            || self
+                .open
+                .iter()
+                .zip(&app.open_tabs)
+                .any(|(tab, id)| !tab.matches(id))
+        {
+            app.open_tabs.clear();
+            app.open_tabs.extend(self.open.iter().map(Open::feed));
+        }
+    }
+
     /// Drop tabs whose conversations vanished or were archived, then open the active
     /// conversation if the titlebar is showing it. Recency never enters here: order is the
     /// order the user opened (or dragged) the tabs in.
-    pub(crate) fn sync(&mut self, app: &Application, active: Option<&FeedSession>, allow: bool) {
+    pub(crate) fn sync(
+        &mut self,
+        app: &mut Application,
+        active: Option<&FeedSession>,
+        allow: bool,
+    ) {
         let mut open: Vec<Open> = Vec::with_capacity(self.open.len() + 1);
         let linked: Vec<VmLink> = if self.open.iter().any(|tab| matches!(tab, Open::Vm(_))) {
             (0..app.sessions.len())
-                .filter(|&index| {
-                    app.sessions
-                        .get(index)
-                        .is_some_and(|session| !session.forgotten() && !session.archived())
-                })
+                .filter(|&index| app.sessions[index].can_open_tab())
                 .filter_map(|index| app.linked_vm(index).cloned())
                 .collect()
         } else {
@@ -129,10 +169,7 @@ impl State {
         for mut tab in self.open.drain(..) {
             match &mut tab {
                 Open::Local { index, remote_id } => {
-                    let Some(session) = app
-                        .sessions
-                        .get(*index)
-                        .filter(|session| !session.forgotten() && !session.archived())
+                    let Some(session) = app.sessions.get(*index).filter(|s| s.can_open_tab())
                     else {
                         continue;
                     };
@@ -171,10 +208,39 @@ impl State {
         {
             self.open.push(tab);
         }
+        self.remember(app);
+        self.recent.retain(|id| app.open_tabs.contains(id));
+        if let Some(active) = active.filter(|id| allow && app.open_tabs.contains(id))
+            && self.recent.last() != Some(active)
+        {
+            self.recent.retain(|id| id != active);
+            self.recent.push(active.clone());
+        }
     }
 
-    pub(crate) fn id_for(&self, feed: &FeedSession) -> Option<String> {
-        self.open.iter().find(|tab| tab.matches(feed)).map(Open::id)
+    fn position(&self, feed: &FeedSession) -> Option<usize> {
+        self.open.iter().position(|tab| tab.matches(feed))
+    }
+
+    pub(crate) fn poll_preview(&mut self) -> bool {
+        if self.preview != Preview::Dismissing {
+            return false;
+        }
+        self.preview = Preview::Hidden;
+        true
+    }
+
+    // Reveal on selection or resize, but let the user scroll away to browse other tabs.
+    pub(crate) fn reveal(&mut self, active: Option<&FeedSession>, width: f32, tx: &mut Tx) {
+        let target = active
+            .and_then(|feed| self.position(feed))
+            .map(|index| (index, self.open.len(), width as u32));
+        if self.revealed != target {
+            self.revealed = target;
+            if let Some((index, ..)) = target {
+                tx.scroll_into_view(format!("t-{}", self.open[index].id()));
+            }
+        }
     }
 
     fn get(&self, id: &str) -> Option<Open> {
@@ -221,6 +287,8 @@ fn activate(s: &mut Workspace, tab: &Open) {
 pub(crate) fn select(s: &mut Workspace, id: &str) {
     let tab = live(s).tabs.get(id);
     if let Some(tab) = tab {
+        // The switcher can reselect the active tab after the user scrolled it away.
+        live_mut(s).tabs.revealed = None;
         activate(s, &tab);
     }
 }
@@ -228,8 +296,10 @@ pub(crate) fn select(s: &mut Workspace, id: &str) {
 pub(crate) fn close(s: &mut Workspace, id: &str) {
     let active = {
         let l = live_mut(s);
-        let active = l.app.selected_feed_session();
+        let active = l.app.selected_tab();
         let outcome = l.tabs.close(id, active.as_ref());
+        l.tabs.remember(&mut l.app);
+        l.schedule();
         if !outcome.was_active {
             return;
         }
@@ -244,7 +314,10 @@ pub(crate) fn close(s: &mut Workspace, id: &str) {
 }
 
 pub(crate) fn reorder(s: &mut Workspace, reorder: TabReorder) {
-    live_mut(s).tabs.reorder(&reorder);
+    let l = live_mut(s);
+    l.tabs.reorder(&reorder);
+    l.tabs.remember(&mut l.app);
+    l.schedule();
 }
 
 pub(crate) fn new_thread(s: &mut Workspace) {
@@ -254,17 +327,25 @@ pub(crate) fn new_thread(s: &mut Workspace) {
     }
 }
 
-fn title(session: &caelum_core::application::Session) -> String {
-    title_text(&session.title)
+pub(crate) fn dismiss_preview(s: &mut Workspace, tx: &mut Tx) -> bool {
+    let Some(l) = &mut s.live else { return false };
+    if l.tabs.preview != Preview::Open {
+        return false;
+    }
+    // An unhandled key does not commit a view. Let it reach the editor and
+    // request the dismissal in this frame even if nobody takes the key.
+    l.tabs.preview = Preview::Dismissing;
+    tx.request_poll();
+    true
 }
 
-fn title_text(value: &str) -> String {
+/// A first prompt can span several paragraphs. Keep navigation rows one line.
+pub(crate) fn title_line(value: &str) -> &str {
     value
         .lines()
         .map(str::trim)
         .find(|line| !line.is_empty())
-        .unwrap_or(value.trim())
-        .to_owned()
+        .unwrap_or_default()
 }
 
 fn status(
@@ -275,10 +356,10 @@ fn status(
     let status = match tab {
         Open::Local { index, .. } => {
             let session = l.sessions.get(*index)?;
-            if session.working() {
-                Some(TabItemStatus::Busy)
-            } else if l.needs_input(session) {
+            if l.needs_input(session) {
                 Some(TabItemStatus::Attention)
+            } else if session.working() {
+                Some(TabItemStatus::Busy)
             } else if session.error.is_some() || session.conversation.failure.notice().is_some() {
                 Some(TabItemStatus::Failed)
             } else if session.unread {
@@ -296,48 +377,135 @@ fn status(
             .then_some(TabItemStatus::Busy)
         }
     };
-    // The dots stay off the active tab; the busy ring stays on.
+    // The dots stay off the active tab; the working indicator stays on.
     status.filter(|status| !active || *status == TabItemStatus::Busy)
 }
 
-fn item<'a>(s: &'a Workspace, k: &Kit, tab: &Open, active: bool) -> TabItem<'a, Workspace> {
-    let l = live(s);
-    let (title, provider) = match tab {
+fn identity<'a>(app: &'a Application, tab: &Open) -> (&'a str, &'static str) {
+    match tab {
         Open::Local { index, .. } => {
-            let session = &l.app.sessions[*index];
+            let session = &app.sessions[*index];
             (
-                title(session),
-                ui::provider_name(session.scope.provider).to_owned(),
+                title_line(session.display_title()),
+                ui::provider_name(session.scope.provider),
             )
         }
+        Open::Vm(link) => link
+            .resolve(&app.remote.saved)
+            .map_or(("Untitled session", "VM"), |(_, thread)| {
+                (title_line(thread.title()), thread.provider.name())
+            }),
+    }
+}
+
+fn context(l: &crate::live::Live, tab: &Open) -> String {
+    match tab {
+        Open::Local { index, .. } => {
+            let session = &l.app.sessions[*index];
+            let location = crate::checkouts::session_context(l, session);
+            let path = &session.scope.project;
+            if session.unbound {
+                location
+            } else if let Some(source) = l.app.ssh_source(path) {
+                let project = crate::checkouts::project_name(&l.app, l.app.group_path(source));
+                format!("{project} · SSH {location}")
+            } else if l
+                .app
+                .native_checkout(path)
+                .is_some_and(|c| c.ssh_machine_id().is_some())
+            {
+                format!("SSH {location}")
+            } else {
+                location
+            }
+        }
         Open::Vm(link) => link.resolve(&l.app.remote.saved).map_or_else(
-            || ("Untitled session".to_owned(), "VM".to_owned()),
-            |(_, thread)| {
-                (
-                    title_text(thread.title()),
-                    thread.provider.name().to_owned(),
-                )
-            },
+            || "VM".into(),
+            |(c, _)| crate::checkouts::vm_context(&l.app, c),
         ),
-    };
-    let glyph = icon(ui::provider_glyph_named(&provider), 14.0)
-        .color(if active {
-            k.c.icon_base
-        } else {
-            k.c.icon_muted
+    }
+}
+
+struct Label<'a> {
+    tab: &'a Open,
+    group: Option<&'a str>,
+    title: &'a str,
+    text: &'a str,
+    status: Option<TabItemStatus>,
+    text_width: f32,
+}
+
+fn labels<'a>(l: &'a crate::live::Live, selected: Option<usize>, k: &Kit) -> Vec<Label<'a>> {
+    let mut counts = HashMap::new();
+    let groups: Vec<_> = l
+        .tabs
+        .open
+        .iter()
+        .map(|tab| {
+            let group = tab.feed().project_group(&l.app);
+            if let Some(path) = group {
+                *counts.entry(path).or_insert(0) += 1;
+            }
+            group
         })
-        .a11y_hidden();
-    let mut item = TabItem::new(tab.id(), title)
-        .status(status(&l.app, tab, active))
-        .avatar(glyph)
+        .collect();
+    let font = layout::font(k);
+    l.tabs
+        .open
+        .iter()
+        .zip(groups)
+        .enumerate()
+        .map(|(i, (tab, group))| {
+            let active = selected == Some(i);
+            let (title, _) = identity(&l.app, tab);
+            let text = group
+                .filter(|path| !active && counts[path] == 1)
+                .map(|path| crate::checkouts::project_name(&l.app, path))
+                .filter(|name| !name.is_empty())
+                .unwrap_or(title);
+            Label {
+                tab,
+                group,
+                title,
+                text,
+                status: status(&l.app, tab, active),
+                text_width: rune::text::measure(text, &[], font, None).0.ceil(),
+            }
+        })
+        .collect()
+}
+
+fn item<'a>(
+    s: &'a Workspace,
+    k: &Kit,
+    label: Label<'a>,
+    width: f32,
+    shift: f32,
+) -> TabItem<'a, Workspace> {
+    let l = live(s);
+    let badge = l.feed.project_badge(&l.app, label.group, k).size(16., 16.);
+    let text = layout::shorten(&label, width, k);
+    let shortened = text != label.text;
+    let mut item = TabItem::new(label.tab.id(), text)
+        .status(label.status)
+        .avatar(badge)
         .closable(true);
-    if let Open::Local { index, .. } = tab
+    if let Open::Local { index, .. } = label.tab
         && let Some(editor) =
             crate::commands::rename::view(s, *index, crate::commands::rename::Place::Heading, k)
     {
         item = item.editor(editor);
     }
-    item
+    item.decorate(move |mut slot, _| {
+        if label.text != label.title {
+            slot = slot.label(format!("{} · {}", label.text, label.title));
+        } else if shortened {
+            slot = slot.label(label.title);
+        }
+        slot.w(width)
+            .offset(shift, 0.)
+            .hover_delays(Duration::from_millis(500), Duration::ZERO)
+    })
 }
 
 pub(super) fn plus(k: &Kit) -> El {
@@ -353,24 +521,62 @@ pub(super) fn plus(k: &Kit) -> El {
 
 pub(crate) fn strip(s: &Workspace, k: &Kit, viewport: Option<f32>) -> El {
     let l = live(s);
-    let active_feed = l.app.selected_feed_session();
-    let active = active_feed.as_ref().and_then(|feed| l.tabs.id_for(feed));
-    let items: Vec<_> = l
-        .tabs
-        .open
-        .iter()
-        .map(|tab| {
-            let is_active = active_feed.as_ref().is_some_and(|feed| tab.matches(feed));
-            item(s, k, tab, is_active)
+    let selected = l.app.selected_tab().and_then(|feed| l.tabs.position(&feed));
+    let active = selected.map(|i| l.tabs.open[i].id());
+    let labels = labels(l, selected, k);
+    let layout = layout::measure(&l.tabs, &labels, selected, viewport);
+    let items: Vec<_> = labels
+        .into_iter()
+        .enumerate()
+        .map(|(i, label)| {
+            let shift = layout.drag.map_or(0., |drag| drag.shift(i));
+            item(s, k, label, layout.widths[i], shift)
         })
         .collect();
-    let drag = &l.tabs.drag;
+    let trailing = if layout.crowded {
+        row()
+            .center_y()
+            .gap(layout::GAP)
+            .child(plus(k))
+            .child(crate::context::tab_switcher(
+                s,
+                k,
+                "thread-switcher",
+                "Open threads",
+                |l| {
+                    let active = l.app.selected_tab();
+                    l.tabs
+                        .open
+                        .iter()
+                        .map(|tab| {
+                            let (title, provider) = identity(&l.app, tab);
+                            let project = context(l, tab);
+                            crate::context::Tab {
+                                id: tab.id(),
+                                title: title.to_owned(),
+                                detail: Some(format!("{project} · {provider}")),
+                                selected: active.as_ref().is_some_and(|feed| tab.matches(feed)),
+                            }
+                        })
+                        .collect()
+                },
+                |s, id, _| select(s, id),
+            ))
+    } else {
+        plus(k)
+    };
     TabStrip::new("thread-tabs-bar", TabOrientation::Horizontal)
+        .label("Open threads")
         .tabs(items)
         .active(active.as_deref())
         .viewport_width(viewport)
-        .drag_state(drag, |s: &mut Workspace| &mut live_mut(s).tabs.drag)
+        .gap(layout::GAP)
+        .overflow(layout.overflow)
+        // Changing the selection also changes the labels and their widths.
+        .select_on_drag_start(false)
+        .drag_state(&l.tabs.drag, |s: &mut Workspace| &mut live_mut(s).tabs.drag)
         .close_icon(&glyphs::CLOSE)
+        .busy_indicator(switching::ring)
         .close_tab_stop(true)
         .words(TabWords {
             close: "Close tab",
@@ -379,9 +585,31 @@ pub(crate) fn strip(s: &Workspace, k: &Kit, viewport: Option<f32>) -> El {
             unread: "Unread",
             failed: "Failed",
         })
-        .trailing_action(plus(k))
+        .trailing_action(trailing)
+        .trailing_width(layout.trailing)
+        .on_hover(|s: &mut Workspace, _, inside, _| {
+            live_mut(s).tabs.preview = if inside {
+                Preview::Open
+            } else {
+                Preview::Hidden
+            };
+        })
         .on_select(|s: &mut Workspace, id: &str, _: &mut Tx| select(s, id))
-        .on_close(|s: &mut Workspace, id: &str, _: &mut Tx| close(s, id))
-        .on_reorder(|s: &mut Workspace, reorder: TabReorder, _: &mut Tx| self::reorder(s, reorder))
+        .on_close(move |s: &mut Workspace, id: &str, _: &mut Tx| {
+            live_mut(s).tabs.locked_widths.clone_from(&layout.widths);
+            close(s, id);
+        })
+        .on_reorder(
+            move |s: &mut Workspace, mut reorder: TabReorder, _: &mut Tx| {
+                if let Some(drag) = layout.drag {
+                    reorder.to = drag.to;
+                }
+                if selected != Some(reorder.from) {
+                    select(s, &reorder.id);
+                }
+                self::reorder(s, reorder);
+            },
+        )
         .build(k)
+        .children(preview::view(s, k))
 }

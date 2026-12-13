@@ -226,7 +226,9 @@ pub fn sync(l: &mut Live, tx: &mut Tx) -> bool {
     }
     if let Some((index, owner)) = next {
         l.drafts[index].focused = false;
-        l.commands.side_editor.focused = false;
+        if let Some(editor) = l.commands.side_editors.get_mut(&index) {
+            editor.focused = false;
+        }
         l.models = Default::default();
         crate::completion::cancel(l);
         if let Some(prompt) = active(l, index) {
@@ -243,11 +245,7 @@ pub fn sync(l: &mut Live, tx: &mut Tx) -> bool {
         && !l.base_obscured()
         && !tx.focus_within("workspace-route")
     {
-        if l.commands.side_owner == owner && owner.is_some() {
-            l.commands.side_editor.focused = true;
-        } else {
-            l.focus();
-        }
+        l.focus();
     }
     true
 }
@@ -321,8 +319,16 @@ fn submit(s: &mut Workspace, prompt: &QuestionPrompt, dismiss: bool, tx: &mut Tx
     let checked = answer(prompt, draft);
     if !dismiss && !checked.errors.is_empty() {
         draft.status = Status::Invalid;
-        if let Some(index) = crate::split::composer_target(l) {
-            tx.scroll_to_y(scroll_key(index, prompt), 0.0);
+        if let Some(index) = crate::split::composer_target(l)
+            && let Some(name) = checked
+                .active
+                .iter()
+                .find(|name| checked.errors.contains_key(*name))
+        {
+            tx.scroll_center_in_instant(
+                scroll_key(index, prompt),
+                format!("question-validation-{name}"),
+            );
         }
         return;
     }

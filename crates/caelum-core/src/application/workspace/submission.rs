@@ -27,8 +27,13 @@ pub(super) enum Submission {
 
 pub(super) struct Attempt {
     pub(super) prompt: QueuedPrompt,
+    message_id: Option<String>,
     origin: Origin,
     pub(super) intent: Intent,
+}
+
+fn opencode_message_id() -> String {
+    format!("msg_caelum_{}", uuid::Uuid::new_v4().simple())
 }
 
 pub(super) enum Origin {
@@ -202,7 +207,7 @@ impl Workspace {
             let command = if provider_command {
                 Command::RunOpenCodeCommand(key, prompt.clone(), session.options.clone())
             } else {
-                Command::Send(key, prompt.clone(), session.options.clone(), skills)
+                Command::Send(key, prompt.clone(), session.options.clone(), skills, None)
             };
             let request = self.request(command, Pending::Control(index));
             self.sessions[index].native_command = Some(NativeCommand { request, prompt });
@@ -215,11 +220,7 @@ impl Workspace {
             && !session.queue_paused()
         {
             if let Some(key) = session.key() {
-                let stamp = std::time::SystemTime::now()
-                    .duration_since(std::time::UNIX_EPOCH)
-                    .unwrap_or_default()
-                    .as_nanos();
-                let id = format!("msg_caelum_{stamp}_{}", self.next_request);
+                let id = opencode_message_id();
                 session.attachments.clear();
                 session.draft.clear();
                 let request = self.request(
@@ -353,12 +354,20 @@ impl Workspace {
             prompt.options.agent.clone(),
             crate::application::presentation::now(),
         );
-        session.conversation.optimistic(
-            format!("local-{}", self.next_request + 1),
-            prompt.text.clone(),
-        );
+        // OpenCode echoes this ID in both inbox delivery and history, even
+        // when it resizes or re-encodes an attached image.
+        let message_id = (session.scope.provider == Provider::OpenCode && !prompt.provider_command)
+            .then(opencode_message_id);
+        let entry_id = match &message_id {
+            Some(id) => format!("opencode-{id}"),
+            None => format!("local-{}", self.next_request + 1),
+        };
+        session
+            .conversation
+            .optimistic(entry_id, prompt.text.clone());
         let attempt = Attempt {
             prompt,
+            message_id,
             origin,
             intent: Intent::Continue,
         };
@@ -423,6 +432,7 @@ impl Workspace {
                 text,
                 attempt.prompt.options.clone(),
                 attempt.prompt.skills.clone(),
+                attempt.message_id.clone(),
             )
         };
         let request = self.request(command, Pending::Send(index));

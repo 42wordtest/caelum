@@ -8,10 +8,16 @@ impl Live {
         self.sync_appearance(tx);
         let stream = self.stream_snapshot();
         self.sync_tabs();
+        self.tabs.reveal(
+            self.app.selected_tab().as_ref(),
+            self.window_width.get(),
+            tx,
+        );
         let routes_changed = crate::panels::sync_routes(self, tx);
         self.app.conversation_hidden =
             self.panels.screen != crate::panels::Screen::Conversation || self.base_obscured();
         let mut changed = self.media.poll() | self.diagrams.poll() | routes_changed;
+        changed |= self.tabs.poll_preview();
         changed |= crate::home::sync(self, tx);
         let sync_text = |dst: &mut String, src: &str| {
             if dst != src {
@@ -20,16 +26,12 @@ impl Live {
             }
         };
         sync_text(&mut self.app.home.draft.text, &self.home.editor.text);
+        let focused = self.sidebar_focus();
         changed |= self
             .feed
-            .poll(&mut self.app, &self.panels, tx, !self.fixture);
+            .poll(&mut self.app, &self.panels, tx, !self.fixture, focused);
         changed |= crate::overview::sync(self, tx);
         changed |= crate::panels::poll_task_rail(self, tx);
-        if self.panels.overlay() == Some(crate::panels::Screen::Shells)
-            && let Some(panel) = &mut self.shell_panel
-        {
-            panel.sync(&self.app);
-        }
         let now = caelum_core::application::presentation::now();
         changed |= self.tick_archive(now);
         changed |= crate::panels::poll_auto_resume(self, now, tx);
@@ -54,17 +56,24 @@ impl Live {
                 position.offset[1]
             };
         }
-        if let Some(index) = self.commands.side_owner {
-            if self.app.selected != Some(index) {
+        // A split can rotate out of sight without closing its session.
+        self.commands.side_editors.retain(|&index, editor| {
+            let in_split = self
+                .split
+                .deck
+                .contains(&crate::split::SecondaryPane::Session(index));
+            let session = &mut self.app.sessions[index];
+            if session.forgotten()
+                || session.archived()
+                || (self.app.selected != Some(index) && !in_split)
+            {
                 self.app.dismiss_side_question(index);
-                self.commands.side_owner = None;
+                false
             } else {
-                sync_text(
-                    &mut self.app.sessions[index].side_draft,
-                    &self.commands.side_editor.text,
-                );
+                sync_text(&mut session.side_draft, &editor.text);
+                true
             }
-        }
+        });
         crate::completion::sync(self);
         let completion = crate::completion::file_query(self);
         if completion != self.last_completion {
@@ -80,9 +89,11 @@ impl Live {
             self.app.merge_broker_event(None, event);
         }
         changed |= self.apply_events(events);
+        changed |= crate::split::sync(self);
         if had_events {
             crate::completion::sync(self);
         }
+        changed |= self.sync_catchup(tx);
         changed |= crate::remote::sync(self, tx);
         changed |= crate::remote::native::poll(self);
         changed |= self.app.acknowledge();
@@ -107,37 +118,30 @@ impl Live {
             changed |= self
                 .checkouts
                 .sync_runtime(&mut self.app, self.runtime.as_mut().unwrap());
-            if let Some(index) = self
-                .shell_panel
-                .as_ref()
-                .filter(|_| self.panels.overlay() == Some(crate::panels::Screen::Shells))
-                .map(|p| p.index)
-                .or_else(|| crate::split::composer_target(self))
+            if !self.app.window_background
+                && self
+                    .shell_list_refresh
+                    .is_none_or(|at| at.elapsed().as_secs() >= 10)
+            {
+                self.shell_list_refresh = Some(std::time::Instant::now());
+                crate::shells::poll_lists(self);
+            }
+            if let Some(index) = crate::split::composer_target(self)
                 && connected
+                && !self.app.window_background
+                && !self.app.conversation_hidden
                 && !self.app.sessions[index].shells.is_empty()
+                && !self.commands.side_editors.contains_key(&index)
+                && crate::questions::active(self, index).is_none()
                 && self
                     .shell_refresh
                     .is_none_or(|at| at.elapsed().as_secs() >= 2)
             {
                 self.shell_refresh = Some(std::time::Instant::now());
-                let session = &self.app.sessions[index];
-                let tasks: Vec<_> = session
-                    .shells
-                    .iter()
-                    .filter_map(|shell| {
-                        Some(caelum_core::application::Task::Shell {
-                            project: session.scope.project.clone(),
-                            session: session.remote_id.clone()?,
-                            id: shell.id.clone(),
-                            stop: false,
-                        })
-                    })
-                    .collect();
-                for task in tasks {
-                    self.app.task(task);
-                }
+                crate::shells::refresh(self, index);
+                changed = true;
             }
-            if self.panels.screen == crate::panels::Screen::Review
+            if self.review_visible()
                 && connected
                 && let Some(key) = self.panels.review.clone()
             {
@@ -184,11 +188,12 @@ impl Live {
         changed |= crate::models::sync(self);
         self.panels.remember(&mut self.app);
         crate::worktree::discard_stale(self);
-        changed |= self.panels.sync(&self.app);
-        if let Some((key, review)) = self
-            .panels
-            .restoring_review()
-            .and_then(|key| self.app.services.reviews.get(key).map(|r| (key.clone(), r)))
+        changed |= self.sync_panels();
+        if self.review_visible()
+            && let Some((key, review)) = self
+                .panels
+                .restoring_review()
+                .and_then(|key| self.app.services.reviews.get(key).map(|r| (key.clone(), r)))
             && review.files_loaded()
             && !review.cached()
             && let (Some(page), Some(head)) = (review.next_page(), review.head())
@@ -206,6 +211,28 @@ impl Live {
             tx.scroll_center_in_instant("model-scroll", format!("option{index}"));
         }
         self.finish_stream_poll(&stream, tx);
+        let secondary = self.secondary_session();
+        // A change of column can reflow every message. Park only outgoing
+        // transcripts; an unchanged neighbour must remain free to scroll.
+        if self.last_secondary != secondary || self.last_selected != self.app.selected {
+            for mark in self.reading_anchor.take() {
+                let owner = if mark.prefix == "split" {
+                    secondary
+                } else {
+                    self.app.selected
+                };
+                if owner != Some(mark.owner) {
+                    self.park_reading(mark);
+                }
+            }
+        }
+        if self.last_secondary != secondary {
+            self.last_secondary = secondary;
+            if let Some(index) = secondary {
+                self.enter_transcript("split", index, tx);
+            }
+            changed = true;
+        }
         if self.last_selected != self.app.selected
             || (self.panels.screen == crate::panels::Screen::Conversation
                 && self.last_screen != self.panels.screen)
@@ -229,7 +256,7 @@ impl Live {
             }
             self.last_selected = self.app.selected;
             if let Some(index) = self.app.selected {
-                self.enter_transcript(index, tx);
+                self.enter_transcript("live", index, tx);
             }
             changed = true;
         } else {
@@ -242,7 +269,7 @@ impl Live {
                 .app
                 .sessions
                 .iter()
-                .any(|s| s.working() || !s.shells.is_empty())
+                .any(|s| s.working() || (!s.shells.is_empty() && s.shell_controls_available()))
         {
             tx.wake_after(std::time::Duration::from_secs(1));
         }

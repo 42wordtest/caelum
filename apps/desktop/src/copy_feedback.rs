@@ -39,10 +39,19 @@ impl Feedback {
 
 /// A copy control that briefly becomes a check mark after a successful copy.
 pub(crate) fn button(s: &Workspace, key: &str, label: &str) -> IconButton {
+    button_with_icon(s, key, label, &glyphs::COPY)
+}
+
+pub(crate) fn button_with_icon(
+    s: &Workspace,
+    key: &str,
+    label: &str,
+    icon: &'static rune::Icon,
+) -> IconButton {
     if s.copy_feedback.is_active(key, s.clock) {
         crate::quiet_button(&glyphs::CHECK, "Copied").variant(IconButtonVariant::Ghost)
     } else {
-        crate::quiet_button(&glyphs::COPY, label)
+        crate::quiet_button(icon, label)
     }
 }
 
@@ -54,6 +63,18 @@ pub(crate) fn text(
     value: impl Into<String>,
 ) {
     tx.copy(value);
+    acknowledge(s, tx, key);
+}
+
+pub(crate) fn image(tx: &mut Tx, key: String, image: &rune::Image) {
+    tx.copy_image_then(image, move |s, result, tx| {
+        if result.is_ok() {
+            acknowledge(s, tx, key);
+        }
+    });
+}
+
+fn acknowledge(s: &mut Workspace, tx: &mut Tx, key: impl Into<String>) {
     s.copy_feedback.mark(key.into(), tx.clock());
     tx.wake_after(Duration::from_secs_f64(HOLD_SECONDS));
 }

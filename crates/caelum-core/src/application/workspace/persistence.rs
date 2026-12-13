@@ -1,7 +1,7 @@
 mod compare;
 
 use super::{Pending, Workspace};
-use crate::application::{Command, SavedSession, Snapshot, Store, Task};
+use crate::application::{Command, FeedSession, SavedSession, Snapshot, Store, Task};
 use std::{collections::HashMap, sync::Arc};
 
 type Requests = Vec<(u64, Command)>;
@@ -49,6 +49,7 @@ impl State {
 
 impl Workspace {
     pub fn commands(&mut self) -> Vec<(u64, Command)> {
+        self.drop_retired_shell_actions();
         if matches!(self.persistence, State::Disabled | State::Unavailable(_)) {
             return std::mem::take(&mut self.outgoing);
         }
@@ -327,7 +328,11 @@ impl Workspace {
             projects: self.projects.clone(),
             selected: self
                 .selected
+                .and_then(|index| self.tab_owner(index))
                 .and_then(|index| session_indices.get(&index).copied()),
+            open_tabs: self
+                .saved_tabs(|i| session_indices.get(&i).copied())
+                .collect(),
             preferences,
             remembered: self
                 .remembered
@@ -351,6 +356,18 @@ impl Workspace {
                 .collect(),
             sessions,
         }
+    }
+
+    // Local tab positions refer to the compacted session array in the same snapshot.
+    fn saved_tabs<'a>(
+        &'a self,
+        index: impl Fn(usize) -> Option<usize> + 'a,
+    ) -> impl Iterator<Item = FeedSession> + 'a {
+        self.open_tabs.iter().filter_map(move |tab| match tab {
+            FeedSession::Local(i) if !self.sessions.get(*i)?.can_open_tab() => None,
+            FeedSession::Local(i) => index(*i).map(FeedSession::Local),
+            FeedSession::Vm(_) => Some(tab.clone()),
+        })
     }
 
     /// Called after background workers have stopped, so an older write cannot

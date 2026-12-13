@@ -3,6 +3,7 @@ leaf=$1
 branch=${2:-}
 tip=${3:-}
 mode=${4:-check}
+origin=${5:-}
 umask 077
 
 # Don't let the account's shell environment or Git configuration redirect
@@ -29,6 +30,7 @@ fail() {
 cd -P -- "$HOME" || fail "The SSH account home directory is not reachable."
 home=$(pwd -P)
 [ "$home" != / ] || fail "The SSH account home directory is not a user directory."
+account_config=${XDG_CONFIG_HOME:-$home/.config}
 # Global attributes are read independently of GIT_CONFIG_GLOBAL. Keep the
 # repository's own .gitattributes, without applying account-wide conversions.
 unset HOME XDG_CONFIG_HOME
@@ -62,7 +64,7 @@ check_existing() {
     verify_root "$leaf" "$final"
     # A build has already been given a create plan. A competing publisher
     # must match that seed; ordinary reopen accepts the user's newer work.
-    if [ "$mode" = build ]; then
+    if [ "$mode" = build ] || { [ "$mode" = clone ] && [ -n "$tip" ]; }; then
         published_ref=$(git -C "$leaf" symbolic-ref --quiet HEAD) ||
             [ "$?" = 1 ] || fail "Could not verify the branch at $final."
         published_tip=$(git -C "$leaf" rev-parse --verify --quiet HEAD) ||
@@ -121,28 +123,66 @@ stage=$(mktemp -d -- ".stage.XXXXXX") || fail "Could not create the private chec
 trap 'rm -rf -- "$stage"' EXIT
 trap 'exit 1' HUP INT TERM
 checkout="$stage/$leaf"
-case "${#tip}" in
-    0|40) object_format=sha1 ;;
-    64) object_format=sha256 ;;
-    *) fail "The prepared Git history has an unsupported object ID." ;;
-esac
-GIT_DEFAULT_HASH=$object_format git init --quiet --template= -- "$checkout" || fail "Could not initialize the staged Git checkout."
-verify_root "$checkout" "$parent/$checkout"
+
+# Use the account's own Git credentials only during the network operation.
+# Checkout runs separately without account-wide hooks, filters or templates.
+clone_origin() (
+    unset GIT_CONFIG_GLOBAL GIT_CONFIG_NOSYSTEM
+    export HOME="$home" XDG_CONFIG_HOME="$account_config" GIT_ALLOW_PROTOCOL=ssh:https
+    export GIT_SSH_COMMAND='ssh -o BatchMode=yes -o StrictHostKeyChecking=yes -o ForwardAgent=no -o ConnectTimeout=15'
+    git -c core.hooksPath=/dev/null clone --quiet --no-checkout --template= --origin origin -- "$origin" "$checkout"
+)
+
+if [ "$mode" = clone ]; then
+    if ! clone_origin >/dev/null 2>&1 ||
+        { [ -n "$tip" ] && ! git -C "$checkout" cat-file -e "$tip^{commit}" 2>/dev/null; }; then
+        [ -n "$tip" ] || fail "Could not clone the repository. Check the URL and Git access on the SSH machine."
+        # The host cannot read origin, or HEAD includes unpublished commits.
+        # Ask for a bundle only in these cases, never on a path or staging error.
+        printf 'bundle\n'
+        exit 0
+    fi
+    verify_root "$checkout" "$parent/$checkout"
+    if [ -z "$tip" ]; then
+        # A URL without a local worktree follows the server's default branch.
+        if git -C "$checkout" rev-parse --verify --quiet HEAD >/dev/null; then
+            git -C "$checkout" read-tree --reset -u HEAD || fail "Could not check out the repository's default branch."
+        elif [ -n "$(git -C "$checkout" branch -r)" ]; then
+            fail "The repository does not have a usable default branch."
+        fi
+    fi
+else
+    case "${#tip}" in
+        0|40) object_format=sha1 ;;
+        64) object_format=sha256 ;;
+        *) fail "The prepared Git history has an unsupported object ID." ;;
+    esac
+    GIT_DEFAULT_HASH=$object_format git init --quiet --template= -- "$checkout" || fail "Could not initialize the staged Git checkout."
+    verify_root "$checkout" "$parent/$checkout"
+    if [ -n "$origin" ]; then
+        git -C "$checkout" remote add origin "$origin" || fail "Could not set the Git origin."
+    fi
+    if [ -n "$tip" ]; then
+        cat > "$stage/seed.bundle" || fail "Could not read the prepared Git history."
+        # SHA-1-only versions of Git may not understand --show-object-format.
+        if [ "$object_format" = sha256 ] && [ "$(git -C "$checkout" rev-parse --show-object-format)" != sha256 ]; then
+            fail "The SSH host's Git cannot create a $object_format checkout."
+        fi
+        GIT_ALLOW_PROTOCOL=file git -C "$checkout" fetch --quiet --no-tags -- ../seed.bundle HEAD || {
+            fail "Could not import the prepared Git history."
+        }
+        if [ "$(git -C "$checkout" rev-parse --verify FETCH_HEAD)" != "$tip" ]; then
+            fail "The prepared Git history does not match the selected commit."
+        fi
+    fi
+fi
 
 if [ -n "$tip" ]; then
-    cat > "$stage/seed.bundle" || fail "Could not read the prepared Git history."
-    # SHA-1-only versions of Git may not understand --show-object-format.
-    if [ "$object_format" = sha256 ] && [ "$(git -C "$checkout" rev-parse --show-object-format)" != sha256 ]; then
-        fail "The SSH host's Git cannot create a $object_format checkout."
-    fi
-    GIT_ALLOW_PROTOCOL=file git -C "$checkout" fetch --quiet --no-tags -- ../seed.bundle HEAD || {
-        fail "Could not import the prepared Git history."
-    }
-    if [ "$(git -C "$checkout" rev-parse --verify FETCH_HEAD)" != "$tip" ]; then
-        fail "The prepared Git history does not match the selected commit."
-    fi
     if [ -n "$branch" ]; then
-        git -C "$checkout" checkout --quiet -b "$branch" "$tip" || fail "Could not check out the prepared Git branch."
+        git -C "$checkout" checkout --quiet -B "$branch" "$tip" || fail "Could not check out the prepared Git branch."
+        if git -C "$checkout" show-ref --verify --quiet "refs/remotes/origin/$branch"; then
+            git -C "$checkout" branch --set-upstream-to="refs/remotes/origin/$branch" "$branch" >/dev/null
+        fi
     else
         git -C "$checkout" checkout --quiet --detach "$tip" || {
             fail "Could not check out the prepared Git commit."
@@ -159,7 +199,8 @@ verify_root "$checkout" "$parent/$checkout"
 if ! remotes=$(git -C "$checkout" remote); then
     fail "Could not inspect the staged Git checkout."
 fi
-if [ -n "$remotes" ]; then
+if [ "$remotes" != "${origin:+origin}" ] ||
+    { [ -n "$origin" ] && [ "$(git -C "$checkout" config --local --get remote.origin.url)" != "$origin" ]; }; then
     fail "The staged Git checkout has an unexpected remote."
 fi
 printf '%s\n' "$leaf" > "$checkout/.git/caelum-checkout" || {

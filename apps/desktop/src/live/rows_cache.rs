@@ -6,7 +6,7 @@ use std::{
     rc::Rc,
 };
 
-use caelum_core::application::{EntryKind, Session};
+use caelum_core::application::{EntryKind, Session, subagents};
 use rune::Span;
 use rune_kit::{Kit, syntax};
 
@@ -25,8 +25,7 @@ pub(crate) struct RowsCache {
 
 struct CachedSubagents {
     key: SubagentKey,
-    has_any: bool,
-    running: usize,
+    launches: Vec<usize>,
 }
 
 #[derive(PartialEq, Eq)]
@@ -58,14 +57,12 @@ struct RowsKey {
 
 impl RowsCache {
     pub(crate) fn has_subagents(&mut self, index: usize, session: &Session) -> bool {
-        self.subagent_stats(index, session).0
+        !self.subagent_launches(index, session).is_empty()
     }
 
-    pub(crate) fn running_subagents(&mut self, index: usize, session: &Session) -> usize {
-        self.subagent_stats(index, session).1
-    }
-
-    fn subagent_stats(&mut self, index: usize, session: &Session) -> (bool, usize) {
+    /// Cache each child's launch, not its input state. A request can arrive or
+    /// clear without changing the parent transcript, even on a resumed child.
+    pub(crate) fn subagent_launches(&mut self, index: usize, session: &Session) -> &[usize] {
         let entries = &session.conversation.entries;
         let key = SubagentKey {
             rows_generation: session.conversation.rows_generation(),
@@ -74,31 +71,31 @@ impl RowsCache {
             last_id_ptr: entries.last().map_or(0, |e| e.id.as_ptr() as usize),
             last_complete: entries.last().is_some_and(|e| e.complete()),
         };
-        if let Some(cached) = self.subagents.get(&index)
-            && cached.key == key
-        {
-            return (cached.has_any, cached.running);
+        if self.subagents.get(&index).is_none_or(|c| c.key != key) {
+            let mut launches = HashMap::new();
+            for (i, entry) in entries.iter().enumerate() {
+                if entry.kind() != EntryKind::Tool || entry.name != "subagent" {
+                    continue;
+                }
+                let id = subagents::child_id(entry).unwrap_or(&entry.id);
+                // Prefer the latest live launch over a finished join.
+                let previous = launches.entry(id).or_insert(i);
+                if !entry.complete() || entries[*previous].complete() {
+                    *previous = i;
+                }
+            }
+            if self.subagents.len() >= 128 && !self.subagents.contains_key(&index) {
+                self.subagents.clear();
+            }
+            self.subagents.insert(
+                index,
+                CachedSubagents {
+                    key,
+                    launches: launches.into_values().collect(),
+                },
+            );
         }
-        let has_any = entries
-            .iter()
-            .any(|e| e.kind() == EntryKind::Tool && e.name == "subagent");
-        let running = if has_any {
-            caelum_core::application::subagents::running(entries)
-        } else {
-            0
-        };
-        if self.subagents.len() >= 128 && !self.subagents.contains_key(&index) {
-            self.subagents.clear();
-        }
-        self.subagents.insert(
-            index,
-            CachedSubagents {
-                key,
-                has_any,
-                running,
-            },
-        );
-        (has_any, running)
+        &self.subagents[&index].launches
     }
 
     pub(crate) fn get_or_build(

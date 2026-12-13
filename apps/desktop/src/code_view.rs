@@ -23,7 +23,7 @@ pub fn key(state: &mut DiffState, ev: &rune::KeyEvent, tx: &mut rune::Tx) -> boo
     }
 }
 
-/// How the Files preview draws a document: its source or rendered Markdown.
+/// How the Files preview draws a document: its source or rendered contents.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub enum FileView {
     #[default]
@@ -71,6 +71,31 @@ pub fn source_key(project: &str, path: &str) -> String {
     format!("source-{:x}", hash.finish())
 }
 
+/// Keep the filename legible before spending space on its directory.
+pub(crate) fn file_label(path: &str, k: &rune_kit::Kit) -> rune::El {
+    let (directory, file) = path.rsplit_once('/').unwrap_or(("", path));
+    rune::row()
+        .min_w(0.0)
+        .center_y()
+        .gap(7.0)
+        .child(
+            rune::text(file)
+                .font(k.ty.ui_medium)
+                .color(k.c.text_base)
+                .truncate_middle()
+                .help_when_truncated(path)
+                .shrink()
+                .min_w(0.0),
+        )
+        .children((!directory.is_empty()).then(|| {
+            crate::ui::caption(directory, k)
+                .truncate_middle()
+                .help_when_truncated(path)
+                .min_w(0.0)
+                .grow(1.0)
+        }))
+}
+
 pub fn markdown_path(path: &str) -> bool {
     std::path::Path::new(path)
         .extension()
@@ -78,6 +103,12 @@ pub fn markdown_path(path: &str) -> bool {
         .is_some_and(|extension| {
             extension.eq_ignore_ascii_case("md") || extension.eq_ignore_ascii_case("markdown")
         })
+}
+
+pub fn svg_path(path: &str) -> bool {
+    std::path::Path::new(path)
+        .extension()
+        .is_some_and(|ext| ext.eq_ignore_ascii_case("svg"))
 }
 
 /// Read-only captured source, with the Files palette and line metrics. Keep the
@@ -193,7 +224,9 @@ impl Document {
     }
     pub fn sync(&mut self, path: &str, content: &str) -> bool {
         if !self.initialized {
-            self.view = if markdown_path(path) && crate::diagrams::may_contain(content) {
+            self.view = if svg_path(path)
+                || (markdown_path(path) && crate::diagrams::may_contain(content))
+            {
                 FileView::Rendered
             } else {
                 FileView::Source
@@ -207,9 +240,10 @@ impl Document {
             return false;
         }
 
+        // A source document has only a right side. Keep context lines for
+        // neutral syntax colours and use Rune's single-column split gutter.
         let mut patch = format!(
-            "--- {}\n+++ {}\n@@ -1,{n} +1,{n} @@\n",
-            quoted("a", path),
+            "--- /dev/null\n+++ {}\n@@ -1,{n} +1,{n} @@\n",
             quoted("b", path),
             n = content.lines().count()
         );
@@ -221,6 +255,7 @@ impl Document {
         if !content.is_empty() && !content.ends_with('\n') {
             patch.push_str("\\ No newline at end of file\n");
         }
+        self.diff.set_mode(diff::DiffMode::Split);
         replace_files(&mut self.diff, diff::parse(&patch));
         self.revision = revision;
         true
@@ -277,8 +312,54 @@ pub fn tool_files(path: &str, patch: &str) -> Vec<FileDiff> {
     files
 }
 
+/// Preserve a recorded edit even when a provider supplied only a directive
+/// (e.g. `*** Delete File:`) or a fragment the diff parser cannot interpret.
+/// Show the raw patch as context, with line numbers belonging to the snapshot.
+pub(crate) fn recorded_files(path: &str, patch: &str) -> Vec<FileDiff> {
+    // A scoped old/new fragment gets file headers but no hunk header.
+    // Don't count those headers as the first two changed lines.
+    let fragment = patch
+        .strip_prefix(&format!("--- a/{path}\n+++ b/{path}\n"))
+        .filter(|body| !body.starts_with("@@ "))
+        .unwrap_or(patch);
+    let files = tool_files(path, fragment);
+    if files.iter().any(|file| {
+        !file.hunks.is_empty()
+            || file.binary
+            || file.status != diff::FileStatus::Modified
+            || file.old_mode != file.new_mode
+    }) {
+        return files;
+    }
+    let snapshot = format!("{path}.patch");
+    let count = patch.lines().count();
+    let lines = patch
+        .lines()
+        .map(|line| format!(" {line}\n"))
+        .collect::<String>();
+    diff::parse(&format!(
+        "--- {}\n+++ {}\n@@ -1,{count} +1,{count} @@\n{lines}",
+        quoted("a", &snapshot),
+        quoted("b", &snapshot),
+    ))
+}
+
 fn quoted(prefix: &str, path: &str) -> String {
     serde_json::to_string(&format!("{prefix}/{path}")).expect("string")
+}
+
+// A rename's old path can also be another file's current path. Check all
+// current paths before following a rename, and never follow a copy.
+pub fn file_index(state: &DiffState, path: &str) -> Option<usize> {
+    state
+        .files()
+        .iter()
+        .position(|f| f.path() == path)
+        .or_else(|| {
+            state.files().iter().position(|f| {
+                f.status == diff::FileStatus::Renamed && f.old_path.as_deref() == Some(path)
+            })
+        })
 }
 
 pub fn replace_files(state: &mut DiffState, files: Vec<FileDiff>) {
@@ -294,12 +375,12 @@ pub fn replace_files(state: &mut DiffState, files: Vec<FileDiff>) {
         .and_then(|s| state.files().get(s.file).map(|f| (f.path().to_owned(), s)));
     state.set_files(files);
     for path in collapsed {
-        if let Some(i) = state.file_index(&path) {
+        if let Some(i) = file_index(state, &path) {
             state.set_collapsed(i, true);
         }
     }
     if let Some((path, mut selection)) = selection
-        && let Some(i) = state.file_index(&path)
+        && let Some(i) = file_index(state, &path)
     {
         selection.file = i;
         state.set_selection(Some(selection));
@@ -343,10 +424,9 @@ pub fn review_files(files: &[caelum_protocol::GitHubPullRequestFile]) -> Vec<Fil
         .collect()
 }
 
-pub fn has_line(file: &FileDiff, side: diff::Side, line: u64) -> bool {
-    file.hunks.iter().any(|h| {
-        h.lines
-            .iter()
-            .any(|row| row.number(side).is_some_and(|n| u64::from(n) == line))
-    })
+pub fn patch_row(file: &FileDiff, at: diff::LineRef) -> Option<usize> {
+    file.hunks
+        .iter()
+        .flat_map(|h| &h.lines)
+        .position(|row| row.number(at.side) == Some(at.line))
 }

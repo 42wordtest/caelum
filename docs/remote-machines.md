@@ -28,7 +28,7 @@ Configure credentials for the harness and model in [Boat → Agents & Proxying](
    environment or creates a dedicated one. Unpublished commits, staged changes
    and files on your laptop stay there.
 
-![Create VM with the checkout’s published branch and selected machine size](design/previews/rune-light-remote-create-ready-small.png)
+![Create VM with the branch to publish and selected machine size](design/previews/rune-light-remote-create-ready-small.png)
 
 To attach instead, right-click a project, choose **Open on remote machine…**,
 and choose the machine under **Existing VM**. It must have a
@@ -75,8 +75,8 @@ credentials and model access are configured on the VM.
 
 When the checkout says **OpenCode runner ready**, Caelum opens an OpenCode
 session directly on the remote checkout (and selecting the VM from the sidebar
-or **New session** opens straight into that OpenCode lane). **Local → Remote VM…**
-also supports handing off a local conversation to an OpenCode VM.
+or **New session** opens straight into that OpenCode lane). Choose **Remote VM…**
+in the composer’s execution target menu to hand off a local conversation.
 
 ![Ready Boat runner with the Open OpenCode session action](design/previews/rune-dark-remote-runner-small.png)
 
@@ -109,7 +109,8 @@ Git root and origin, then forwards a loopback port to the VM’s Codex WebSocket
 (Codex CLI `0.171.0` does). Caelum starts the server if needed. It uses the VM’s
 Codex settings and credentials. Drafts and session settings are kept
 on this computer, scoped to their account, machine and repository. **Save as
-default** sets the model and effort for new Codex sessions on that checkout.
+default** sets the model, effort and agent for new Codex sessions on that
+checkout. Permissions are configured separately.
 Earlier VM sessions, favourites and drafts are preserved. If you open a saved
 native OpenCode session, its ID, settings and draft stay with that session.
 Its provider history stays on the VM. **New Codex session** opens a separate
@@ -143,45 +144,128 @@ on this computer. No Boat account, local clone or GitHub origin is required.
   never accepts an unknown key or replaces a changed one. Run the `ssh` command
   shown in the error in Terminal, compare the host key fingerprint with the
   machine owner, and fix the `known_hosts` entry yourself before retrying.
-- Install Git on the host. Sign in to Codex there, or run a compatible OpenCode
-  service there under the SSH account. Caelum uses that account’s provider
-  credentials. The provider need not be installed on this computer.
+- Install Git and either Codex or [OpenCode v2](https://opencode.ai/docs/) on
+  the host. Sign in to your provider there as the SSH user. Caelum uses that
+  account’s credentials. The provider need not be installed on this computer.
 - Use ordinary LAN or SSH reachability. A Tailscale address works when your SSH
   configuration and key already do; Caelum has no Tailscale account integration.
 
-### Add and open a machine
+### OpenCode on a personal machine
+
+Choose **OpenCode** in the remote checkout. Caelum reuses the SSH user’s
+background service or runs `opencode service start` if it’s stopped. You can
+close the terminal. A standalone `opencode serve` doesn’t register a shared
+service and isn’t needed.
+
+If Caelum asks for v2, run `opencode --version` on the host. Caelum looks on
+the non-interactive SSH `PATH` and in common install locations, including
+`~/.opencode/bin` and Homebrew. After installing v2, click **Retry** in the
+conversation. If a running service fails verification, run
+`opencode service status` on the host. Caelum leaves that service running.
+
+### Add a machine
 
 1. Open **Settings → Remote machines**. SSH machines are stored locally and stay
    listed while signed out, offline or without a project open.
 2. Click **Add SSH machine…**.
 3. Enter a name, the host or SSH alias and an optional port, then click
    **Save machine**. This only saves the endpoint; Caelum does not connect.
-4. Choose **Codex** or **OpenCode** and click **Create checkout**. From Settings,
-   this initializes `~/.caelum/checkouts/workspace` on the host. To use an
-   existing repository, click **Browse…** or enter its absolute top-level path
-   (for example, `/srv/project`), then click **Open checkout**.
-5. Select a folder under **Saved checkouts**, browse to it, or enter the same
-   path to reopen its remembered session and draft. Choosing a different
-   harness opens that provider’s session for the same checkout.
 
-To use the machine from **Home**, click **Local**, choose the machine, then
-**Create checkout** or select a saved checkout. With no project selected,
-Caelum uses the host’s `workspace` checkout. Your message and attachments stay
-in the composer; **Send** starts the session.
+### Check machine stats
 
-From a local Git project’s composer or **Open on remote machine…** action,
-**Create checkout** copies that worktree’s committed `HEAD` and its history
-over SSH into a separate checkout. Unpublished commits are included; staged,
-unstaged and untracked files stay local. Each local worktree gets its own
-remote checkout, even when two worktrees share a repository. Opening it again
-keeps remote edits and commits. The copies have independent Git configuration;
-to publish from the host, configure a remote there. A shallow clone needs its
-full history before it can seed a new checkout.
+In **Overview**, expand **Activity & usage**. **Machines** shows your laptop
+and each saved SSH host once, even if it has several checkouts. Click a host
+to see its CPU percentage, recent CPU history and memory used out of total.
+You can also select the host in **Settings → Remote machines** and click
+**Machine stats**, or choose **Machine stats…** from its composer menu.
+Collapse **Machine stats** in Settings to stop sampling there. The checkout
+path and harness selection stay in place.
 
-**Projects** and the **New session** launcher also list saved hosts.
-In **Overview**, expand **Activity & usage** to find them under **Machines**.
-From a conversation, choosing a saved checkout reopens its session and leaves
-the previous conversation’s draft in place.
+| Overview | Active SSH machine |
+| --- | --- |
+| ![Laptop and SSH host usage side by side in Machines](design/previews/rune-dark-ssh-stats-overview.png) | ![CPU history, memory usage and checkout on the active host](design/previews/rune-light-ssh-stats-details-small.png) |
+
+Caelum samples visible Linux and macOS hosts over SSH every five seconds.
+You can check usage before opening a checkout or installing a provider. If
+stats are unavailable, hover over the status for the SSH error, then use
+**Retry machine stats** on the host or refresh Overview.
+In a split, the composer’s **Machine stats…** follows the focused pane.
+Check the path, branch, harness and SSH status there. If the connection
+drops, click **Reconnect** beside the status to retry that checkout.
+
+### Switch a project between your laptop and a host
+
+In a project conversation or on **Home** with a Git project selected, click
+**Local** in the composer. Choose the SSH machine to open the matching
+checkout in that pane. Click the machine name and choose
+**Local machine** to return to the exact worktree you started from. If that
+worktree is closed or unavailable, **Local machine** opens **General**.
+
+| Choose a machine | Work on the host |
+| --- | --- |
+| ![Local project with a saved SSH target](design/previews/rune-dark-ssh-project-target-small.png) | ![SSH target with the original local worktree and remote Git actions](design/previews/rune-light-ssh-active-target-small.png) |
+
+On first use, **Clone repo** runs Git on the host using the project’s SSH or
+HTTPS `origin` and the host’s own credentials. Caelum checks out the exact local
+branch and commit, even if the remote branch has moved. Each local worktree
+gets its own folder under `~/.caelum/checkouts`. Click **Opening…** to cancel.
+
+If the host can’t fetch that commit, or there’s no usable `origin`, Caelum
+copies the committed `HEAD` and its history over SSH, including unpublished
+commits. This fallback requires a complete local history. Staged, unstaged and
+untracked changes stay on the laptop.
+
+Later switches reuse that checkout with its own edits and commits. The two
+copies don’t sync. If the managed checkout is missing, reconnecting prepares it
+again. Selecting `~/.caelum/checkouts` itself opens the project’s folder inside it.
+
+An unsent draft keeps its message, attachments and supported provider when you
+switch. An existing conversation stays on the machine where it started, with
+its own draft. Both machines’ sessions appear under the project while it’s open.
+
+Choose **Codex** or **OpenCode** in the composer. Files, Terminal and Git use
+the selected host and checkout. In the machine menu, look under **Branches &
+worktrees** to switch branches or choose **New worktree…**. Long lists have
+[search](design/previews/rune-dark-ssh-target-search-small.png). If another
+worktree already has the branch checked out, Caelum opens it instead.
+New worktrees live under
+`~/.caelum/worktrees/ssh-<key>` on the host.
+
+![Creating a linked worktree on an SSH machine](design/previews/rune-dark-ssh-new-worktree-small.png)
+
+### Open a folder on the host
+
+Select the machine in **Settings → Remote machines** or from the execution
+target menu on **Home** with no project selected. Choose **Codex** or
+**OpenCode**.
+
+- Paste an SSH or HTTPS Git URL into **Folder or Git URL** and click
+  [**Clone repository**](design/previews/rune-light-ssh-clone-small.png).
+  Git uses the host’s credentials and the repository’s default branch.
+  Pasting the same URL again reopens the checkout.
+- Click **Browse…** and select an existing repository, or enter an absolute
+  top-level path such as `/srv/project` and click **Open checkout**.
+- Leave the field empty and click **Create checkout** to initialize or reopen
+  `~/.caelum/checkouts/workspace`.
+
+In [Browse](design/previews/rune-light-ssh-folder-search-small.png), filter a
+long directory listing by typing part of a folder name. Filtering uses the
+current listing. Use ↑/↓ and Enter to enter a folder, **Parent folder** to go
+up, or Escape to close the browser. Click **Open checkout** when the path is right.
+
+To use another folder for a project, select the active machine again in the
+execution target menu. Pick a saved checkout or browse to another repository.
+The project will reopen that folder next time. **Machine stats…** includes
+**Copy checkout path** for the full remote path.
+
+Search [Settings](design/previews/rune-light-ssh-settings-search-small.png)
+or [New session](design/previews/rune-dark-ssh-launcher-search-small.png)
+by host, address, provider, path or branch. For example,
+`build-box /srv` finds saved folders on `build-box` without connecting. If just
+one folder matches, selecting the host [highlights that checkout](design/previews/rune-light-ssh-launcher-match-small.png)
+and shows its branch when known. Press Enter again or click the row to reopen
+the session and draft. The checkout uses its remembered provider unless you
+select a different harness.
 
 Editing the name or endpoint keeps the saved checkout IDs, so sessions and
 drafts continue to open at the same paths. Changing the endpoint does not move
@@ -193,6 +277,19 @@ Open the machine and click **Forget…**, then confirm. Caelum removes the saved
 endpoint, its checkout paths, and the drafts and session links for those
 checkouts on this computer. The host’s files, Git history, provider sessions and
 credentials are untouched, and Caelum sends no remote command.
+
+## Delete a remote session
+
+For a Codex or OpenCode session on a personal SSH machine or Boat VM, wait for
+the turn to finish and choose **Archive session** from the session menu.
+The [archive notice](design/previews/rune-light-ssh-archive-small.png) names
+the machine and offers **Undo**. Later, select **Show archived sessions** in
+the sidebar. Search **Archived** by title, machine or checkout path. Use the
+session menu to **Restore session** or the trash button to **Delete session
+permanently**. The [confirmation](design/previews/rune-dark-ssh-delete-small.png)
+names the session and its machine. If two saved hosts share a name, it also
+shows the SSH address. Confirming removes the conversation from the remote
+provider and leaves the checkout and its files in place.
 
 ## Connected, but Create VM returns 403
 
@@ -218,8 +315,9 @@ environments, or follow the size restriction in the error. See [Boat key scopes]
 
 ## Continue a local session on a VM
 
-Click **Local → Remote VM…** beneath the composer. On Home, choose the draft
-or a recent session; in a conversation, the handoff uses that composer’s session.
+Open the composer’s execution target menu and choose **Remote VM…**.
+On Home, choose the draft or a recent session. In a conversation, the handoff
+uses that composer’s session.
 Finish any active local turn and queued prompts first.
 
 For a handoff, Caelum checks the session’s exact worktree (or Home’s chosen
@@ -227,7 +325,7 @@ checkout). The dialog shows the published branch, or which branch **Create VM**
 will publish from `origin/main`. Opening the dialog never creates a ref. Attaching
 to an existing VM does not publish or switch its branch; it must already match.
 
-![Handoff showing the session’s published commit and options for a new VM](design/previews/rune-dark-remote-handoff-new-small.png)
+![Handoff showing the base commit and options for a new VM](design/previews/rune-dark-remote-handoff-new-small.png)
 
 Choose an existing VM, or choose the size and auto-stop time and click
 **Create VM**. While Boat prepares the checkout, a progress card takes the
@@ -277,8 +375,8 @@ Reopen Caelum and select the saved conversation row to continue the same thread.
 If Boat may have accepted a prompt but the acknowledgement was lost, check
 Boat and reconnect using the prompt ID.
 
-When the VM is ready and its turn has finished, choose **Conversations… →
-New Boat conversation** in the management view. **Sessions**
+When the VM is ready and its turn has finished, choose **Conversations** and
+click **+** beside the machine name to start a new Boat conversation. **Sessions**
 immediately selects the new chat and keeps the previous chat in the list.
 Click either row to return to its draft. Both use the same VM files and branch.
 Only **Send** starts the new Boat conversation.
@@ -295,10 +393,21 @@ Your draft stays in the editor, and earlier replies keep their original provider
 ### See what the agent is doing
 
 Look in the VM transcript while a turn runs. **Working on VM…** means the turn
-is active but hasn’t reported a more specific action. Tool calls show their
-name, status and, when available, the file or executable. Click a tool row to
-see its command and text result or error. An open call updates when its result
-arrives. You can reopen it after restarting Caelum as long as Boat retains the
+is active but hasn’t reported a more specific action. Three or more consecutive
+steps share a row that counts each call when it starts. The row shows the
+latest active step and how long Caelum has seen it running. When the group
+finishes, the timer shows the total observed duration.
+[Expand the row](design/previews/rune-dark-vm-work-expanded-small.png) to see live
+steps, or turn off **Group tool calls and thoughts** in **Settings → Appearance**.
+Failed calls stay visible.
+
+When you return to a VM conversation, **New since** marks the first reply
+that arrived or continued while you were away. If you were reading earlier
+messages, **New activity** takes you to that reply. **Latest** jumps to the end.
+
+Tool calls show their name, status and, when available, the file or executable.
+Click a tool row to see its command and text result or error. An open call updates
+when its result arrives. You can reopen it after restarting Caelum as long as Boat retains the
 event. Older saved rows without an event reference show their summary only.
 
 ![An expanded VM tool call with its command and test output](design/previews/rune-light-vm-tool-output-small.png)
@@ -327,14 +436,15 @@ created. A setup that has no Boat machine ID can only be discarded locally.
 Click the server icon in the remote composer or the original linked session for
 machine stats: capacity, the auto-stop deadline, and the busiest sampled process.
 From the original session, **Open VM conversation** returns to its specific
-thread. **Pin stats to VM composer** keeps process activity visible on the VM.
+thread. **Pin stats** keeps process activity visible in the VM composer.
 
 The default lifetime is **1 h**. For longer work, choose **8 h**, **24 h**,
 or **Until stopped**. Boat automatically moves a timed VM’s deadline forward
 while a managed Boat prompt is running or waiting, even if Caelum is closed.
-Standalone commands and services don’t renew it. In machine stats, **Set from
-now** changes the remaining time without interrupting the turn. **Until stopped**
-keeps billing until you stop the VM; trials require a timer of at most 2 h.
+Standalone commands and services don’t renew it. In machine stats, choosing a
+duration under **Auto-stop** resets the timer from now without interrupting
+the turn. **Until stopped** keeps billing until you stop the VM; trials require
+a timer of at most 2 h.
 See [Boat’s auto-stop guide](https://docs.boat.dev/long-running-tasks/auto-stop.md).
 
 For a managed Git commit or push in a Boat conversation, open **Changes** from

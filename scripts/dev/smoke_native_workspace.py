@@ -83,6 +83,10 @@ env_key = "CAELUM_TEST_KEY"
     (commands / "outside-note.md").symlink_to(home / "endpoint.json")
     (binary / "gh").write_text('#!/bin/sh\n[ "$1 $2" = "pr list" ] && test -f ssh-smoke || exit 1\nprintf "[]" \n')
     (binary / "gh").chmod(0o700)
+    # Git on the fixture host can itself clone over SSH. OpenSSH normally
+    # locates ~/.ssh/config via passwd, regardless of the isolated HOME.
+    (binary / "ssh").write_text('#!/bin/sh\nexec /usr/bin/ssh -F "$HOME/.ssh/config" "$@"\n')
+    (binary / "ssh").chmod(0o700)
     (project / "ssh-smoke").touch()
 
     login = asyncssh.generate_private_key("ssh-ed25519")

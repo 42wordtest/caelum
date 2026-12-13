@@ -133,7 +133,7 @@ fn template_group_tab_and_arguments_use_the_editor_that_opened_the_menu() {
 #[test]
 fn command_completions_overlay_background_output_without_moving_the_editor() {
     for size in [(800.0, 620.0), (1280.0, 1000.0)] {
-        for scene in ["shells", "shells-many"] {
+        for scene in ["shells", "shells-many", "shell-output"] {
             let mut rt = design_runtime(scene, size);
             fill(&mut rt, "live-draft-0", "");
             let editor = element(&rt, "composer-editor").rect;
@@ -173,7 +173,10 @@ fn command_completions_overlay_background_output_without_moving_the_editor() {
             advance(&mut rt, 0.3);
             let live = rt.state.live.as_ref().unwrap();
             assert_eq!(live.drafts[0].text.trim(), "/sessions");
-            assert!(live.shell_panel.is_none());
+            assert_eq!(
+                rt.find("shell-output-shell_fixture").is_some(),
+                scene == "shell-output"
+            );
             assert!(rt.find("completion-menu").is_none());
             assert!(element(&rt, "live-draft-0").focused);
         }

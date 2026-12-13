@@ -110,6 +110,11 @@ exec /usr/bin/open -a "$CAELUM_SMOKE_APP" \
             raise RuntimeError(f"{error}; diagnostics={json.dumps(diagnostics, ensure_ascii=False)}") from error
         assert [s["draft"] for s in snapshot["sessions"]] == [s["draft"] for s in sessions]
 
+    def hide_app(pid):
+        # The warm URL can still activate the window after selection is saved.
+        application(pid, "hide")
+        return application(pid, "isHidden") == "true"
+
     def quit_app(pid):
         application(pid, "terminate")
         wait_for(lambda: pid not in pids(executable), "graceful application shutdown")
@@ -120,8 +125,7 @@ exec /usr/bin/open -a "$CAELUM_SMOKE_APP" \
         pid = wait_for(lambda: next(iter(pids(executable)), None), "application launch")
         open_project(0)
         assert pids(executable) == [pid], "A warm URL launched another process"
-        application(pid, "hide")
-        wait_for(lambda: application(pid, "isHidden") == "true", "hide application")
+        wait_for(lambda: hide_app(pid), "hide application")
         open_project(1)
         wait_for(lambda: application(pid, "isHidden") == "false", "URL reopens hidden application")
         assert pids(executable) == [pid]

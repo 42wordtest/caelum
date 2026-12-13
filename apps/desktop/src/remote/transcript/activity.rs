@@ -49,6 +49,7 @@ pub(super) fn tool(
         "grep" | "glob" | "search" => &glyphs::SEARCH,
         _ => &ui::TOOL,
     };
+    let detail = line.tool_detail.as_deref().unwrap_or("");
     let mut header = row()
         .w_full()
         .center_y()
@@ -57,14 +58,19 @@ pub(super) fn tool(
         .py(7.)
         .radius(7.)
         .label(format!("{name} · {label}"))
-        .child(icon(glyph, 15.).color(k.c.icon_muted))
+        .child(
+            icon(glyph, 15.)
+                .color(k.c.icon_muted)
+                .group_color(k.c.icon_base),
+        )
         .child(if outcome == Outcome::Running {
             ui::busy_text(name, k.ty.small_medium, k)
         } else {
             text(name).font(k.ty.small_medium).color(k.c.text_base)
         })
         .child(
-            ui::caption(line.tool_detail.as_deref().unwrap_or(""), k)
+            ui::caption(detail, k)
+                .help_when_truncated(detail)
                 .truncate()
                 .min_w(0.)
                 .grow(1.),
@@ -79,11 +85,7 @@ pub(super) fn tool(
     let copy_key = format!("copy-vm-tool-{owner}-{key}");
     let (id, owner, line_key) = (id.to_owned(), owner.to_owned(), key.to_owned());
     let element = format!("vm-tool-{owner}-{key}");
-    header = k
-        .interactive(header.child(ui::disclosure(panel.is_some(), k)))
-        .role("button")
-        .focusable(true)
-        .focus_ring(1.5, 0., k.c.border_focus)
+    header = ui::inline_action(header.child(ui::disclosure(panel.is_some(), k)), k)
         .expanded(panel.is_some())
         .key(&element)
         .on_press_tx(move |s: &mut Workspace, tx| {
@@ -217,7 +219,11 @@ pub(super) fn summary(
         .py(7.)
         .radius(7.)
         .label(label)
-        .child(icon(&ui::BRAIN, 15.).color(k.c.icon_muted))
+        .child(
+            icon(&ui::BRAIN, 15.)
+                .color(k.c.icon_muted)
+                .group_color(k.c.icon_base),
+        )
         .child(if line.partial && following {
             ui::busy_text(label, k.ty.small_medium, k)
         } else {
@@ -243,12 +249,8 @@ pub(super) fn summary(
         .child(ui::disclosure(open, k));
     let element = format!("vm-summary-{owner}-{key}");
     let (checkout, thread, key) = (id.to_owned(), owner.to_owned(), key.to_owned());
-    let header = k
-        .interactive(header)
-        .role("button")
-        .focusable(true)
+    let header = ui::inline_action(header, k)
         .expanded(open)
-        .focus_ring(1.5, 0., k.c.border_focus)
         .key(&element)
         .on_press_tx(move |s: &mut Workspace, tx| {
             let l = live_mut(s);

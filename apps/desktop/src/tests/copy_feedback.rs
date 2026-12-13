@@ -84,6 +84,8 @@ fn patch_and_tool_output_copy_controls_acknowledge_without_moving_content() {
     let mut rt = design_runtime("tools-collapsed", (800., 620.));
     let clipboard = rune::clipboard::memory();
     rt.use_clipboard(&clipboard);
+    click(&mut rt, "live-work-fold-opencode-work-reasoning-0");
+    advance(&mut rt, 0.4);
     click(&mut rt, "tool-0-opencode-tool-run");
     let copy = "tool-output-0-opencode-tool-run-Output-copy";
     let header = "tool-0-opencode-tool-run";
@@ -152,7 +154,7 @@ fn remote_message_and_tool_output_copy_controls_acknowledge_in_place() {
             ..Line::new(Speaker::OpenCode, "Remote answer")
         });
     });
-    advance(&mut rt, 0.3);
+    advance(&mut rt, 0.5);
     let clipboard = rune::clipboard::memory();
     rt.use_clipboard(&clipboard);
     let message = "copy-remote-checkout-example-line-remote-answer";

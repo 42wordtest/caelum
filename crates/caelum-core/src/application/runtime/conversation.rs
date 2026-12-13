@@ -1,6 +1,9 @@
 use super::{Options, Provider, ProviderRuntime, Reply, SessionKey, Summary};
 use crate::application::{Attachment, AttachmentKind, ExportFormat, ForkBoundary};
 
+#[cfg(all(test, unix))]
+mod tests;
+
 impl ProviderRuntime {
     pub(super) fn send_prompt(
         &self,
@@ -8,6 +11,7 @@ impl ProviderRuntime {
         prompt: &str,
         options: &Options,
         skills: &[String],
+        message_id: Option<&str>,
     ) -> Result<Reply, String> {
         let excerpt = crate::application::split_context(prompt).0;
         let mut checkpoint = self
@@ -47,7 +51,7 @@ impl ProviderRuntime {
                         &key.scope.project,
                         &key.id,
                         prompt,
-                        None,
+                        message_id,
                         (options.model.as_deref(), options.effort.as_deref()),
                         skills,
                     )

@@ -6,10 +6,26 @@ use crate::live::{live, live_mut};
 
 use super::{Panels, Screen};
 
+/// Build the title actions and the body from the same preview snapshot.
+pub(crate) struct Content {
+    pub body: El,
+    pub media_actions: Option<El>,
+}
+
+impl From<El> for Content {
+    fn from(body: El) -> Self {
+        Self {
+            body,
+            media_actions: None,
+        }
+    }
+}
+
 pub(super) enum Overlay {
     Standard(StandardOverlay),
     Allowances(caelum_core::application::Scope, Option<usize>),
     Attachment(Box<crate::composer::Preview>),
+    Recorded(Box<super::recorded::Edits>),
     Diagram(crate::diagrams::Preview),
     Image(crate::media::Preview),
     ExpandedMedia(crate::media::Picture),
@@ -51,7 +67,6 @@ standard_overlays!(
     Fork,
     Runner,
     Settings,
-    Shells,
     Stats,
     Subagents,
     Timeline,
@@ -69,6 +84,7 @@ impl Overlay {
             Self::Standard(screen) => screen.screen(),
             Self::Allowances(..) => Screen::Usage,
             Self::Attachment(_) => Screen::Attachment,
+            Self::Recorded(_) => Screen::Recorded,
             Self::Diagram(_) => Screen::Diagram,
             Self::Image(_) => Screen::Image,
             Self::ExpandedMedia(_) => Screen::ExpandedMedia,
@@ -217,7 +233,6 @@ pub(super) fn close(s: &mut Workspace) {
 
 pub(super) fn dismiss(l: &mut crate::live::Live, overlay: Option<Screen>) {
     match overlay {
-        Some(Screen::Shells) => l.shell_panel = None,
         Some(Screen::Fork) => l.app.cancel_rewind_confirmation(),
         Some(Screen::Timeline) => l.app.dismiss_fork(),
         Some(Screen::Worktrees) => crate::worktree::cancel(l),
@@ -234,7 +249,6 @@ impl Overlay {
                 StandardOverlay::Settings => "Settings",
                 StandardOverlay::VmSetup => live(s).remote.setup.title(),
                 StandardOverlay::Worktrees => "Worktrees",
-                StandardOverlay::Shells => "Background commands",
                 StandardOverlay::Subagents => "Subagents",
                 StandardOverlay::Runner => "Run checkout command",
                 StandardOverlay::Timeline => crate::commands::timeline_title(live(s)),
@@ -245,17 +259,6 @@ impl Overlay {
                 StandardOverlay::Fork => "Confirm rewind",
                 StandardOverlay::Stats => "Overview / Statistics",
             },
-            Self::VmStats(crate::remote::Inspection::Remote { checkout, .. })
-                if live(s)
-                    .app
-                    .remote
-                    .saved
-                    .checkouts
-                    .get(checkout)
-                    .is_some_and(|c| c.ssh_machine_id().is_some()) =>
-            {
-                "SSH machine"
-            }
             Self::VmStats(_) => "Machine stats",
             Self::RemoveVm(removal) if removal.machine.is_some() => "Delete VM on Boat?",
             Self::RemoveVm(_) => "Remove VM setup?",
@@ -264,6 +267,7 @@ impl Overlay {
             Self::Diagram(_) => "Mermaid diagram",
             Self::Image(preview) => &preview.media.name,
             Self::Attachment(preview) => crate::composer::preview_title(preview),
+            Self::Recorded(edits) => edits.title(),
             Self::Palette(_) if crate::palette::destinations::shown(live(s)) => {
                 if crate::home::is_home(s) {
                     "Choose a destination"
@@ -271,17 +275,16 @@ impl Overlay {
                     "New session"
                 }
             }
-            Self::Palette(_) => "Command palette",
+            Self::Palette(state) => state.title(),
         }
     }
 
-    pub(super) fn body(&self, s: &Workspace, k: &Kit, menus: &mut Vec<El>) -> El {
-        match self {
+    pub(super) fn view(&self, s: &Workspace, k: &Kit, menus: &mut Vec<El>) -> Content {
+        let body = match self {
             Self::Standard(screen) => match screen {
                 StandardOverlay::Settings => crate::settings::view(s, k, menus),
                 StandardOverlay::VmSetup => crate::remote::setup_page(s, k),
                 StandardOverlay::Worktrees => crate::overview::worktrees::scoped(s, k, menus),
-                StandardOverlay::Shells => crate::shells::panel(s, k),
                 StandardOverlay::Subagents => crate::subagents::panel(s, k),
                 StandardOverlay::Runner => crate::runner::panel(s, k),
                 StandardOverlay::Timeline | StandardOverlay::Stats => {
@@ -296,19 +299,23 @@ impl Overlay {
             Self::VmStats(_) => crate::remote::machine(s, k),
             Self::RemoveVm(_) => crate::remote::removal(s, k),
             Self::Allowances(scope, index) => crate::commands::usage_view(s, k, scope, *index),
-            Self::ExpandedMedia(picture) => picture.view(k, true),
-            Self::Diagram(preview) => preview.view(s, k),
-            Self::Image(preview) => crate::media::view(
-                s,
-                k,
-                &preview.project,
-                &preview.media.name,
-                &preview.media.source,
-                &preview.viewport,
-            ),
-            Self::Attachment(preview) => crate::composer::preview_view(preview, s, k),
+            Self::ExpandedMedia(picture) => return picture.view(s, k, true),
+            Self::Diagram(preview) => return preview.view(s, k),
+            Self::Image(preview) => {
+                return crate::media::view(
+                    s,
+                    k,
+                    &preview.project,
+                    &preview.media.name,
+                    &preview.media.source,
+                    &preview.viewport,
+                );
+            }
+            Self::Attachment(preview) => return crate::composer::preview_view(preview, s, k),
+            Self::Recorded(edits) => edits.view(s, k),
             Self::Palette(_) => crate::palette::view(s, k),
-        }
+        };
+        body.into()
     }
 }
 
@@ -321,13 +328,17 @@ pub fn overlays(s: &Workspace, k: &Kit, layers: &mut Vec<El>) {
     };
     let screen = payload.screen();
     let mut menus = Vec::new();
-    let body = payload.body(s, k, &mut menus);
+    let Content {
+        body,
+        media_actions,
+    } = payload.view(s, k, &mut menus);
     let padding = 24.0;
     let frame = col()
         .w_full()
         .min_h(0.0)
         .px(padding)
         .pb(padding)
+        .children(media_actions)
         .child(body);
     let shell = rune::memo::window_layout("shell");
     let (width, frame) = if screen == Screen::RestoreCheckpoint {

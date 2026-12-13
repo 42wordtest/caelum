@@ -1,7 +1,65 @@
 use super::{Session, Workspace};
-use crate::application::{subagents::Subagent, Provider, SessionKey};
+use crate::application::{subagents::Subagent, FeedSession, Provider, SessionKey};
+
+impl Session {
+    pub(in crate::application) fn is_subagent(&self) -> bool {
+        matches!(
+            self.origin,
+            Some(caelum_protocol::SessionOrigin::Subagent { .. })
+        )
+    }
+
+    /// Only independent conversations can own a tab or be reopened by project.
+    pub fn can_open_tab(&self) -> bool {
+        !self.forgotten() && !self.archived() && !self.is_subagent()
+    }
+}
 
 impl Workspace {
+    /// A child has its own transcript and editor, but visits share the root's tab.
+    pub fn selected_tab(&self) -> Option<FeedSession> {
+        match self.selected_feed_session()? {
+            FeedSession::Local(i) => self.tab_owner(i).map(FeedSession::Local),
+            vm => Some(vm),
+        }
+    }
+
+    pub fn tab_owner(&self, mut index: usize) -> Option<usize> {
+        // Bound the walk even if a saved or provider-supplied parent chain cycles.
+        for _ in 0..self.sessions.len() {
+            if !self.sessions.get(index)?.is_subagent() {
+                return Some(index);
+            }
+            index = self.subagent_parent(index)?;
+        }
+        None
+    }
+
+    pub(super) fn subagent_finished(&mut self, path: &str, child: &str, outcome: &str, at: u64) {
+        let status = match outcome {
+            "succeeded" => "completed",
+            "failed" => "error",
+            "interrupted" => "cancelled",
+            _ => return,
+        };
+        if !crate::application::subagents::valid_id(child) {
+            return;
+        }
+        for index in 0..self.sessions.len() {
+            let owner = &self.sessions[index];
+            if owner.scope.provider == Provider::OpenCode
+                && owner.scope.project == path
+                && !owner.forgotten()
+                && owner.remote_id.as_deref() != Some(child)
+                && !self.subagent_needs_input(index, child)
+            {
+                self.sessions[index]
+                    .conversation
+                    .finish_subagent(child, status, at);
+            }
+        }
+    }
+
     /// Resolve the current task again at activation, then use the existing
     /// scoped resume path. Merely rendering a task never loads a child session.
     pub fn open_subagent(&mut self, parent: usize, entry_id: &str) -> Option<usize> {
@@ -21,6 +79,12 @@ impl Workspace {
 
     /// Interrupt a running child subagent without switching away from the parent session.
     pub fn stop_subagent(&mut self, parent: usize, entry_id: &str) -> bool {
+        if !self.sessions.get(parent).is_some_and(|owner| {
+            crate::application::subagents::running_entries(&owner.conversation.entries)
+                .any(|entry| entry.id == entry_id)
+        }) {
+            return false;
+        }
         let Some(index) = self.resolve_subagent(parent, entry_id) else {
             return false;
         };
@@ -51,18 +115,15 @@ impl Workspace {
         let Some(owner) = self.sessions.get(parent) else {
             return 0;
         };
-        let running: Vec<(String, Option<String>)> = owner
-            .conversation
-            .entries
-            .iter()
-            .filter(|e| e.name == "subagent" && !e.complete())
-            .map(|e| {
-                (
-                    e.id.clone(),
-                    crate::application::subagents::child_id(e).map(str::to_owned),
-                )
-            })
-            .collect();
+        let mut children = std::collections::HashSet::new();
+        let running: Vec<_> =
+            crate::application::subagents::running_entries(&owner.conversation.entries)
+                .rev()
+                .filter(|e| {
+                    children.insert(crate::application::subagents::child_id(e).unwrap_or(&e.id))
+                })
+                .map(|e| e.id.clone())
+                .collect();
         let loaded_children: Vec<usize> = owner
             .conversation
             .entries
@@ -74,7 +135,7 @@ impl Workspace {
         for child_idx in loaded_children {
             stopped += self.stop_subagents_tree(child_idx, visited);
         }
-        for (id, _) in running {
+        for id in running {
             if self.stop_subagent(parent, &id) {
                 stopped += 1;
             }

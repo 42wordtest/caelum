@@ -1,18 +1,28 @@
 //! Caelum's shared visual vocabulary, used by live views and deterministic previews.
 mod composer;
-pub(crate) mod rail;
+pub(crate) mod markdown;
+pub(crate) mod navigation;
+pub(crate) mod picker;
+mod prompt;
 pub(crate) mod slider;
 pub(crate) mod tabs;
 pub(crate) mod titlebar;
 pub(crate) mod workspace;
 
-pub(crate) use composer::composer;
-pub(crate) use composer::composer_card;
-pub(crate) use composer::composer_dock;
-pub(crate) use composer::composer_editor;
-pub(crate) use composer::composer_surface;
+pub(crate) use composer::{
+    composer, composer_card, composer_disclosure, composer_dock, composer_editor, composer_list,
+    composer_surface,
+};
+pub(crate) use prompt::prompt;
 use rune::{El, Icon, TextStyle, col, icon, row, text};
 use rune_kit::{Kit, shell::SidebarRow};
+
+// The stepped C from the wordmark on a four-cell grid.
+pub(crate) const MATRIX: Icon = Icon {
+    name: "caelum-matrix",
+    view: 15.0,
+    body: r#"<path fill="currentColor" d="M4 0h3v3H4zM8 0h3v3H8zM12 0h3v3h-3zM0 4h3v3H0zM0 8h3v3H0zM4 12h3v3H4zM8 12h3v3H8zM12 12h3v3h-3z"/>"#,
+};
 
 pub fn shortcut(label: &str) -> std::borrow::Cow<'_, str> {
     if cfg!(target_os = "macos") || !label.contains('⌘') {
@@ -115,23 +125,6 @@ pub fn field(editor: &rune::TextEdit, label: &str, placeholder: &str, k: &Kit) -
         )
 }
 
-pub fn search_field(editor: &rune::TextEdit, label: &str, placeholder: &str, k: &Kit) -> El {
-    field(editor, label, placeholder, k)
-        .fill(if editor.focused {
-            k.c.bg_base
-        } else {
-            tonal_fill(k)
-        })
-        .border(
-            1.0,
-            if editor.focused {
-                k.c.border_focus
-            } else {
-                rune::Color::TRANSPARENT
-            },
-        )
-}
-
 pub fn card(k: &Kit) -> El {
     col()
         .w_full()
@@ -228,9 +221,9 @@ pub fn popup<S: 'static>(
             placement,
             POPUP_OFFSET,
         )
-        .transition(rune::Transition::offset(0.0, 4.0).combined(rune::Transition::opacity()))
+        .transition(rune::Transition::scale(0.985).combined(rune::Transition::opacity()))
         .transition_motion(
-            rune::Curve::tween(0.13, rune::Easing::EASE_OUT),
+            rune::Curve::tween(0.12, rune::Easing::EASE_OUT),
             rune::Curve::tween(0.09, rune::Easing::EASE_IN),
         ),
     );
@@ -258,11 +251,15 @@ pub fn choice(title: &str, detail: &str, selected: bool, k: &Kit) -> El {
                     .gap(2.0)
                     .child(
                         text(title)
-                            .font(k.ty.ui_medium)
+                            .font(crate::theme::row_title(k))
                             .color(k.c.text_base)
+                            .help_when_truncated(title)
                             .truncate(),
                     )
-                    .children((!detail.is_empty()).then(|| caption(detail, k).truncate())),
+                    .children(
+                        (!detail.is_empty())
+                            .then(|| caption(detail, k).truncate().help_when_truncated(detail)),
+                    ),
             )
             .child(
                 icon(k.glyph.check_small, 13.0)
@@ -282,7 +279,12 @@ pub fn tab(title: &str, selected: bool, k: &Kit) -> El {
 }
 
 pub fn segmented_track() -> El {
-    row().gap(2.0).py(3.0).center_y().role("tablist")
+    row()
+        .gap(2.0)
+        .py(3.0)
+        .center_y()
+        .role("tablist")
+        .focus_group()
 }
 
 pub fn segment(title: &str, selected: bool, k: &Kit) -> El {
@@ -324,34 +326,10 @@ pub fn inline_choice(title: &str, selected: bool, font: TextStyle, k: &Kit) -> E
     )
     .role("tab")
     .label(title)
+    .hover_motion(k.motion.control, k.motion.control)
     .focusable(true)
     .focus_selected(selected)
     .focus_ring(1.5, -1.5, k.c.border_focus)
-}
-
-pub fn highlighted_tab(title: &str, selected: bool, k: &Kit) -> El {
-    k.interactive(
-        row()
-            .h(30.0)
-            .px(10.0)
-            .center_y()
-            .radius(6.0)
-            .fill(if selected {
-                k.c.hover
-            } else {
-                rune::Color::TRANSPARENT
-            })
-            .child(text(title).font(k.ty.ui_medium).color(if selected {
-                k.c.text_accent
-            } else {
-                k.c.text_muted
-            })),
-    )
-    .role("tab")
-    .label(title)
-    .focusable(true)
-    .focus_selected(selected)
-    .focus_ring(1.5, 0.0, k.c.border_focus)
 }
 
 pub fn notice(title: &str, detail: &str, k: &Kit) -> El {
@@ -452,14 +430,32 @@ pub fn busy_icon(glyph: &'static Icon, size: f32, k: &Kit) -> El {
     .key("status-running")
 }
 
+pub(crate) fn status_dot(ink: rune::Color) -> El {
+    rune::el().size(6., 6.).radius(3.).fill(ink).a11y_hidden()
+}
+
+/// Keep the whole row clickable. Only the glyph or label with `group_color`
+/// responds to the pointer; keyboard focus still outlines the full target.
+pub(crate) fn inline_action(element: El, k: &Kit) -> El {
+    element
+        .role("button")
+        .hover_group()
+        .hover_motion(k.motion.control, k.motion.control)
+        .cursor(rune::Cursor::Pointer)
+        .focusable(true)
+        .focus_ring(1.5, 0., k.c.border_focus)
+}
+
 pub fn disclosure(open: bool, k: &Kit) -> El {
     icon(&rune_kit::glyphs::CHEVRON_DOWN, 12.0)
         .color(k.c.icon_muted)
+        .group_color(k.c.icon_base)
         .rotate(if open {
             0.0
         } else {
             -std::f32::consts::FRAC_PI_2
         })
+        .rotate_motion(k.motion.disclosure)
         .a11y_hidden()
 }
 
@@ -587,6 +583,11 @@ pub static QUEUE: Icon = Icon {
     view: 16.0,
     body: r#"<path d="M2 4h9M2 8h6M2 12h6m4-5v6m-3-3h6" fill="none" stroke="currentColor" stroke-width="1.3" stroke-linecap="round"/>"#,
 };
+pub static EXPAND: Icon = Icon {
+    name: "expand-pane",
+    view: 16.,
+    body: r#"<path d="M9.5 2.5h4v4m0-4L9 7M6.5 13.5h-4v-4m0 4L7 9" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round"/>"#,
+};
 pub static EXTERNAL: Icon = Icon {
     name: "external",
     view: 16.0,
@@ -597,6 +598,11 @@ pub static ARCHIVE: Icon = Icon {
     view: 16.0,
     body: r#"<path d="M2 2h12v3H2zM3 5v9h10V5M6 8h4" fill="none" stroke="currentColor" stroke-width="1.2" stroke-linejoin="round"/>"#,
 };
+pub static TRASH: Icon = Icon {
+    name: "trash",
+    view: 16.0,
+    body: r#"<path d="M2 4h12M6 4V2h4v2M3.5 4l.7 9a1 1 0 0 0 1 1h5.6a1 1 0 0 0 1-1l.7-9M6.5 7v4m3-4v4" fill="none" stroke="currentColor" stroke-width="1.2" stroke-linecap="round" stroke-linejoin="round"/>"#,
+};
 pub static MORE: Icon = Icon {
     name: "more",
     view: 16.0,
@@ -606,6 +612,11 @@ pub static BACK: Icon = Icon {
     name: "back",
     view: 16.0,
     body: r#"<path d="m10 3-5 5 5 5" fill="none" stroke="currentColor" stroke-width="1.3" stroke-linecap="round" stroke-linejoin="round"/>"#,
+};
+pub(crate) static REPLY: Icon = Icon {
+    name: "reply",
+    view: 16.0,
+    body: r#"<path d="M3 3v5a2 2 0 0 0 2 2h8m-3.5-3.5L13 10l-3.5 3.5" fill="none" stroke="currentColor" stroke-width="1.3" stroke-linecap="round" stroke-linejoin="round"/>"#,
 };
 pub static PIN: Icon = Icon {
     name: "pin",
@@ -625,7 +636,12 @@ pub static BOOKMARK: Icon = Icon {
 pub static PEACEFUL: Icon = Icon {
     name: "peaceful",
     view: 16.0,
-    body: r#"<path d="M13 3C7.5 3 3.5 6.5 3 13c6.5-.5 10-4.5 10-10ZM3 13l4.5-4.5" fill="none" stroke="currentColor" stroke-width="1.2" stroke-linecap="round" stroke-linejoin="round"/>"#,
+    body: r#"<path d="M13.4 2.3C10.7 4.2 7.3 3.1 4.7 5.5a4.3 4.3 0 0 0-.5 5.9c1.7 1.9 5 1.8 7-.3 2.2-2.3 2.6-5.9 2.2-8.8ZM2.3 13.7c1.6-3.1 4-5.3 7-6.6" fill="none" stroke="currentColor" stroke-width="1.2" stroke-linecap="round" stroke-linejoin="round"/>"#,
+};
+pub static PEACEFUL_FILLED: Icon = Icon {
+    name: "peaceful-filled",
+    view: 16.0,
+    body: r#"<path d="M14 2.2a.6.6 0 0 0-.95-.4c-2.5 1.7-6 .7-8.75 3.25a4.9 4.9 0 0 0-.85 6.35l-1.7 2.1a.6.6 0 0 0 1.05.6C4.4 10.8 7 8.3 10.3 6.9c-2.5 1.8-4.2 3.7-5.4 5.7 2.1 1.2 5 .7 6.75-1.1C14.1 9 14.4 5.2 14 2.2Z" fill="currentColor"/>"#,
 };
 
 pub fn provider_name(provider: caelum_core::application::Provider) -> &'static str {
@@ -675,6 +691,33 @@ pub fn caption(value: impl Into<String>, k: &Kit) -> El {
         .wrap()
 }
 
+pub fn metadata(value: impl Into<String>, k: &Kit) -> El {
+    text(value.into())
+        .font(k.ty.small.mono())
+        .color(k.c.text_muted)
+}
+
+pub fn cpu_history(host: &caelum_core::host_stats::HostHistory, k: &Kit) -> El {
+    let mut bars = row()
+        .w(44.)
+        .h(16.)
+        .gap(1.5)
+        .items_end()
+        .justify_end()
+        .a11y_hidden();
+    let values = &host.cpu_history;
+    for &pct in values.iter().skip(values.len().saturating_sub(10)) {
+        bars = bars.child(
+            rune::el()
+                .w(3.)
+                .h((pct / 100. * 14.).max(2.))
+                .radius(1.)
+                .fill(k.alpha(k.c.text_accent, 0.8)),
+        );
+    }
+    bars
+}
+
 pub fn section(title: &str, description: &str, k: &Kit) -> El {
     col()
         .w_full()
@@ -682,7 +725,7 @@ pub fn section(title: &str, description: &str, k: &Kit) -> El {
         .pb(12.0)
         .child(
             text(title)
-                .font(TextStyle::new(16.0, 600.0))
+                .font(crate::theme::section_title())
                 .color(k.c.text_base)
                 .wrap(),
         )
@@ -701,64 +744,12 @@ pub fn session_row(title: &str, subtitle: &str, selected: bool, k: &Kit) -> Side
 }
 
 pub fn selected_row(element: El, selected: bool, k: &Kit) -> El {
-    let element = element.radius(10.0);
+    let element = element.radius(k.radius.md);
     if selected {
         element.fill(k.c.pressed)
     } else {
         element
     }
-}
-
-pub fn user_message(message: &str, k: &Kit) -> El {
-    user_message_markdown(message, rune_kit::Markdown::new(message), k)
-}
-
-pub fn user_message_markdown(message: &str, markdown: rune_kit::Markdown, k: &Kit) -> El {
-    user_bubble(message, false, k).child(markdown.selectable(true).render(&user_markdown(k)))
-}
-
-pub fn user_markdown(k: &Kit) -> rune_kit::MarkdownStyle {
-    crate::theme::markdown(k)
-        .body_font(TextStyle::new(14.0, 400.0).lh(23.0))
-        .code_block_padding(10.0, 12.0)
-        .list(18.0, 3.0)
-}
-
-pub fn user_bubble(message: &str, attachments: bool, k: &Kit) -> El {
-    user_bubble_in(
-        message,
-        attachments,
-        rune::memo::window_layout("main-pane").map(|r| r[2]),
-        crate::theme::density(caelum_core::application::TranscriptDensity::Comfortable),
-        k,
-    )
-}
-
-pub fn user_bubble_in(
-    message: &str,
-    attachments: bool,
-    container_width: Option<f32>,
-    density: crate::theme::Density,
-    k: &Kit,
-) -> El {
-    let maximum = container_width.map_or(660.0, |w| (w - 96.0).clamp(140.0, 660.0));
-    let width = if message.len() < 180 && !message.contains('\n') {
-        rune::text::measure(message, &[], TextStyle::new(14.0, 400.0).lh(23.0), None).0 + 30.0
-    } else {
-        maximum
-    };
-    col()
-        .self_end()
-        .w(width
-            .max(if attachments { 320.0 } else { 48.0 })
-            .min(maximum))
-        .max_w(maximum)
-        .min_w(0.0)
-        .gap(density.bubble_gap)
-        .px(density.bubble_px)
-        .py(density.bubble_py)
-        .radius(14.0)
-        .fill(k.c.layer_02.mix(k.c.bg_base, 0.25))
 }
 
 pub fn activity_color(
@@ -777,14 +768,19 @@ pub fn empty(title: &str, detail: &str, k: &Kit) -> El {
         .w_full()
         .py(48.0)
         .px(24.0)
-        .gap(12.0)
+        .gap(6.0)
         .items_center()
-        .child(icon(&crate::ORBIT, 28.0).color(k.c.text_accent))
+        .child(
+            icon(&MATRIX, 24.)
+                .color(k.c.icon_faint)
+                .mb(10.)
+                .a11y_hidden(),
+        )
         .child(
             text(title)
-                .font(TextStyle::new(20.0, 550.0))
+                .font(crate::theme::section_title())
                 .color(k.c.text_base)
                 .wrap(),
         )
-        .child(caption(detail, k))
+        .children((!detail.is_empty()).then(|| caption(detail, k)))
 }

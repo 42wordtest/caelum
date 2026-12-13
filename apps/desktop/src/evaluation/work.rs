@@ -1,5 +1,29 @@
-//! Completed-turn work folding fixtures.
+//! Work grouped before and after the reply arrives.
 use crate::Workspace;
+
+pub(super) fn expired_shell(s: &mut Workspace) {
+    use caelum_core::application::{Command, Event, Reply, Task, TaskReply};
+    use caelum_core::opencode::ShellEnd;
+
+    super::scene(s, "shells");
+    let l = crate::live::live_mut(s);
+    l.app.sessions[0].shells[0].command =
+        "nova run --no-artifacts -- nix develop -c cargo test --locked --workspace".into();
+    crate::shells::open(l, 0, "shell_fixture");
+    let (request, _) = l
+        .app
+        .commands()
+        .into_iter()
+        .find(|(_, cmd)| matches!(cmd, Command::Task(Task::Shell { stop: false, .. })))
+        .unwrap();
+    l.apply(Event::Completed(
+        request,
+        Ok(Reply::Task(TaskReply::ShellEnded(
+            ShellEnd::Released,
+            String::new(),
+        ))),
+    ));
+}
 
 pub(super) fn fold(s: &mut Workspace, name: &str) {
     use caelum_core::application::Provider;
@@ -7,6 +31,7 @@ pub(super) fn fold(s: &mut Workspace, name: &str) {
 
     let now = caelum_core::application::presentation::now();
     let l = s.live.as_mut().unwrap();
+    let start = l.feed.displayed_at().saturating_sub(195_000);
     let session = &mut l.app.sessions[0];
     session.scope.provider = Provider::OpenCode;
     session.remote_id = Some("ses_work_fold".into());
@@ -17,32 +42,34 @@ pub(super) fn fold(s: &mut Workspace, name: &str) {
             json!({"id":"work","type":"assistant","time":{"created":1000},"content":[
                 {"id":"think","type":"reasoning","text":"Check where the retry timer is armed, then verify the fallback before editing.","time":{"completed":3000}},
                 {"id":"read","type":"tool","name":"read","state":{"status":"completed","input":{"filePath":"src/retry.rs"},"content":[{"type":"text","text":"fn arm(session: &Session) { timer.arm(); }"}],"time":{"start":2000,"end":5000}}},
+                {"id":"test","type":"tool","name":"read_file","state":{"status":"completed","input":{"filePath":"tests/disconnect.rs"},"content":[{"type":"text","text":"assert!(session.fallback_available());"}],"time":{"start":3000,"end":6000}}},
                 {"id":"run","type":"tool","name":"bash","state":{"status":"completed","input":{"command":"cargo test retry"},"metadata":{"exit":0,"durationMs":48000},"content":[{"type":"text","text":"test result: ok. 18 passed; 0 failed"}],"time":{"start":6000,"end":54000}}},
                 {"id":"patch","type":"tool","name":"apply_patch","state":{"status":"completed","input":{"path":"src/retry.rs","patch":"@@ -42,3 +42,3 @@\n-    timer.arm();\n+    timer.arm_after_disconnect();"},"content":[{"type":"text","text":"Updated src/retry.rs"}],"time":{"start":55000,"end":74000}}},
                 {"id":"verify","type":"tool","name":"bash","state":{"status":"running","input":{"command":"cargo test --workspace"},"time":{"start":now.saturating_sub(12_000)},"content":[{"type":"text","text":"Compiling caelum-core…\nRunning retry tests…"}]}}
             ]}),
         ],
         "work-fold-failed" => vec![
-            json!({"id":"prompt","type":"user","text":"Trace the retry timer and keep the fallback when a manual disconnect arrives.","time":{"created":0}}),
-            json!({"id":"work","type":"assistant","time":{"created":1000,"completed":82000},"content":[
-                {"id":"failed","type":"tool","name":"bash","state":{"status":"error","input":{"command":"cargo test retry"},"error":"The retry test failed before the timer was re-armed.","metadata":{"exit":101,"durationMs":7000},"content":[{"type":"text","text":"test result: FAILED. 17 passed; 1 failed"}],"time":{"start":2000,"end":9000}}},
-                {"id":"think","type":"reasoning","text":"The first attempt ran too early; re-check the disconnect path before re-arming.","time":{"completed":12000}},
-                {"id":"read","type":"tool","name":"read","state":{"status":"completed","input":{"filePath":"src/retry.rs"},"content":[{"type":"text","text":"fn disconnect(session: &mut Session) { session.stop(); }"}],"time":{"start":13000,"end":16000}}},
-                {"id":"run","type":"tool","name":"bash","state":{"status":"completed","input":{"command":"cargo test retry"},"metadata":{"exit":0,"durationMs":43000},"content":[{"type":"text","text":"test result: ok. 18 passed; 0 failed"}],"time":{"start":17000,"end":60000}}},
-                {"type":"text","text":"The first attempt fired before the timer was re-armed. The fallback now waits for the disconnect path, and the retry tests pass.","time":{"completed":82000}}
+            json!({"id":"prompt","type":"user","text":"Trace the retry timer and keep the fallback when a manual disconnect arrives.","time":{"created":start}}),
+            json!({"id":"work","type":"assistant","time":{"created":start+1000,"completed":start+82000},"content":[
+                {"id":"search","type":"tool","name":"grep","state":{"status":"error","input":{"path":"crates/caelum-core/src/application","pattern":"retry(?!ing)"},"error":{"type":"tool.execution","message":"Invalid regex pattern: rg: regex parse error:\nretry(?!ing)\nlook-around is not supported"},"time":{"start":start+1000,"end":start+1005}}},
+                {"id":"failed","type":"tool","name":"bash","state":{"status":"error","input":{"command":"cargo test retry"},"error":"The retry test failed before the timer was re-armed.","metadata":{"exit":101,"durationMs":7000},"content":[{"type":"text","text":"test result: FAILED. 17 passed; 1 failed"}],"time":{"start":start+2000,"end":start+9000}}},
+                {"id":"think","type":"reasoning","text":"The first attempt ran too early; re-check the disconnect path before re-arming.","time":{"completed":start+12000}},
+                {"id":"read","type":"tool","name":"read","state":{"status":"completed","input":{"filePath":"src/retry.rs"},"content":[{"type":"text","text":"fn disconnect(session: &mut Session) { session.stop(); }"}],"time":{"start":start+13000,"end":start+16000}}},
+                {"id":"run","type":"tool","name":"bash","state":{"status":"completed","input":{"command":"cargo test retry"},"metadata":{"exit":0,"durationMs":43000},"content":[{"type":"text","text":"test result: ok. 18 passed; 0 failed"}],"time":{"start":start+17000,"end":start+60000}}},
+                {"type":"text","text":"The first attempt fired before the timer was re-armed. The fallback now waits for the disconnect path, and the retry tests pass.","time":{"completed":start+82000}}
             ]}),
-            json!({"id":"idle","type":"idle","time":{"created":82000}}),
+            json!({"id":"idle","type":"idle","time":{"created":start+82000}}),
         ],
         _ => vec![
-            json!({"id":"prompt","type":"user","text":"Trace the retry timer and keep the fallback when a manual disconnect arrives.","time":{"created":0}}),
-            json!({"id":"work","type":"assistant","time":{"created":1000,"completed":75000},"content":[
-                {"id":"think","type":"reasoning","text":"Check where the retry timer is armed, then verify the fallback before editing.","time":{"completed":3000}},
-                {"id":"read","type":"tool","name":"read","state":{"status":"completed","input":{"filePath":"src/retry.rs"},"content":[{"type":"text","text":"fn arm(session: &Session) { timer.arm(); }"}],"time":{"start":2000,"end":5000}}},
-                {"id":"run","type":"tool","name":"bash","state":{"status":"completed","input":{"command":"cargo test retry"},"metadata":{"exit":0,"durationMs":48000},"content":[{"type":"text","text":"test result: ok. 18 passed; 0 failed"}],"time":{"start":6000,"end":54000}}},
-                {"id":"patch","type":"tool","name":"apply_patch","state":{"status":"completed","input":{"path":"src/retry.rs","patch":"@@ -42,3 +42,3 @@\n-    timer.arm();\n+    timer.arm_after_disconnect();"},"content":[{"type":"text","text":"Updated src/retry.rs"}],"time":{"start":55000,"end":74000}}},
-                {"type":"text","text":"The retry timer now waits for a manual disconnect before it re-arms. The fallback stays available and the retry tests pass.","time":{"completed":75000}}
+            json!({"id":"prompt","type":"user","text":"Trace the retry timer and keep the fallback when a manual disconnect arrives.","time":{"created":start}}),
+            json!({"id":"work","type":"assistant","time":{"created":start+1000,"completed":start+75000},"content":[
+                {"id":"think","type":"reasoning","text":"Check where the retry timer is armed, then verify the fallback before editing.","time":{"completed":start+3000}},
+                {"id":"read","type":"tool","name":"read","state":{"status":"completed","input":{"filePath":"src/retry.rs"},"content":[{"type":"text","text":"fn arm(session: &Session) { timer.arm(); }"}],"time":{"start":start+2000,"end":start+5000}}},
+                {"id":"run","type":"tool","name":"bash","state":{"status":"completed","input":{"command":"cargo test retry"},"metadata":{"exit":0,"durationMs":48000},"content":[{"type":"text","text":"test result: ok. 18 passed; 0 failed"}],"time":{"start":start+6000,"end":start+54000}}},
+                {"id":"patch","type":"tool","name":"apply_patch","state":{"status":"completed","input":{"path":"src/retry.rs","patch":"@@ -42,3 +42,3 @@\n-    timer.arm();\n+    timer.arm_after_disconnect();"},"content":[{"type":"text","text":"Updated src/retry.rs"}],"time":{"start":start+55000,"end":start+74000}}},
+                {"type":"text","text":"The retry timer now waits for a manual disconnect before it re-arms. The fallback stays available and the retry tests pass.","time":{"completed":start+75000}}
             ]}),
-            json!({"id":"idle","type":"idle","time":{"created":75000}}),
+            json!({"id":"idle","type":"idle","time":{"created":start+75000}}),
         ],
     };
     session
@@ -56,6 +83,7 @@ pub(super) fn fold(s: &mut Workspace, name: &str) {
             .find(|entry| entry.id == "opencode-tool-run")
             .unwrap();
         run.error.clear();
+        run.input = json!({"command":"python3 -c 'import subprocess\nresult = subprocess.run([\"cargo\", \"test\", \"retry\"])\nraise SystemExit(result.returncode)'"}).to_string();
         run.metadata["exit"] = 1.into();
         run.output = "test result: FAILED. 17 passed; 1 failed".into();
     }

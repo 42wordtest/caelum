@@ -300,12 +300,54 @@ fn command_success_omits_exit_zero_but_failure_keeps_its_code() {
                     Outcome::Failure
                 }
             );
-            assert_eq!(
-                tool.details,
-                if code == 0 { vec![] } else { vec!["Exit 101"] }
-            );
+            assert_eq!(tool.failed_exit, (code != 0).then_some(code));
+            assert!(tool.details.is_empty());
         }
     }
+}
+
+#[test]
+fn model_diagnostics_stay_in_the_provider_record_without_hiding_real_output() {
+    use presentation::{Outcome, Tool};
+    let diagnostic = json!({"type":"tool.execution", "message":"Invalid regex pattern:\nlook-around is not supported"});
+    let mut c = Conversation::default();
+    c.apply(
+        Provider::OpenCode,
+        "session.tool.failed",
+        &json!({"id":"search","name":"grep","input":{"path":"src"},"error":diagnostic,"output":diagnostic}),
+    );
+    let search = &c.entries[0];
+    assert!(search.error.contains("Invalid regex"));
+    let tool = Tool::from_entry(search, 0);
+    assert_eq!(tool.outcome, Outcome::Failure);
+    assert!(tool.error.is_empty() && tool.output.is_empty());
+
+    c.history(Provider::OpenCode, &[json!({"id":"results","type":"assistant","content":[
+        {"type":"tool","id":"cmd","name":"bash","state":{"status":"error","error":diagnostic,"content":[{"type":"text","text":"1 test failed"}],"metadata":{"exit":1}}},
+        {"type":"tool","id":"file","name":"read","state":{"status":"completed","content":[{"type":"text","text":diagnostic.to_string()}]}}
+    ]})], false);
+    let command = Tool::from_entry(&c.entries[1], 0);
+    assert_eq!(command.failed_exit, Some(1));
+    assert!(command.error.is_empty());
+    assert_eq!(command.output, "1 test failed");
+    assert_eq!(
+        Tool::from_entry(&c.entries[2], 0).output,
+        diagnostic.to_string()
+    );
+}
+
+#[test]
+fn long_commands_keep_the_complete_script_once_with_the_original_exit_code() {
+    let command = format!("python3 -c 'print(\"{}\")'", "動".repeat(200));
+    let mut c = Conversation::default();
+    c.history(Provider::Codex, &[json!({"status":"completed","items":[
+        {"id":"run","type":"commandExecution","command":command,"status":"completed","exitCode":2}
+    ]})], false);
+    let tool = presentation::Tool::from_entry(&c.entries[0], 0);
+    assert_eq!(tool.summary, "python3 -c …");
+    assert_eq!(tool.command.as_deref(), Some(command.as_str()));
+    assert_eq!(tool.failed_exit, Some(2));
+    assert!(!tool.input.contains('動'));
 }
 
 #[test]
