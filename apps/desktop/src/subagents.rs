@@ -3,8 +3,9 @@ mod detail;
 mod drawer;
 mod strip;
 
+pub(crate) use drawer::active_counts;
 pub use drawer::{State, panel};
-pub use strip::{batch_view, composer_strip, transcript_rows};
+pub use strip::{composer_strip, transcript_rows};
 
 use crate::{
     Workspace,
@@ -12,58 +13,51 @@ use crate::{
     panels::Screen,
     quiet_button, ui,
 };
-use caelum_core::application::{
-    Entry,
-    presentation::{Outcome, Tool, now},
-    subagents::Subagent,
-};
+use caelum_core::application::{Entry, presentation::now};
 use rune::{El, col, icon, row, text};
 use rune_kit::{ButtonVariant, Kit, ScrollBar, glyphs};
 
-pub fn view(s: &Workspace, k: &Kit, index: usize, entry: &Entry, task: &Subagent) -> El {
-    let tool = Tool::from_entry(entry, now());
-    let row_id = live(s).app.sessions[index].transcript_id(entry);
+pub fn view(s: &Workspace, k: &Kit, index: usize, entries: &[Entry]) -> Option<El> {
+    if entries.len() > 1 {
+        return Some(strip::batch_view(s, k, index, entries));
+    }
+    let entry = entries.first()?;
+    let l = live(s);
+    let current_now = l.subagents.displayed_at();
+    let task = drawer::build_item(s, index, 0, 0, entry, current_now)?;
+    l.subagents
+        .show_timer(current_now, task.outcome, &task.timing);
+    let agent = &task.agent;
+    let row_id = l.app.sessions[index].transcript_id(entry);
     let disclosure = row_id.to_string();
-    let expanded = live(s).expanded.contains(&(index, disclosure.clone()));
-    let state = match tool.outcome {
-        Outcome::Running => "Running",
-        Outcome::Success => "Completed",
-        Outcome::Failure => "Failed",
-        Outcome::Interrupted => "Cancelled",
-        _ => "Finished",
-    };
-    let ink = match tool.outcome {
-        Outcome::Running => k.c.text_accent,
-        Outcome::Success => k.c.success.fg,
-        Outcome::Failure => k.c.danger.fg,
-        Outcome::Interrupted => k.c.warning.fg,
-        _ => k.c.text_muted,
-    };
+    let expanded = l.expanded.contains(&(index, disclosure.clone()));
+    let state = drawer::status_label(&task);
+    let ink = drawer::status_color(&task, k);
     let header = disclosure_row(k)
         .child(
             text(&task.description)
                 .font(k.ty.small_medium)
                 .color(k.c.text_base)
-                .help(&task.description)
+                .help_when_truncated(&task.description)
                 .truncate()
                 .min_w(0.0)
                 .grow(1.0),
         )
         .children(expanded.then(|| {
             let meta = match &task.model {
-                Some(model) => format!("{} · {model}", task.agent),
-                None => task.agent.clone(),
+                Some(model) => format!("{agent} · {model}"),
+                None => agent.clone(),
             };
             ui::caption(&meta, k)
-                .help(&meta)
+                .help_when_truncated(&meta)
                 .truncate()
                 .max_w(140.0)
                 .min_w(0.0)
         }))
         .child(ui::caption(state, k).color(ink))
-        .children((!tool.timing.is_empty()).then(|| ui::caption(&tool.timing, k)))
+        .children((!task.timing.is_empty()).then(|| ui::caption(&task.timing, k)))
         .child(ui::disclosure(expanded, k))
-        .label(format!("{}: {}", task.agent, task.description))
+        .label(format!("{agent}: {}", task.description))
         .description(state);
     let mut heading = row().w_full().center_y().gap(4.0).child(disclosure_button(
         header,
@@ -82,23 +76,23 @@ pub fn view(s: &Workspace, k: &Kit, index: usize, entry: &Entry, task: &Subagent
                 .key(format!("subagent-open-{index}-{row_id}")),
         );
     }
-    let mut content = col().w_full().gap(4.0).child(heading);
-    if !tool.error.is_empty() {
-        content = content.child(ui::caption(&tool.error, k).color(k.c.danger.fg).pl(27.0));
-    }
+    let content = col().w_full().gap(4.0).child(heading);
     if !expanded {
-        return content;
+        return Some(content);
     }
     let mut details = col().w_full().gap(6.0).pl(27.0).pr(6.0);
-    if let Some(preview) = child_preview(s, k, index, task, &tool.output) {
+    if !task.error.is_empty() && task.error != task.output {
+        details = details.child(ui::caption(&task.error, k).color(k.c.danger.fg));
+    }
+    if let Some(preview) = child_preview(s, k, index, &task) {
         details = details.child(preview);
     }
-    for (name, value) in [("Result", &tool.output), ("Prompt", &task.prompt)] {
+    for (name, value) in [("Result", &task.output), ("Prompt", &task.prompt)] {
         if !value.is_empty() {
             details = details.child(section(s, k, index, &entry.id, name, value));
         }
     }
-    content.child(details)
+    Some(content.child(details))
 }
 
 fn disclosure_row(k: &Kit) -> El {
@@ -113,6 +107,7 @@ fn disclosure_row(k: &Kit) -> El {
         .child(
             icon(&ui::SUBAGENTS, 14.0)
                 .color(k.c.icon_muted)
+                .group_color(k.c.icon_base)
                 .a11y_hidden(),
         )
 }
@@ -128,11 +123,8 @@ fn disclosure_button(
     let key = format!("subagent-{index}-{disclosure}");
     let escape = disclosure.clone();
     let anchor = key.clone();
-    k.interactive(header)
-        .role("button")
+    ui::inline_action(header, k)
         .expanded(expanded)
-        .focusable(true)
-        .focus_ring(1.5, 0.0, k.c.border_focus)
         .key(&key)
         .on_key(move |s: &mut Workspace, ev, tx| {
             if ev.key == rune::Key::Escape && live_mut(s).expanded.remove(&(index, escape.clone()))
@@ -155,13 +147,7 @@ fn disclosure_button(
         })
 }
 
-fn child_preview(
-    s: &Workspace,
-    k: &Kit,
-    parent: usize,
-    task: &Subagent,
-    result: &str,
-) -> Option<El> {
+fn child_preview(s: &Workspace, k: &Kit, parent: usize, task: &drawer::RowItem) -> Option<El> {
     use caelum_core::application::presentation::{excerpt, latest_assistant_message};
     let l = live(s);
     let index = l
@@ -185,7 +171,7 @@ fn child_preview(
         );
     }
     if let Some(snippet) = latest_assistant_message(&session.conversation.entries)
-        && snippet != excerpt(result)
+        && snippet != excerpt(&task.output)
         && snippet != excerpt(&task.prompt)
     {
         return Some(

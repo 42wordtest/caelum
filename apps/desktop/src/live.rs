@@ -3,8 +3,11 @@
 
 mod appearance;
 mod approval_rules;
-pub(crate) use approval_rules::{approval_detail, open as open_rules, view as rules_view};
+pub(crate) use approval_rules::{
+    approval_detail, background as background_approval, open as open_rules, view as rules_view,
+};
 mod attention;
+pub(crate) mod catchup;
 mod composer;
 mod events;
 mod heading;
@@ -24,7 +27,7 @@ pub use composer::composer;
 pub(crate) use heading::{browse_button, heading, session_badges, session_heading};
 pub(crate) use menus::archive_disabled;
 pub use menus::{delete_confirmation, new_general_session, overlays};
-pub(crate) use reading::Bookmark;
+pub(crate) use reading::{Bookmark, wrap_with_jump};
 pub use runtime::setup;
 pub(crate) use sidebar::SESSION_ROW_HEIGHT;
 pub use sidebar::on_key as sidebar_key;
@@ -34,9 +37,14 @@ pub use sidebar::sidebar;
 pub use transcript::transcript;
 pub use transcript::transcript_for;
 
-use std::{cell::Cell, collections::HashSet};
+use std::{
+    cell::Cell,
+    collections::{HashMap, HashSet},
+};
 
-use caelum_core::application::{Event, Runtime, Workspace as Application};
+use caelum_core::application::{
+    Event, Reply, Runtime, SessionKey, TaskReply, Workspace as Application,
+};
 use rune::{FileDialogOptions, TextEdit, Tx, Waker};
 
 use crate::Workspace;
@@ -88,18 +96,18 @@ pub struct Live {
     secondary_visible_entries: HashSet<(usize, String)>,
     pub current_prompt: Option<String>,
     pub(crate) secondary_prompt: Option<(usize, String)>,
-    pub(crate) patches: std::collections::HashMap<(usize, String), crate::code_view::Document>,
+    pub(crate) patches: HashMap<(usize, String), crate::code_view::Document>,
     patch_inputs: patches::Inputs,
     pub(crate) caches: rows_cache::Caches,
     pub attach_menu: Option<usize>,
-    rules_owner: Option<caelum_core::application::SessionKey>,
+    rules_owner: Option<SessionKey>,
     delete_confirmation: Option<usize>,
-    pub shell_panel: Option<crate::shells::Panel>,
-    pub(crate) collapsed_shells: HashSet<usize>,
+    pub(crate) open_shells: HashMap<SessionKey, crate::shells::Open>,
     pub focus_key: Option<String>,
     focus_observation: Cell<Option<(u64, bool)>>,
     pub archive_hovered: bool,
     reading: Vec<reading::Place>,
+    pub(crate) catchup: catchup::State,
     density_applied: caelum_core::application::TranscriptDensity,
     density_reanchor: bool,
     density_hidden: bool,
@@ -107,11 +115,13 @@ pub struct Live {
     reading_anchor: std::cell::RefCell<Vec<reading::Bookmark>>,
     fonts_applied: Option<(String, String)>,
     last_selected: Option<usize>,
+    last_secondary: Option<usize>,
     history_lengths: Vec<usize>,
     last_screen: crate::panels::Screen,
     last_completion: Option<(String, String)>,
     review_refresh: Option<((String, String), std::time::Instant)>,
     shell_refresh: Option<std::time::Instant>,
+    shell_list_refresh: Option<std::time::Instant>,
     pub(crate) clock: f64,
     wake: Option<Waker>,
 }
@@ -167,12 +177,12 @@ impl Live {
             attach_menu: None,
             rules_owner: None,
             delete_confirmation: None,
-            shell_panel: None,
-            collapsed_shells: Default::default(),
+            open_shells: Default::default(),
             focus_key: None,
             focus_observation: Cell::new(None),
             archive_hovered: false,
             reading: Vec::new(),
+            catchup: Default::default(),
             density_applied: caelum_core::application::TranscriptDensity::Comfortable,
             density_reanchor: false,
             density_hidden: false,
@@ -180,11 +190,13 @@ impl Live {
             reading_anchor: Default::default(),
             fonts_applied: None,
             last_selected: None,
+            last_secondary: None,
             history_lengths: Vec::new(),
             last_screen: crate::panels::Screen::Conversation,
             last_completion: None,
             review_refresh: None,
             shell_refresh: None,
+            shell_list_refresh: None,
             clock: 0.0,
             wake: None,
         }
@@ -205,6 +217,7 @@ impl Live {
     pub(crate) fn terminal_unobscured(&self) -> bool {
         self.panels.overlay().is_none()
             && self.delete_confirmation.is_none()
+            && self.app.worktree_discard().is_none()
             && self.attach_menu.is_none()
             && !self.models.is_open()
             && !crate::context::is_open_in(self)
@@ -219,16 +232,20 @@ impl Live {
             self.home.editor.focused = true;
             return;
         }
-        if self.panels.screen == crate::panels::Screen::Overview {
-            self.overview.search.focused = true;
+        self.overview.search.focused = crate::overview::active(self);
+        if self.overview.search.focused {
             return;
         }
         if crate::questions::focus(self) {
             return;
         }
         if let Some(index) = crate::split::composer_target(self).or(self.app.selected) {
+            let side = self.commands.side_editors.contains_key(&index);
             for (i, draft) in self.drafts.iter_mut().enumerate() {
-                draft.focused = i == index;
+                draft.focused = i == index && !side;
+            }
+            for (&i, editor) in &mut self.commands.side_editors {
+                editor.focused = i == index && self.app.sessions[i].side_exchange().is_none();
             }
         }
     }
@@ -286,6 +303,18 @@ impl Live {
                 .review
                 .as_ref()
                 .is_some_and(|(p, _)| self.app.group_path(p) == self.app.group_path(project));
+        // Prefer the conversation already beside the closing project to
+        // whichever project happens to be next in sidebar order.
+        if let Some(index) = selected
+            && !self.app.sessions[index].unbound
+            && self.app.group_path(&self.app.sessions[index].scope.project)
+                == self.app.group_path(project)
+            && let Some(other) = self.secondary_session()
+            && self.app.group_path(&self.app.sessions[other].scope.project)
+                != self.app.group_path(project)
+        {
+            self.app.select(other);
+        }
         self.app.close_project(project);
         self.sync_editors();
         crate::context::close_live(self);
@@ -299,9 +328,6 @@ impl Live {
             self.panels.set_overlay(None);
             self.panels.archived = false;
             self.models = Default::default();
-            if let Some(owner) = self.commands.side_owner.take() {
-                self.app.dismiss_side_question(owner);
-            }
         }
     }
 
@@ -309,17 +335,13 @@ impl Live {
         crate::commands::rename::apply(self, &event);
         self.forms.apply(&event);
         let questions_changed = matches!(&event, Event::Questions(_));
-        if self.panels.overlay() == Some(crate::panels::Screen::Shells)
-            && let Some(panel) = &mut self.shell_panel
-        {
-            panel.sync(&self.app);
-        }
+        let shell_output = matches!(
+            &event,
+            Event::Completed(_, Ok(Reply::Task(TaskReply::Shell(_))))
+        );
         let selected = self.app.selected;
         let was_archived = selected.is_some_and(|i| self.app.sessions[i].archived());
-        let restoring = matches!(
-            &event,
-            Event::Completed(_, Ok(caelum_core::application::Reply::Snapshot(_)))
-        );
+        let restoring = matches!(&event, Event::Completed(_, Ok(Reply::Snapshot(_))));
 
         let branch = crate::commands::before_history_result(self, &event);
         if !self.panels.has_route(crate::panels::Screen::VmSetup) {
@@ -328,6 +350,12 @@ impl Live {
         crate::worktree::discard_stale(self);
         let worktree = crate::worktree::Completion::capture(self, &event);
         self.app.apply(event);
+        if restoring {
+            self.tabs.restore(&self.app);
+        }
+        if shell_output {
+            crate::shells::remember_tails(self);
+        }
         self.sync_editors();
         if let Some(worktree) = worktree {
             worktree.reveal(self);
@@ -354,10 +382,10 @@ impl Live {
                 self.drafts[index].focused = composer_owner == Some(index);
             }
             if let Some(caret) = session.side_completion_caret.take()
-                && self.commands.side_owner == Some(index)
+                && let Some(editor) = self.commands.side_editors.get_mut(&index)
             {
-                self.commands.side_editor.replace_text(&session.side_draft);
-                self.commands.side_editor.set_caret(caret);
+                editor.replace_text(&session.side_draft);
+                editor.set_caret(caret);
             }
         }
         if !matches!(
@@ -397,11 +425,7 @@ impl Live {
                 .and_then(|id| self.app.remote.saved.checkouts.get(id))
                 .is_some_and(|c| c.thread.turn().run().is_some());
         }
-        self.panels.screen == crate::panels::Screen::Conversation
-            && self
-                .app
-                .selected
-                .is_some_and(|index| self.app.sessions[index].working())
+        crate::split::composer_target(self).is_some_and(|index| self.app.sessions[index].working())
     }
 
     pub fn stop(&mut self) {
@@ -412,7 +436,7 @@ impl Live {
             }
             return;
         }
-        if let Some(index) = self.app.selected {
+        if let Some(index) = crate::split::composer_target(self) {
             self.app.cancel(index);
         }
     }
@@ -434,10 +458,8 @@ impl Live {
             self.drafts[index].clear();
             self.commands.previous_drafts[index].clear();
             self.drafts[index].focused = true;
-            let is_split = self.split.is_visible(self.window_width.get())
-                && self.split.visible_secondary()
-                    == Some(&crate::split::SecondaryPane::Session(index))
-                && self.app.selected != Some(index);
+            let is_split =
+                self.secondary_session() == Some(index) && self.app.selected != Some(index);
             let key = if is_split {
                 format!("split-transcript-{index}")
             } else {

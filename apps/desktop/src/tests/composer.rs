@@ -452,6 +452,79 @@ fn image_snapshot_keeps_its_source_when_the_selected_session_changes() {
 }
 
 #[test]
+fn image_controls_follow_the_title_and_canvas_from_a_narrow_dock_to_full_width() {
+    fn check_layout(rt: &Runtime<Workspace>, expanded: bool) {
+        let title = element(rt, "workspace-route-title");
+        assert_eq!(title.text.as_deref(), Some("rune-dark-user-copy-small.png"));
+        let [tx, ty, tw, th] = title.rect;
+        let check_action = |key: &str| {
+            let [x, y, w, h] = element(rt, key).visible;
+            assert!(
+                x >= tx + tw && w >= 24. && h >= 24.,
+                "{key} overlaps or clips"
+            );
+            assert!(
+                (y + h / 2. - ty - th / 2.).abs() < 1.,
+                "{key} is off the title row"
+            );
+        };
+        check_action("media-copy");
+        if expanded {
+            assert!(rt.find("media-expand").is_none());
+        } else {
+            check_action("media-expand");
+        }
+        let [x, y, w, h] = element(rt, "image-canvas").rect;
+        let [ix, iy, iw, ih] = element(rt, "media-image").rect;
+        assert!((ix + iw / 2. - x - w / 2.).abs() < 1.);
+        assert!((iy + ih / 2. - y - h / 2.).abs() < 1.);
+        let [zx, zy, zw, zh] = element(rt, "media-zoom").visible;
+        assert!(zy >= y + h && zw < w && zh >= 28.);
+        assert!((zx + zw / 2. - x - w / 2.).abs() < 1.);
+    }
+
+    let mut rt = design_runtime("composer-attachments", (1280., 1000.));
+    let clipboard = rune::clipboard::memory();
+    rt.use_clipboard(&clipboard);
+    rt.update(|s, _| {
+        s.detail_inspector.set_width(280.);
+        crate::live::live_mut(s).app.sessions[0].attachments[1].path =
+            "apps/desktop/preview-results/rune-dark-user-copy-small.png".into();
+    });
+    click(&mut rt, "composer-attachment-image");
+    advance(&mut rt, 0.5);
+    check_layout(&rt, false);
+    click(&mut rt, "media-copy");
+    assert_eq!(element(&rt, "media-copy").label.as_deref(), Some("Copied"));
+    let (w, h) = clipboard.content().unwrap().image().unwrap().size();
+
+    rt.set_viewport((800., 620.), 1.);
+    advance(&mut rt, 0.5);
+    check_layout(&rt, false);
+    let compact = element(&rt, "image-canvas").rect[2];
+    click(&mut rt, "media-expand");
+    advance(&mut rt, 0.5);
+    assert!(element(&rt, "image-canvas").rect[2] > compact + 100.);
+    check_layout(&rt, true);
+    click(&mut rt, "media-actual");
+    advance(&mut rt, 0.5);
+    let image = element(&rt, "media-image");
+    assert_eq!(image.rect[2..], [w as f32, h as f32]);
+    assert_eq!(image.radius, 0.);
+    rt.update(|_, tx| tx.focus("image-canvas", true));
+    key(&mut rt, Key::Down, Mods::default());
+    advance(&mut rt, 0.2);
+    assert!(element(&rt, "media-image").rect[1] < image.rect[1] - 10.);
+    click(&mut rt, "media-fit");
+    advance(&mut rt, 0.5);
+    check_layout(&rt, true);
+    click(&mut rt, "workspace-back");
+    advance(&mut rt, 0.5);
+    assert_eq!(element(&rt, "image-canvas").rect[2], compact);
+    assert!(element(&rt, "media-expand").focused);
+}
+
+#[test]
 fn expanded_attachment_returns_to_its_immutable_preview_and_split_draft() {
     let mut rt = design_runtime("composer-attachments", (1440.0, 900.0));
     rt.update(|s, _| {

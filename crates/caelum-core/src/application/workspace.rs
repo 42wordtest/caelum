@@ -22,6 +22,7 @@ mod remote;
 mod review;
 mod scratch;
 mod sessions;
+mod shells;
 mod side_question;
 mod skills;
 mod subagents;
@@ -106,6 +107,7 @@ pub struct Session {
     pub checkpoints: Vec<crate::checkpoints::TurnCheckpoint>,
     pub shells: Vec<caelum_protocol::OpenCodeBackgroundShell>,
     shell_revision: u64,
+    shell_poll_failed: bool,
     pub details: Option<caelum_protocol::SessionDetails>,
     side_question: side_question::State,
     pub side_draft: String,
@@ -186,6 +188,7 @@ impl Session {
             checkpoints: Vec::new(),
             shells: Vec::new(),
             shell_revision: 0,
+            shell_poll_failed: false,
             details: None,
             side_question: Default::default(),
             side_draft: String::new(),
@@ -326,7 +329,8 @@ enum Pending {
     Task(Task),
     Commands(Scope),
     Skills(Scope),
-    Shells(usize, u64),
+    Shells(usize, shells::Read),
+    ShellHistory(usize, SessionKey),
     ListArchived(Scope),
     Archive(usize),
     DeleteSession(usize),
@@ -344,7 +348,10 @@ enum Pending {
     Details(usize),
     Open(Option<Provider>, u64),
     List(Scope),
-    Choices(Scope),
+    Choices {
+        scope: Scope,
+        stale: bool,
+    },
     Resume(usize),
     VerifyOpenCodeMove(usize),
     History(usize),
@@ -376,6 +383,7 @@ pub struct Workspace {
     pub project_roots: std::collections::BTreeMap<String, String>,
     pub sessions: Vec<Session>,
     pub selected: Option<usize>,
+    pub open_tabs: Vec<super::FeedSession>,
     pub active_project: Option<String>,
     pub choices: HashMap<Scope, ProviderChoices>,
     pub skills: HashMap<Scope, Result<Vec<crate::opencode::Skill>, String>>,
@@ -409,6 +417,7 @@ pub struct Workspace {
     remembered_checkouts: HashMap<String, usize>,
     managed_worktrees: BTreeSet<String>,
     worktree_lifecycle: worktree_lifecycle::State,
+    worktree_discards: std::collections::VecDeque<(u64, String, crate::worktrees::WorktreeChanges)>,
     deferred_lists: HashMap<Scope, (u64, Vec<Summary>)>,
     /// Closing only removes open navigation. Reject earlier discovery/open replies
     /// without invalidating the stable sessions or their in-flight work.
@@ -524,10 +533,7 @@ impl Workspace {
 
 fn update_summary(session: &mut Session, summary: Summary, request: u64) {
     if let Some(parent_remote_id) = summary.parent_id {
-        if !matches!(
-            session.origin,
-            Some(caelum_protocol::SessionOrigin::Subagent { .. })
-        ) {
+        if session.origin.is_none() {
             session.origin = Some(caelum_protocol::SessionOrigin::Subagent {
                 parent_remote_id,
                 entry_id: String::new(),
@@ -556,15 +562,4 @@ fn update_summary(session: &mut Session, summary: Summary, request: u64) {
     if summary.options.agent.is_some() && !session.options_dirty {
         session.options.agent = summary.options.agent;
     }
-}
-
-fn is_image(path: &str) -> bool {
-    matches!(
-        std::path::Path::new(path)
-            .extension()
-            .and_then(|e| e.to_str())
-            .map(str::to_ascii_lowercase)
-            .as_deref(),
-        Some("png" | "jpg" | "jpeg" | "gif" | "webp" | "avif" | "bmp" | "ico")
-    )
 }

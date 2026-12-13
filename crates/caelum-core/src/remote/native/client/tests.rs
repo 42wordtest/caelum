@@ -8,7 +8,59 @@ use std::{
 };
 
 #[test]
-fn runner_dispatch_rejects_codex_commands_on_opencode_runner() {
+fn only_the_owning_personal_connection_accepts_git_changes() {
+    use crate::application::Task;
+
+    for (host, id) in [(Host::Boat, "vm"), (Host::Ssh, "ssh-personal")] {
+        let target = NativeTarget {
+            machine: MachineId {
+                host,
+                account: "owner".into(),
+                id: "machine".into(),
+            },
+            repository: if host == Host::Boat {
+                "owner/repo"
+            } else {
+                "/srv/repo"
+            }
+            .into(),
+            checkout_root: "/srv/repo".into(),
+        };
+        for key in [id.to_owned(), format!("{id}/opencode")] {
+            let binding = Binding::new(&key, &target).unwrap();
+            let create = |project| {
+                Command::Task(Task::CreateWorktree {
+                    project,
+                    directory: "/local/worktrees".into(),
+                    base: "main".into(),
+                    branch: "topic".into(),
+                })
+            };
+            assert!(binding
+                .outgoing(create("ssh://checkout/ssh-other".into()))
+                .is_err());
+            let switch = binding.outgoing(Command::Task(Task::SwitchBranch {
+                project: binding.project.clone(),
+                branch: "topic".into(),
+            }));
+            let add = binding.outgoing(create(binding.project.clone()));
+            if host == Host::Ssh {
+                assert!(
+                    matches!(switch, Ok(Command::Task(Task::SwitchBranch { project, .. })) if project == "/srv/repo")
+                );
+                assert!(
+                    matches!(add, Ok(Command::Task(Task::CreateWorktree { project, directory, .. })) if project == "/srv/repo" && directory.is_empty())
+                );
+            } else {
+                assert!(switch.is_err());
+                assert!(add.is_err());
+            }
+        }
+    }
+}
+
+#[test]
+fn shell_reads_and_stops_require_the_exact_opencode_runner_lane() {
     let target = NativeTarget {
         machine: MachineId {
             host: Host::Boat,
@@ -19,6 +71,70 @@ fn runner_dispatch_rejects_codex_commands_on_opencode_runner() {
         checkout_root: "/vm/project".into(),
     };
     let runner = Binding::new("one/opencode", &target).unwrap();
+    let other = Binding::new("two/opencode", &target).unwrap();
+    let codex = Binding::new("one", &target).unwrap();
+    for stop in [false, true] {
+        let command = |binding: &Binding| {
+            Command::Task(crate::application::Task::Shell {
+                project: binding.project.clone(),
+                session: "ses_remote".into(),
+                id: "sh_remote".into(),
+                stop,
+            })
+        };
+        let mut forwarded = runner.outgoing(command(&runner)).unwrap();
+        assert_eq!(
+            Binding::owner(&mut forwarded).unwrap(),
+            &target.checkout_root
+        );
+        assert!(runner.outgoing(command(&other)).is_err());
+        assert!(codex.outgoing(command(&codex)).is_err());
+        assert!(codex.outgoing(command(&runner)).is_err());
+    }
+}
+
+#[test]
+fn runner_dispatch_requires_the_owning_opencode_checkout() {
+    let target = NativeTarget {
+        machine: MachineId {
+            host: Host::Boat,
+            account: "account".into(),
+            id: "vm".into(),
+        },
+        repository: "example/project".into(),
+        checkout_root: "/vm/project".into(),
+    };
+    let runner = Binding::new("one/opencode", &target).unwrap();
+    let other = Binding::new("two/opencode", &target).unwrap();
+    for (project, provider, allowed) in [
+        (&runner.project, Provider::OpenCode, true),
+        (&runner.project, Provider::Codex, false),
+        (&other.project, Provider::OpenCode, false),
+    ] {
+        let key = SessionKey {
+            scope: Scope {
+                project: project.clone(),
+                provider,
+            },
+            id: "ses_remote".into(),
+        };
+        for command in [
+            Command::Archive(key.clone(), true),
+            Command::Archive(key.clone(), false),
+            Command::DeleteSession(key),
+        ] {
+            let result = runner.outgoing(command);
+            if allowed {
+                let mut forwarded = result.unwrap();
+                assert_eq!(
+                    Binding::owner(&mut forwarded).unwrap(),
+                    &target.checkout_root
+                );
+            } else {
+                assert!(result.is_err());
+            }
+        }
+    }
     assert!(runner
         .outgoing(Command::Start(
             Scope {
@@ -78,7 +194,7 @@ fn connections_reject_the_wrong_transport_and_invalid_ssh_settings() {
         checkout_root: "/vm/project".into(),
     };
     assert!(
-        Client::start_ssh(boat, false, PathBuf::new(), machine.clone(), || {})
+        Client::start_ssh(boat, false, PathBuf::new(), machine.clone(), None, || {})
             .err()
             .unwrap()
             .contains("Use Boat")
@@ -103,7 +219,7 @@ fn connections_reject_the_wrong_transport_and_invalid_ssh_settings() {
     };
     let validation = invalid.validate().unwrap_err();
     assert_eq!(
-        Client::start_ssh(ssh, false, PathBuf::new(), invalid, || {}).err(),
+        Client::start_ssh(ssh, false, PathBuf::new(), invalid, None, || {}).err(),
         Some(validation),
     );
 }
@@ -159,7 +275,13 @@ fn losing_a_link_retires_the_send_and_only_admits_new_work_after_its_connected_n
     client
         .submit(
             1,
-            Command::Send(key.clone(), "Once".into(), Options::default(), Vec::new()),
+            Command::Send(
+                key.clone(),
+                "Once".into(),
+                Options::default(),
+                Vec::new(),
+                None,
+            ),
         )
         .unwrap();
     assert!(matches!(first.recv().unwrap(), (1, Command::Send(..))));

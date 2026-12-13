@@ -16,6 +16,8 @@ pub enum ActivityKind {
 pub struct Activity {
     pub kind: ActivityKind,
     pub label: String,
+    /// Short verb for a session row, when the full label needs more space.
+    pub compact: Option<&'static str>,
 }
 
 /// Activity belongs to a session, not to the most recently painted output chunk.
@@ -23,6 +25,7 @@ pub fn activity(session: &Session, needs_input: bool) -> Option<Activity> {
     if session.disconnected {
         return None;
     }
+    let mut compact = None;
     let (kind, label) = if session.stopping() {
         (ActivityKind::Stopping, "Stopping…".into())
     } else if needs_input {
@@ -32,19 +35,22 @@ pub fn activity(session: &Session, needs_input: bool) -> Option<Activity> {
     } else if session.conversation.working() {
         if session.conversation.retrying() {
             (ActivityKind::Retrying, "Retrying…".into())
-        } else if let Some(entry) = session
-            .conversation
-            .entries
-            .iter()
-            .rev()
-            .take_while(|e| e.kind() != EntryKind::User)
-            .find(|e| !e.complete() && !e.background())
-        {
+        } else if let Some(entry) = session.conversation.foreground_entry() {
             match entry.kind() {
                 EntryKind::Reasoning => (ActivityKind::Thinking, "Thinking…".into()),
-                EntryKind::Assistant => (ActivityKind::Responding, "Responding…".into()),
+                EntryKind::Assistant => {
+                    compact = Some("Replying…");
+                    (ActivityKind::Responding, "Responding…".into())
+                }
                 EntryKind::Tool => {
                     let name = tool_label(entry);
+                    compact = Some(match name {
+                        "Run" => "Running…",
+                        "Patch" => "Editing…",
+                        "Read" => "Reading…",
+                        "Search" => "Searching…",
+                        _ => "Using tool…",
+                    });
                     (
                         ActivityKind::Tool,
                         if name == "Run" {
@@ -54,7 +60,10 @@ pub fn activity(session: &Session, needs_input: bool) -> Option<Activity> {
                         },
                     )
                 }
-                EntryKind::Compaction => (ActivityKind::Working, "Compacting context…".into()),
+                EntryKind::Compaction => {
+                    compact = Some("Compacting…");
+                    (ActivityKind::Working, "Compacting context…".into())
+                }
                 _ => (ActivityKind::Working, "Working…".into()),
             }
         } else if !session.shells.is_empty() {
@@ -73,5 +82,12 @@ pub fn activity(session: &Session, needs_input: bool) -> Option<Activity> {
     } else {
         return None;
     };
-    Some(Activity { kind, label })
+    if kind == ActivityKind::Background {
+        compact = Some("Waiting on commands");
+    }
+    Some(Activity {
+        kind,
+        label,
+        compact,
+    })
 }

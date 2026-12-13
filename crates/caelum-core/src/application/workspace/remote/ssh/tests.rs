@@ -146,6 +146,102 @@ fn codex_and_opencode_share_one_ready_personal_checkout() {
 }
 
 #[test]
+fn saved_checkout_containers_reopen_at_the_project_or_workspace_child() {
+    use crate::application::{Event, Reply};
+
+    let mut app = Workspace::default();
+    let machine = save(&mut app, "Workbench", "dev@workbench");
+    let project = "/projects/caelum";
+    let id = app
+        .register_ssh_target(&machine, "/old/path", Provider::OpenCode, project)
+        .unwrap();
+    let scope = Workspace::personal_scope(&id, Provider::OpenCode);
+    let draft = app.new_session(scope.clone());
+    app.sessions[draft].draft = "keep my draft".into();
+    let another = save(&mut app, "Other", "dev@other");
+    let blank = app
+        .register_ssh_checkout(&another, "/old/path", Provider::Codex)
+        .unwrap();
+    let parent = "/Users/dev/.caelum/checkouts";
+    for key in [&id, &blank] {
+        let record = app.remote.saved.checkouts.get_mut(key).unwrap();
+        record.root = Some(parent.into());
+        record.source.repository = parent.into();
+    }
+    let mut restored = Workspace::default();
+    restored.enable_store("unused-in-reducer-test".into());
+    let (load, _) = restored.commands().pop().unwrap();
+    restored.apply(Event::Completed(
+        load,
+        Ok(Reply::Snapshot(Some(Box::new(app.snapshot())))),
+    ));
+
+    let root = checkout(&restored, &id)
+        .native_target()
+        .unwrap()
+        .checkout_root;
+    assert!(root.starts_with(&format!("{parent}/caelum-")));
+    assert_eq!(restored.ssh_checkout_at(&machine, &root), Some(id.as_str()));
+    assert_eq!(restored.ssh_source(&scope.project), Some(project));
+    assert!(restored
+        .sessions
+        .iter()
+        .any(|s| s.scope == scope && s.draft == "keep my draft"));
+    assert_eq!(
+        checkout(&restored, &blank)
+            .native_target()
+            .unwrap()
+            .checkout_root,
+        format!("{parent}/workspace")
+    );
+    assert!(restored
+        .register_ssh_checkout(&machine, parent, Provider::Codex)
+        .is_err());
+}
+
+#[test]
+fn a_saved_parent_and_child_share_the_existing_checkout_after_restore() {
+    use crate::remote::native::SshCheckoutSource;
+
+    let mut app = Workspace::default();
+    let machine = save(&mut app, "Workbench", "dev@workbench");
+    let project = "/projects/caelum";
+    let parent = "/Users/dev/.caelum/checkouts";
+    let leaf = SshCheckoutSource::Project(project.into()).leaf();
+    let root = format!("{parent}/{leaf}");
+    let child = app
+        .register_ssh_target(&machine, &root, Provider::Codex, project)
+        .unwrap();
+    let first = app.new_session(Workspace::personal_scope(&child, Provider::Codex));
+    app.sessions[first].draft = "original draft".into();
+    let old = app
+        .register_ssh_target(&machine, "/old/path", Provider::OpenCode, project)
+        .unwrap();
+    let scope = Workspace::personal_scope(&old, Provider::OpenCode);
+    let second = app.new_session(scope.clone());
+    app.sessions[second].draft = "draft from the picker".into();
+    app.home_select_project(scope.project);
+    let mut snapshot = app.snapshot();
+    let invalid = snapshot.remote.checkouts.get_mut(&old).unwrap();
+    invalid.root = None;
+    invalid.source.repository = parent.into();
+    snapshot.repair_ssh_checkout_parents();
+
+    let target = Workspace::personal_scope(&child, Provider::OpenCode);
+    assert_eq!(snapshot.remote.checkouts.len(), 1);
+    assert!(snapshot.remote.checkouts[&child].opencode_runner);
+    assert_eq!(snapshot.remote.ssh_sources[&child].project, project);
+    assert_eq!(
+        snapshot.remote.ssh_checkout_at(&machine, &root),
+        Some(child.as_str())
+    );
+    assert_eq!(snapshot.home.project.as_ref(), Some(&target.project));
+    assert_eq!(snapshot.sessions[first].draft, "original draft");
+    assert_eq!(snapshot.sessions[second].draft, "draft from the picker");
+    assert_eq!(snapshot.sessions[second].scope, target);
+}
+
+#[test]
 fn roots_are_independent_across_machines_and_same_named_directories() {
     let mut app = Workspace::default();
     let first = save(&mut app, "First", "first");
@@ -169,6 +265,52 @@ fn roots_are_independent_across_machines_and_same_named_directories() {
     assert_eq!(app.remote.saved.checkouts.len(), 4);
     assert_eq!(checkout(&app, &ids[0]).source.project, project_key(&ids[0]));
     assert!(app.commands().is_empty());
+}
+
+#[test]
+fn project_targets_are_exact_per_host_and_survive_restart_and_repair() {
+    let mut app = Workspace::default();
+    let first = save(&mut app, "First", "first");
+    let second = save(&mut app, "Second", "second");
+    let project = "/repos/a/work";
+    let other = "/repos/b/work";
+    let a = app
+        .register_ssh_target(&first, "/srv/a", Provider::OpenCode, project)
+        .unwrap();
+    let child = app
+        .register_ssh_worktree(&project_key(&format!("{a}/opencode")), "/srv/feature")
+        .unwrap();
+    assert_eq!(child.provider, Provider::OpenCode);
+    app.register_ssh_target(&first, "/srv/a", Provider::Codex, project)
+        .unwrap();
+    let b = app
+        .register_ssh_target(&first, "/srv/b", Provider::Codex, other)
+        .unwrap();
+    let c = app
+        .register_ssh_target(&second, "/srv/a", Provider::Codex, project)
+        .unwrap();
+    let saved = serde_json::to_string(&app.snapshot().remote).unwrap();
+    let mut restored = Workspace::default();
+    restored.remote.saved = serde_json::from_str(&saved).unwrap();
+    assert_eq!(
+        restored.ssh_source(&project_key(&format!("{a}/opencode"))),
+        Some(project)
+    );
+    assert_eq!(restored.ssh_target(&first, project), Some(a.as_str()));
+    assert_eq!(restored.ssh_source(&child.project), Some(project));
+    assert_eq!(restored.ssh_target(&first, other), Some(b.as_str()));
+    assert_eq!(restored.ssh_target(&second, project), Some(c.as_str()));
+    assert_eq!(restored.ssh_target(&second, other), None);
+    restored
+        .register_ssh_target(&first, "/srv/b", Provider::Codex, project)
+        .unwrap();
+    assert_eq!(restored.ssh_target(&first, project), Some(b.as_str()));
+    assert_eq!(restored.ssh_source(&project_key(&a)), None);
+    assert_eq!(restored.ssh_checkout_at(&first, "/srv/a"), Some(a.as_str()));
+    assert_eq!(restored.ssh_target(&first, other), None);
+    restored.forget_ssh_machine(&first).unwrap();
+    assert_eq!(restored.remote.saved.ssh_sources.len(), 1);
+    assert_eq!(restored.ssh_target(&second, project), Some(c.as_str()));
 }
 
 #[test]

@@ -18,18 +18,18 @@ pub struct State {
 
 /// Schedules a 1-second wakeup only while a visible elapsed time is ticking.
 pub fn poll(live: &mut crate::live::Live, tx: &mut rune::Tx) -> bool {
-    if live.panels.screen != crate::panels::Screen::Conversation || live.base_obscured() {
+    if live.base_obscured() {
         live.task_rail.last_tick_second = None;
         return false;
     }
     let mut active = false;
-    if let Some(index) = live.app.selected {
+    if live.panels.screen == crate::panels::Screen::Conversation
+        && let Some(index) = live.app.selected
+    {
         active |= is_ticking(live, index);
     }
-    if let Some(crate::split::SecondaryPane::Session(index)) = live.split.visible_secondary()
-        && live.split.is_visible(live.window_width.get())
-    {
-        active |= is_ticking(live, *index);
+    if let Some(index) = live.secondary_session() {
+        active |= is_ticking(live, index);
     }
     if !active {
         live.task_rail.last_tick_second = None;
@@ -117,10 +117,11 @@ pub fn task_rail(s: &Workspace, k: &Kit, index: usize, padding: f32, split: bool
         .py(1.0)
         .radius(4.0)
         .fill(k.c.layer_03);
-    let title = text(summary_title)
+    let title = text(&summary_title)
         .font(k.ty.small_medium)
         .color(k.c.text_base)
         .truncate()
+        .help_when_truncated(summary_title)
         .grow(1.0)
         .min_w(0.0);
     let elapsed = active_elapsed.map(|value| text(value).font(k.ty.mono).color(k.c.text_faint));
@@ -187,14 +188,10 @@ pub fn task_rail(s: &Workspace, k: &Kit, index: usize, padding: f32, split: bool
             .child(progress)
             .child(disclosure)
     };
-    let header_trigger = k
-        .interactive(header)
+    let header_trigger = ui::inline_action(header, k)
         .key(format!("{prefix}-task-rail-toggle-{index}"))
-        .role("button")
         .label(format!("Task rail: {done} of {total} done"))
         .expanded(expanded)
-        .focusable(true)
-        .focus_ring(1.5, 0.0, k.c.border_focus)
         .on_press(move |s: &mut Workspace| {
             let l = live_mut(s);
             if !l.task_rail.expanded.remove(&index) {
@@ -236,7 +233,7 @@ pub fn task_rail(s: &Workspace, k: &Kit, index: usize, padding: f32, split: bool
         }));
 
     let mut card = ui::card(k)
-        .max_w(840.0)
+        .max_w(crate::theme::READING_WIDTH)
         .gap(6.0)
         .padding(10.0)
         .child(header);

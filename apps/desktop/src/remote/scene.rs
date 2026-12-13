@@ -140,6 +140,20 @@ pub(crate) fn scene(s: &mut Workspace, name: &str) {
             c.thread.provider = VmProvider::OpenCode;
         }
         "remote-trace" => trace::setup(&mut c),
+        "remote-work" => {
+            trace::setup(&mut c);
+            c.thread.lines.insert(
+                2,
+                Line {
+                    key: Some("route".into()),
+                    tool_detail: Some("src/routes.rs".into()),
+                    ..Line::new(Speaker::Tool(ToolState::Complete), "Read")
+                },
+            );
+            c.thread
+                .lines
+                .push(Line::new(Speaker::Codex, "The health check test passed."));
+        }
         "remote-model-draft" => {
             use caelum_protocol::{ProviderChoice, ProviderModelChoice};
             c.thread = Thread::default();

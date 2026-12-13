@@ -112,6 +112,24 @@ fn background_streams_land_immediately_without_invalidating_unchanged_rows() {
 }
 
 #[test]
+fn background_reasoning_to_reply_repaints_once_per_phase() {
+    let provider = Provider::Codex;
+    let mut state = state(provider);
+    let l = state.live.as_mut().unwrap();
+    let thought = || {
+        event(
+            provider,
+            "item/reasoning/summaryTextDelta",
+            json!({"threadId":"background","itemId":"thought","delta":"thinking","_created":1000}),
+        )
+    };
+    assert!(l.apply_events([thought()]));
+    assert!(!l.apply_events([thought()]));
+    assert!(l.apply_events([delta(provider, "background", "reply")]));
+    assert!(!l.apply_events([delta(provider, "background", " continues")]));
+}
+
+#[test]
 fn background_unread_retry_and_title_changes_invalidate_the_view() {
     for provider in Provider::ALL {
         let mut state = state(provider);
@@ -281,6 +299,32 @@ fn bundled_history_and_selected_updates_invalidate_mixed_streams() {
             .iter()
             .any(|e| e.text == "first second third fourth")
     );
+}
+
+#[test]
+fn idle_parent_only_refreshes_while_subagent_timers_are_shown() {
+    let mut rt = live_runtime_size((800., 620.));
+    rt.update(|s, _| {
+        s.live.as_mut().unwrap().fixture = true;
+        crate::subagents::scene(s, "mixed");
+    });
+    advance(&mut rt, 0.5);
+    assert!(!rt.state.live.as_ref().unwrap().app.sessions[0].working());
+    for toggle in [
+        "subagents-composer-toggle",
+        "subagent-0-batch-opencode-tool-explore",
+    ] {
+        click(&mut rt, toggle);
+        advance(&mut rt, 0.5);
+        let before = rt.stats.commits;
+        advance(&mut rt, 1.1);
+        assert!(rt.stats.commits > before, "{toggle}");
+        click(&mut rt, toggle);
+        advance(&mut rt, 1.2);
+        let after = rt.stats.commits;
+        advance(&mut rt, 1.1);
+        assert_eq!(rt.stats.commits, after, "{toggle}");
+    }
 }
 
 #[test]
@@ -477,7 +521,7 @@ fn visible_split_pane_streaming_requests_animated_commits() {
     assert!(l.apply_events([delta(Provider::Codex, "background", "Split chunk ")]));
     assert!(l.stream_progressed(&before, false));
 
-    crate::panels::open_detail(l, crate::panels::Screen::Shells);
+    crate::panels::open_detail(l, crate::panels::Screen::Worktrees);
     l.poll(&mut tx);
     assert!(!l.app.conversation_hidden);
     let before = l.stream_snapshot();

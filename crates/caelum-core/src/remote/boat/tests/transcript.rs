@@ -49,7 +49,11 @@ fn typed_public_summaries_update_independently_of_text_and_never_fall_back_to_pr
 async fn opening_a_saved_call_reads_only_its_event_and_bounds_text_without_persisting_payloads() {
     let (server, boat) = fixture().await;
     let target = agent_target();
-    let call = json!({"use":{"id":"c.1","name":"Bash","input":{"command":"cargo test --example transient-command"}},"result":{"tool_use_id":"c.1","is_error":true,"content":[{"type":"image","data":"not text"},{"type":"text","text":format!("transient-output {}","界".repeat(7000))}]}});
+    let call = json!({"use":{"id":"c.1","name":"Bash","input":{"command":"cargo test --example transient-command"}},"result":{"tool_use_id":"c.1","is_error":true,"content":[
+        {"type":"image","data":"not text"},
+        {"type":"text","text":r#"{"type":"tool.execution","message":"model diagnostic"}"#},
+        {"type":"text","text":format!("transient-output {}","界".repeat(7000))}
+    ]}});
     let event = json!({"id":"response.1","type":"response","taskId":"p","conversationId":"chat","data":{"tools":[call]}});
     let mut thread = Thread::default();
     for l in events::lines(
@@ -132,7 +136,10 @@ async fn a_call_without_an_id_requires_its_named_slot_and_displays_command_strea
         target.root.as_deref(),
         None,
     );
-    let source = lines.pop().unwrap().tool_source.unwrap();
+    let failed = lines.pop().unwrap();
+    assert_eq!(failed.speaker, Speaker::Tool(ToolState::Failed));
+    assert_eq!(lines[0].speaker, Speaker::Tool(ToolState::Complete));
+    let source = failed.tool_source.unwrap();
     for reordered in [false, true] {
         let calls = if reordered {
             json!([shell, read])

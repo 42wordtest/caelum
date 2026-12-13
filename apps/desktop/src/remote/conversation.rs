@@ -8,7 +8,7 @@ use crate::{
 use caelum_core::remote::{Checkout, Job, Thread, Turn};
 use rune::{El, Key, ScrollPos, TextEdit, TextStyle, Tx, col, icon, row, text_input};
 use rune_kit::{ButtonVariant, Kit};
-use std::{cell::Cell, rc::Rc};
+use std::{cell::Cell, collections::HashSet, rc::Rc};
 
 #[derive(Default)]
 pub(super) struct Editors {
@@ -17,8 +17,10 @@ pub(super) struct Editors {
     draft: TextEdit,
     recovery: TextEdit,
     pub(super) reading: Rc<Cell<ScrollPos>>,
+    pub(super) far_from_bottom: bool,
     draft_scroll: Rc<Cell<ScrollPos>>,
     pub(super) summary: Option<String>,
+    pub(super) open_work: HashSet<String>,
 }
 
 pub(crate) fn focus(l: &mut Live) {
@@ -40,7 +42,9 @@ pub(super) fn set_focus(l: &mut Live, focused: bool) {
 }
 
 pub(super) fn restore(l: &mut Live, tx: &mut Tx) -> bool {
-    if l.panels.placement(l.window_width.get()) == Some(crate::panels::Placement::Page) {
+    if l.panels.screen != crate::panels::Screen::Remote
+        || l.panels.placement(l.window_width.get()) == Some(crate::panels::Placement::Page)
+    {
         return l.remote.mounted.take().is_some();
     }
     let next = l.app.remote.saved.selected.as_ref().and_then(|id| {
@@ -61,10 +65,16 @@ pub(super) fn restore(l: &mut Live, tx: &mut Tx) -> bool {
         if previous.is_none_or(|(owner, _)| owner != key) {
             let p = e.reading.get();
             let region = format!("remote-transcript-{key}");
-            if p.offset[1] >= p.max[1] - 1.0 {
-                tx.scroll_to_bottom_instant(region);
-            } else {
+            if p.offset[1] < p.max[1] - 1.0 {
                 tx.scroll_to_y(region, p.offset[1]);
+            } else if l
+                .app
+                .selected_feed_session()
+                .as_ref()
+                .and_then(|id| l.catchup.get(id))
+                .is_none_or(|mark| mark.reached)
+            {
+                tx.scroll_to_bottom_instant(region);
             }
         }
         if dock == Dock::Draft {
@@ -181,7 +191,7 @@ pub(super) fn view(
         .child(
             row()
                 .w_full()
-                .max_w(840.0)
+                .max_w(crate::theme::READING_WIDTH)
                 .px(padding)
                 .h(42.0)
                 .gap(7.0)
@@ -337,14 +347,12 @@ pub(super) fn view(
                 } else {
                     "Choose Pi or Codex to start this VM conversation.".into()
                 }
-            } else if c.ssh_machine_id().is_some() {
-                format!("Message {provider} on this machine…")
             } else {
-                format!("Message {provider} on this VM…")
+                format!("Message {provider}…")
             },
             k.c.text_muted,
         )
-        .help("Enter to send · Shift+Enter for a new line")
+        .description("Enter to send · Shift+Enter for a new line")
         .color(k.c.text_base)
         .selection_color(k.selection())
         .w_full()
@@ -420,7 +428,8 @@ pub(super) fn view(
             )
             .on_press_tx(move |s, tx| send(s, tx, &owner))
             .build_composer_action(k)
-            .key("remote-send"),
+            .key("remote-send")
+            .help("Send message · Enter\nShift+Enter for a new line"),
         );
     }
     let draft_scroll = editors.draft_scroll.clone();

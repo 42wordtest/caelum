@@ -38,6 +38,9 @@ class Handler(BaseHTTPRequestHandler):
                 return
             requests.append(f'{self.command} {path}')
             state = dict(config)
+        if state.get('fail_request') == f'{self.command} {path}':
+            self.reply(state['failure'], state.get('failure_status', 404))
+            return
         session = {
             'id': state.get('id', 'ses_read'),
             'title': 'Saved session',
@@ -111,7 +114,8 @@ class Handler(BaseHTTPRequestHandler):
         elif path in ['/api/form', '/api/shell', '/api/session/ses_read/inbox', '/api/session/ses_read/diff']:
             self.reply({'data': []})
         elif path == '/api/shell/sh_read':
-            self.reply({'data': {'metadata': {'sessionID': 'ses_read'}}})
+            self.reply({'data': {'id': 'sh_read', 'status': 'running',
+                                 'metadata': {'sessionID': 'ses_read'}, **state.get('shell', {})}})
         elif path == '/api/shell/sh_read/output':
             self.reply({'data': {'output': 'tool output', 'size': 11}})
         elif path == '/api/session/ses_read/generate':

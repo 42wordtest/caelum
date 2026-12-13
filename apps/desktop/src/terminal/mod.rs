@@ -5,7 +5,7 @@ mod session;
 mod shell;
 
 pub(crate) use keys::encode;
-pub(crate) use screen::{CELL_H, ScreenView};
+pub(crate) use screen::{CELL_H, Cells, screen};
 pub(crate) use session::{MAX_COLS, MAX_ROWS, PtySession, Spawn};
 
 use caelum_core::application::Workspace as Application;

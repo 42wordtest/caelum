@@ -2,6 +2,42 @@ use crate::{Workspace, panels, settings};
 use caelum_core::application::Provider;
 use serde_json::json;
 
+pub(super) fn agent_defaults(l: &mut crate::live::Live) {
+    l.app
+        .set_installed_providers(vec![Provider::OpenCode, Provider::Antigravity]);
+    l.app.preferences.default_provider = Provider::OpenCode;
+    l.panels.settings_provider = Provider::OpenCode;
+    let mut scope = l.app.sessions[0].scope.clone();
+    scope.provider = Provider::OpenCode;
+    l.app.edit_provider_options(&scope, |options| {
+        options.model = Some("openai/gpt-6-luna".into());
+        options.effort = Some("xhigh".into());
+        options.agent = Some("build".into());
+    });
+    let efforts = ["low", "medium", "high", "xhigh", "max"].map(|id| json!({"id":id,"name":id}));
+    let subagents = [
+        ("General", "deepseek/flash", "max"),
+        ("Explore", "deepseek/flash", "max"),
+        ("Orchestrator", "openai/gpt-6.3-astra", "xhigh"),
+    ].map(|(name, model, effort)| {
+        json!({"id":name.to_lowercase(), "name":name, "model":model, "effort":effort})
+    });
+    l.app.choices.insert(
+        scope,
+        serde_json::from_value(json!({
+            "models": [
+                {"id":"openai/gpt-6-luna", "name":"GPT-6 Luna", "efforts":efforts},
+                {"id":"deepseek/flash", "name":"DeepSeek V4.1 Flash 1017", "efforts":efforts},
+                {"id":"openai/gpt-6.3-astra", "name":"GPT-6.3 Astra", "efforts":efforts}
+            ],
+            "agents": [{"id":"build", "name":"Build"}, {"id":"plan", "name":"Plan"}],
+            "subagents": subagents,
+            "defaultModel": "openai/gpt-6-luna"
+        }))
+        .unwrap(),
+    );
+}
+
 pub(super) fn scene(state: &mut Workspace, name: &str) {
     let l = state.live.as_mut().unwrap();
     l.app.sessions[0].scope.provider = Provider::OpenCode;

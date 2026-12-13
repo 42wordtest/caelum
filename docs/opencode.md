@@ -2,6 +2,8 @@
 
 Caelum integrates with the local OpenCode v2 server API and `/api/event` SSE stream. It attaches to a healthy registered background service so sessions running in other OpenCode clients update live. If no healthy service is available, it starts an owned `opencode serve` process per project, bound to `127.0.0.1` on an available local port.
 
+On a [personal SSH machine](remote-machines.md#opencode-on-a-personal-machine), Caelum reuses or starts the SSH user’s shared OpenCode v2 service. Install OpenCode and sign in on that machine. Caelum connects over SSH and leaves the service running when you disconnect.
+
 Session operations validate the current session ID and checkout from fresh
 metadata. Activity is fetched separately for history, resume, session lists and
 busy-state checks. Ownership-only operations such as prompts, cancellation,
@@ -40,39 +42,49 @@ verified staged boundary. If a revert is already staged, or commit is
 interrupted, inspect it in OpenCode and commit or clear it before retrying.
 Export follows the message endpoint's opaque cursors to the oldest record.
 
-Waiting activity uses `/api/shell`, filtering running commands by `metadata.sessionID` after validating session ownership. This works with OpenCode 2.2.1 and does not require the newer experimental job endpoint. The selected session and sessions with known running commands refresh on shell/tool/execution events and focus while the app is visible.
+Waiting activity uses `/api/shell`, filtering running commands by
+`metadata.sessionID` after validating session ownership. This works with
+OpenCode 2.2.1 without the experimental job endpoint. While the window is
+active, Caelum checks sessions with running commands every ten seconds to
+catch missed completions, even when their logs are collapsed.
 
-The persistent composer strip offers per-command output and Stop. The adapter checks
+Expand a background command above the draft to read its log in place. The adapter checks
 ownership with `GET /api/shell/{id}`, reads a tail of at most 12,000 bytes through
-`GET /api/shell/{id}/output` and stops with `DELETE /api/shell/{id}`. Expanded output
-refreshes every two seconds. Stop uses a control worker and retains cached output if
-its final read fails. Completion/Stop removes live caches; late lists and reads cannot
-restore a finished command. At most 64 output tails are cached per checkout.
+`GET /api/shell/{id}/output` and stops with `DELETE /api/shell/{id}`. Only the open
+log in the active composer refreshes every two seconds. Stop uses a control worker
+and retains cached output if its final read fails. Completion/Stop removes live
+caches; late lists and reads cannot restore a finished command. At most 64 output
+tails are cached per checkout.
 
 Tool-launched background completions arrive as synthetic messages tagged
 `source: shell`. Live events and restored history render these as expandable
-command results with output, Copy, and exit status. An open output reader switches
-to the final transcript output when the running command's cache is retired.
+command results with output, Copy, and exit status. If a command disappears
+from the running list or OpenCode returns a matching shell-not-found error,
+Caelum stops polling it, keeps the last output and checks the latest page of
+session history once. The log shows **Exit unknown** until a result confirms
+the outcome. Final output replaces the cached text when available.
 
 Subagent calls appear as task disclosures. Expand the task name to peek at the
 child's latest exchange or pending question without leaving the parent. Its
 prompt and result can be copied independently. Collapse the row, or press Escape
 while its heading is focused, to return to reading.
-Background launch acknowledgements remain running until the provider's tagged
-completion report arrives. Live reports and restored history finish the original
-task without duplicating its output; older reports cannot finish a newer follow-up.
-The composer and sidebar indicate outstanding subagents while the parent waits.
-While subagents are active, a docked strip above the composer shows live progress.
-A single active subagent with no successful siblings appears as a flat row with its
-task description and status, **Stop** while it runs, and **Inspect**; **Inspect**
-opens the **Subagents** drawer. Two or more active tasks, or successful tasks
-alongside active ones, keep the summary row with expand/collapse, **Inspect all**,
-and **Stop all** while any task is running.
-The drawer lets you filter by status, search by task/agent/model, peek at child
-output, stop a running subagent, or jump straight to a child needing input. **Open
-session** resumes the child in its captured checkout, preserving the parent draft;
-the child offers **Back to parent session**. Child history is loaded on demand
-through the normal scoped resume path.
+Caelum stops the timer when OpenCode reports that the child finished, even if
+the result is still in the parent's inbox. After a reconnect, opening the child
+can recover a missed completion from its history. Follow-ups that share a child
+show the result once, and an older result cannot stop a newer run.
+
+Click a task name above the draft to visit its conversation in the parent’s tab.
+A single running task has **Stop** and **Inspect** actions. For a group, expand
+the [counts above the draft](design/previews/rune-light-thread-subagents-expanded-small.png)
+to see every active task. Questions and approvals come first. Scroll the list
+independently of the queue and draft. **Stop all** and **Inspect all** stay in
+the heading. With focus in the list, press Escape to collapse it.
+
+In the drawer, filter by status, search by task, agent or model, and preview
+child output. Choose **Respond** for a question or approval, or **Open thread**
+to load the child’s history from the original checkout. Use **Back** to return
+to the parent and its draft. Restarting Caelum restores the parent tab, even if
+you were viewing a nested subagent.
 
 ![A child conversation expanded beneath its parent prompt](design/previews/rune-dark-subagent-peek-small.png)
 
@@ -85,6 +97,22 @@ through the normal scoped resume path.
 Service discovery reads `${XDG_STATE_HOME:-~/.local/state}/opencode/service.json`, verifies the loopback endpoint's readiness, PID, and version through `/api/info`, and uses the registered Basic authentication password when present. The shared service remains running when Caelum closes. An explicitly configured executable uses an owned server instead.
 
 OpenCode's managed v2 server always uses Basic authentication: when `OPENCODE_SERVER_PASSWORD` is unset, the CLI generates a random password and prints it during startup. Caelum captures that startup password privately and authenticates using OpenCode's default `opencode` username. If `OPENCODE_SERVER_PASSWORD` is set for Caelum, the managed server inherits and reuses it instead. You do not need to configure a password manually. Authentication failures and HTTP/API errors appear in the relevant session or provider surface.
+
+### Code Mode
+
+OpenCode exposes [Code Mode](https://opencode.ai/docs/tools/#execute) through
+`execute`. Caelum's Orchestrator preset inherits that permission while denying
+shell commands, edits and recursive delegation. Loading the agent picker
+respects existing agent definitions.
+
+Older presets added `{"action":"execute","resource":"*","effect":"deny"}` to
+`agents.orchestrator.permissions` in the global `opencode.json(c)`. To restore
+Code Mode for that agent, remove just that rule. The setting is shared with
+other OpenCode clients.
+
+On OpenCode 2.5.1, the `agent()` and `llm()` JavaScript helpers require a
+separate opt-in: set `codemode_agents` to `true` in the existing `experimental`
+object. Use `/reload` in OpenCode to reload the plugin.
 
 ## Protocol behavior
 
@@ -103,7 +131,7 @@ Type `$` in the Home or session composer to choose an OpenCode skill for the act
 - `/api/event` streams native server events. Caelum waits for the first stream frame before loading snapshots or sending prompts. Text, reasoning, and tool lifecycle events retain stable identities and their original order; text and reasoning ordinals are scoped by message and fragment kind. Thinking appears in expandable Markdown with a compact preview.
 - History pages retain native message content, tool input/output, errors, timing, and current session activity. The initial message page uses `order=desc`; subsequent pages use only the opaque cursor and limit. The desktop refreshes the selected session on focus, selection, and periodically to recover missed events, reconciling snapshots with any newer live updates.
 - The composer outline pulses throughout thinking, responses, tool calls, and retries, with a static cue for required approvals. Running tools show elapsed time. A completed model step does not end the session's working state, and reduced-motion preferences disable the pulse.
-- Available models, model-specific effort variants, primary agents and subagent profiles come from `/api/model` and `/api/agent`; `/api/model/default` resolves the default model. In **Settings → Providers → OpenCode**, **Subagent models** routes OpenCode subagents (such as `explore` and `general`) to a separate model by updating `agents.<id>.model` in the active OpenCode global config file and calling `/api/location/reload` (including over SFTP on Boat OpenCode VMs). New-session model, effort and agent selections are passed together to session creation, avoiding an unnecessary effort-switch history item before the first prompt. Pending model and effort selections in existing sessions are applied through `/api/session/{sessionID}/model` before the next prompt, with effort encoded as `model.variant`. Default effort omits the variant; switching models resets it. Failed submissions retain selections and the draft for retry. Model-selection events and history refreshes keep the configured model and effort current across clients. Prompts carry a client message ID so optimistic messages reconcile with persisted history.
+- Available models, model-specific effort variants, primary agents and subagent profiles come from `/api/model` and `/api/agent`; `/api/model/default` resolves the default model. In **Settings → Providers → OpenCode → Subagents**, you can choose a separate model and effort for each subagent, such as `explore` or `general`. Caelum updates `agents.<id>.model` in the active OpenCode global config file and calls `/api/location/reload` (including over SFTP on Boat OpenCode VMs). New-session model, effort and agent selections are passed together to session creation, avoiding an unnecessary effort-switch history item before the first prompt. Pending model and effort selections in existing sessions are applied through `/api/session/{sessionID}/model` before the next prompt, with effort encoded as `model.variant`. Default effort omits the variant; switching models resets it. Failed submissions retain selections and the draft for retry. Model-selection events and history refreshes keep the configured model and effort current across clients. Prompts carry a client message ID so optimistic messages reconcile with persisted history.
 - Execution failures appear as session-owned, dismissible notices with readable messages and **Copy details** for the original provider error. New submissions, provider retries and resumed responses clear the notice; stale events and history reads cannot restore a superseded failure. A failure pauses queued work until explicit resume. ChatGPT token-sharing connections can reject effort-switch history with `subscription_sharing_unsupported_capability`; affected sessions may require a fresh session with the desired model and effort selected before its first prompt, or an API-key connection configured in OpenCode.
 - `permission.asked` events are shown inline in the requesting session. **Allow once** maps to OpenCode's `once` decision; denial maps to `reject`. Caelum never sends the `always` decision.
 - Owned server processes are registered for application shutdown and restarted on the next provider request after an SSE disconnect. Reconnecting to a shared service rediscovers its current registration.

@@ -699,11 +699,7 @@ fn opencode_message(message: &Value) -> Vec<Entry> {
                         }
                         entry.input = display(&state["input"]);
                         entry.media = super::presentation::media(&state["content"]);
-                        entry.output = if state["error"].is_null() {
-                            text_content(&state["content"])
-                        } else {
-                            display(&state["error"])
-                        };
+                        entry.output = text_content(&state["content"]);
                         subagents::tool(&mut entry);
                         Some(entry)
                     } else {

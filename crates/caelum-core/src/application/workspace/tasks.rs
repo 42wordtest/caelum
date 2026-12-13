@@ -1,6 +1,7 @@
 use super::{Pending, Workspace};
 use crate::application::{Command, Provider, Reply, Scope, Task, TaskReply};
 
+#[derive(Clone, Copy)]
 pub enum WorktreeDestination {
     Session(Provider),
     Background(Provider),
@@ -9,6 +10,17 @@ pub enum WorktreeDestination {
 
 impl Workspace {
     pub fn task(&mut self, task: Task) {
+        if let Task::Shell {
+            project,
+            session,
+            id,
+            ..
+        } = &task
+        {
+            if self.shell_owner(project, session, id).is_none() {
+                return;
+            }
+        }
         if matches!(task, Task::Updates) && !self.services.updater.can_check() {
             return;
         }
@@ -65,7 +77,7 @@ impl Workspace {
                 return;
             }
         }
-        if let Task::RemoveWorktree { path, project } = &task {
+        if let Task::RemoveWorktree { path, project, .. } = &task {
             if self.worktree_lifecycle.guard.is_reserved(path) {
                 self.services
                     .checkouts
@@ -109,7 +121,8 @@ impl Workspace {
             if matches!(
                 task,
                 Task::Diff { .. } | Task::File { .. } | Task::Directory { .. }
-            ) {
+            ) || matches!(&task, Task::Image { source, .. } if crate::images::is_raster_path(source))
+            {
                 self.refresh_after.insert(task.slot(), task);
             }
             return;
@@ -161,11 +174,12 @@ impl Workspace {
                 path: path.clone(),
             });
         }
+        // Open images refresh in place. Closed images must be read again on reopen.
+        self.services.images.retain(|(owner, path), _| {
+            owner != project || !crate::images::is_raster_path(path) || checkout.tabs.contains(path)
+        });
         for path in &checkout.tabs {
-            tasks.push(Task::File {
-                project: project.into(),
-                path: path.clone(),
-            });
+            tasks.push(Task::file_preview(project, path));
         }
         for path in checkout.directories.keys().filter(|p| !p.is_empty()) {
             tasks.push(Task::Directory {
@@ -204,14 +218,43 @@ impl Workspace {
         self.launches.remove(&request);
     }
 
+    fn open_created_worktree(&mut self, path: &str, destination: WorktreeDestination) {
+        match destination {
+            WorktreeDestination::Session(provider) => {
+                if self.native_checkout(path).is_some() {
+                    self.new_session(Scope {
+                        project: path.into(),
+                        provider,
+                    });
+                } else {
+                    self.launch_project(path.into(), provider);
+                }
+            }
+            WorktreeDestination::Background(provider) => {
+                self.new_background_session(Scope {
+                    project: path.into(),
+                    provider,
+                });
+            }
+            WorktreeDestination::Home(_) => self.home_select_project(path.into()),
+        }
+    }
+
     pub fn open_file(&mut self, project: String, path: String) {
         let checkout = self.services.checkouts.entry(project.clone()).or_default();
         if !checkout.tabs.contains(&path) {
             checkout.tabs.push(path.clone());
         }
         checkout.selected_file = Some(path.clone());
-        if !checkout.files.contains_key(&path) {
-            self.task(Task::File { project, path });
+        let task = Task::file_preview(&project, &path);
+        let needs_read = match task {
+            Task::Image { .. } => {
+                !self.services.images.contains_key(&(project, path)) && !self.services.busy(&task)
+            }
+            _ => !checkout.files.contains_key(&path),
+        };
+        if needs_read {
+            self.task(task);
         }
     }
 
@@ -221,12 +264,9 @@ impl Workspace {
                 .services
                 .checkouts
                 .get(&project)
-                .and_then(|c| c.selected_file.clone())
+                .and_then(|c| c.selected_file.as_deref())
             {
-                self.task(Task::File {
-                    project: project.clone(),
-                    path,
-                });
+                self.task(Task::file_preview(&project, path));
             }
             self.task(Task::Directory {
                 project,
@@ -242,58 +282,49 @@ impl Workspace {
         task: Task,
         result: Result<Reply, String>,
     ) {
-        let launch = self.launches.remove(&request);
+        let launch = self
+            .launches
+            .remove(&request)
+            .filter(|(destination, navigation)| {
+                *navigation == self.navigation && !self.closed_since(task.project(), request)
+                    && !matches!(destination, WorktreeDestination::Home(g) if *g != self.home.generation())
+            })
+            .map(|(destination, _)| destination);
         if !self.services.current(request, &task) {
             self.release_worktree_prune_guard(&task);
             self.services
                 .complete(request, &task, Err("Superseded request".into()));
             return;
         }
+        let refresh = self.refresh_after.remove(&task.slot());
+        if let Some(next @ Task::Image { .. }) = refresh {
+            // An invalidated read cannot supply an attachable snapshot or a current error.
+            self.services.finish_slot(&task, request);
+            self.task(next);
+            return;
+        }
         let result = result.and_then(|r| {
-            if let Reply::Task(r) = r {
-                Ok(r)
-            } else {
-                Err("Unexpected workspace response".into())
+            let Reply::Task(reply) = r else {
+                return Err("Unexpected workspace response".into());
+            };
+            if let (
+                Task::CreateWorktree { project, .. },
+                TaskReply::SshWorktree(root),
+                Some(destination),
+            ) = (&task, &reply, launch)
+            {
+                let scope = self.register_ssh_worktree(project, root)?;
+                self.open_created_worktree(&scope.project, destination);
             }
+            Ok(reply)
         });
         self.note_worktree_completion(&task, &result);
         if let Ok(TaskReply::Preferences(settings)) = &result {
             self.preferences = settings.as_ref().clone();
         }
-        if let (
-            Task::Shell {
-                project,
-                session,
-                id,
-                stop: true,
-            },
-            Ok(TaskReply::Shell(output)),
-        ) = (&task, &result)
-        {
-            let output = if output.is_empty() {
-                self.services
-                    .checkouts
-                    .get(project)
-                    .and_then(|c| c.shell_output.get(&(session.clone(), id.clone())))
-                    .unwrap_or(output)
-            } else {
-                output
-            };
-            for owner in self.sessions.iter_mut().filter(|s| {
-                s.scope.provider == Provider::OpenCode
-                    && s.scope.project == *project
-                    && s.remote_id.as_deref() == Some(session)
-            }) {
-                if let Some(shell) = owner.shells.iter().find(|s| s.id == *id) {
-                    owner.conversation.apply(Provider::OpenCode, "session.shell.ended", &serde_json::json!({
-                        "shell": {"id":id,"command":shell.command,"status":"killed","time":{"started":shell.started_at,"completed":crate::application::presentation::now()}},
-                        "output":{"output":output}
-                    }));
-                }
-                owner.shells.retain(|s| s.id != *id);
-                owner.shell_revision += 1;
-                owner.revision += 1;
-            }
+        if matches!(task, Task::Shell { .. }) {
+            self.complete_shell(request, &task, result);
+            return;
         }
         if let Ok(TaskReply::Git(_, updates)) = &result {
             for update in updates {
@@ -305,6 +336,23 @@ impl Workspace {
         {
             self.attach_check_logs_to_child(url, head, logs);
         }
+        if let (
+            Task::RemoveWorktree {
+                project,
+                path,
+                discard: None,
+            },
+            Ok(TaskReply::WorktreeChanges(changes)),
+        ) = (&task, &result)
+        {
+            if changes.path == *path
+                && self.project_is_open(project)
+                && !self.closed_since(project, request)
+            {
+                self.worktree_discards
+                    .push_back((request, project.clone(), changes.clone()));
+            }
+        }
         if let Ok(TaskReply::Worktree(worktree)) = &result {
             if let Task::CreateWorktree { project, .. } = &task {
                 self.managed_worktrees.insert(worktree.path.clone());
@@ -315,32 +363,14 @@ impl Workspace {
                 self.refresh_project_config(&worktree.project.path);
                 self.handle_created_worktree_setup(&root, &worktree.project.path);
                 if !self.complete_ci_fix_worktree(request, worktree) {
-                    if let Some((destination, _)) = launch.filter(|(_, navigation)| {
-                        *navigation == self.navigation && !self.closed_since(project, request)
-                    }) {
+                    if let Some(destination) = launch {
                         let path = &worktree.project.path;
                         if !matches!(destination, WorktreeDestination::Session(_))
                             && !self.projects.iter().any(|p| &p.path == path)
                         {
                             self.projects.push(worktree.project.clone());
                         }
-                        match destination {
-                            WorktreeDestination::Session(provider) => {
-                                self.launch_project(path.clone(), provider);
-                            }
-                            WorktreeDestination::Background(provider) => {
-                                self.new_background_session(Scope {
-                                    project: path.clone(),
-                                    provider,
-                                });
-                            }
-                            WorktreeDestination::Home(generation)
-                                if self.home.generation() == generation =>
-                            {
-                                self.home_select_project(path.clone());
-                            }
-                            WorktreeDestination::Home(_) => {}
-                        }
+                        self.open_created_worktree(path, destination);
                     }
                 }
             }
@@ -419,7 +449,7 @@ impl Workspace {
             ) {
                 if let Task::Worktrees { project, directory } = &mut next {
                     if matches!(task, Task::SwitchBranch { .. }) {
-                        *project = self.group_path(project).to_owned();
+                        *project = self.worktree_project(project).to_owned();
                     } else if !self.projects.iter().any(|p| p.path == *project) {
                         if let Some(root) = self
                             .project_roots
@@ -434,26 +464,7 @@ impl Workspace {
             }
             self.task(next);
         }
-        if let Task::Shell {
-            project,
-            session,
-            id,
-            stop: false,
-        } = &task
-        {
-            let running = self.sessions.iter().any(|owner| {
-                owner.scope.provider == Provider::OpenCode
-                    && owner.scope.project == *project
-                    && owner.remote_id.as_ref() == Some(session)
-                    && owner.shells.iter().any(|shell| shell.id == *id)
-            });
-            if !running {
-                if let Some(checkout) = self.services.checkouts.get_mut(project) {
-                    checkout.shell_output.remove(&(session.clone(), id.clone()));
-                }
-            }
-        }
-        if let Some(next) = self.refresh_after.remove(&task.slot()) {
+        if let Some(next) = refresh {
             self.task(next);
         }
         if let Task::Git { project } = &task {

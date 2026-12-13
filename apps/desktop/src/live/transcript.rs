@@ -6,7 +6,7 @@ use std::{
 
 use caelum_core::application::EntryKind;
 use rune::{El, ScrollSpec, TextEdit, col, icon, row, text};
-use rune_kit::{ButtonVariant, Kit, glyphs};
+use rune_kit::{ButtonVariant, Kit};
 
 use crate::ui::Button;
 use crate::{Workspace, theme, ui};
@@ -24,7 +24,12 @@ pub fn transcript(s: &Workspace, k: &Kit, reduced: bool, padding: f32, layers: &
         return crate::panels::view(s, k, layers);
     }
     let live = live(s);
-    let mut content = col().w_full().max_w(840.0).px(padding).py(24.0).gap(24.0);
+    let mut content = col()
+        .w_full()
+        .max_w(theme::READING_WIDTH)
+        .px(padding)
+        .py(24.0)
+        .gap(24.0);
     if let Some(error) = live.app.persistence_error() {
         content = content.child(text(error).font(k.ty.ui).color(k.c.text_accent).wrap());
     }
@@ -39,16 +44,15 @@ pub fn transcript(s: &Workspace, k: &Kit, reduced: bool, padding: f32, layers: &
     }
     let Some(index) = live.app.selected else {
         return content
-            .child(ui::empty(
-                "A little room to think",
-                "Open a project to work with Codex or OpenCode.",
-                k,
-            ))
+            .self_center()
+            .justify_center()
+            .child(ui::empty("No project open", "", k).py(0.))
             .child(
                 Button::new("Open project")
-                    .variant(ButtonVariant::Neutral)
+                    .variant(ButtonVariant::Contrast)
                     .on_press_tx(open_project)
                     .build(k)
+                    .self_center()
                     .key("welcome-open"),
             )
             .grow(1.0);
@@ -89,9 +93,12 @@ pub fn transcript_for(
         &raw_visible,
         rows_hash,
         &live.expanded,
+        live.app.preferences.group_tool_calls,
     );
     let mut version = DefaultHasher::new();
     fold_version.hash(&mut version);
+    let marker = live.catchup.local(index);
+    marker.map(|m| &m.reply).hash(&mut version);
     density.preset.hash(&mut version);
     (clearance.round() as u32).hash(&mut version);
     let count = visible.len();
@@ -103,7 +110,7 @@ pub fn transcript_for(
     let far_from_bottom = live.reading[index].far_from_bottom;
     let working = session.working();
     let container = col()
-        .key(transcript_key.clone())
+        .key(transcript_key)
         .role("region")
         .label(if split {
             "Split conversation"
@@ -124,7 +131,7 @@ pub fn transcript_for(
         col()
             .key(format!("{prefix}-rows-{index}"))
             .w_full()
-            .max_w(840.0)
+            .max_w(theme::READING_WIDTH)
             .growth(rune::GrowthSpec::default())
             .virtual_rows(
                 count + 2,
@@ -135,10 +142,10 @@ pub fn transcript_for(
                     }
                     let session = &crate::live::live(s).app.sessions[index];
                     match keys.get(row - 1) {
-                        Some(FoldedRow::FoldedWork { key, .. }) => {
-                            format!("{prefix}-fold-row-{index}-{key}").into()
+                        Some(FoldedRow::FoldedWork { group, .. }) => {
+                            format!("{prefix}-fold-row-{index}-{}", group.key).into()
                         }
-                        Some(FoldedRow::Entry(range)) => {
+                        Some(FoldedRow::Entry(range) | FoldedRow::Step(range)) => {
                             match session.conversation.entries.get(range.start) {
                                 Some(entry) => format!(
                                     "{prefix}-entry-{index}-{}",
@@ -152,40 +159,61 @@ pub fn transcript_for(
                     }
                 },
                 move |s: &Workspace, row| {
-                    if let Some(work @ FoldedRow::FoldedWork { .. }) =
-                        row.checked_sub(1).and_then(|i| rows.get(i))
-                    {
-                        return work_fold::folded_row(index, work, padding, prefix, density, &kit);
+                    let item = row.checked_sub(1).and_then(|i| rows.get(i));
+                    let entries = match item {
+                        Some(FoldedRow::FoldedWork { group, .. }) => {
+                            let app = &crate::live::live(s).app;
+                            let session = &app.sessions[index];
+                            let running = group
+                                .counts
+                                .running
+                                .filter(|_| working)
+                                .and_then(|i| session.conversation.entries.get(i))
+                                .map(|entry| crate::activity::group::Running {
+                                    label: caelum_core::application::presentation::running_step(
+                                        entry,
+                                        &app.checkout_directory(&session.scope.project),
+                                    ),
+                                    started_at: entry.started_at,
+                                });
+                            return group.view(
+                                &kit,
+                                padding,
+                                density,
+                                running,
+                                format!("{prefix}-{}", group.key),
+                                move |s, group| work_fold::toggle(s, index, group),
+                            );
+                        }
+                        Some(FoldedRow::Entry(range) | FoldedRow::Step(range)) => {
+                            Some(range.clone())
+                        }
+                        None => (row != 0).then_some(usize::MAX..usize::MAX),
+                    };
+                    let body =
+                        timeline_row(s, &kit, reduced, padding, prefix, index, density, entries);
+                    if matches!(item, Some(FoldedRow::Step(_))) {
+                        crate::activity::group::nested(body, padding, density, &kit)
+                    } else {
+                        body
                     }
-                    timeline_row(
-                        s,
-                        &kit,
-                        reduced,
-                        padding,
-                        prefix,
-                        index,
-                        density,
-                        (row != 0).then(|| match rows.get(row - 1) {
-                            Some(FoldedRow::Entry(range)) => range.clone(),
-                            _ => usize::MAX..usize::MAX,
-                        }),
-                    )
                 },
             )
             .virtual_rows_version(version.finish())
             .on_visible_rows(move |s: &mut Workspace, range| {
-                let positions: Vec<_> = range
-                    .filter_map(|row| {
-                        row.checked_sub(1)
-                            .and_then(|i| visible.get(i))
-                            .map(FoldedRow::start)
-                    })
+                let mut mounted = range
+                    .filter_map(|row| visible.get(row.checked_sub(1)?))
+                    .peekable();
+                let first = mounted.peek().map(|row| row.start());
+                // A disclosure locates the current prompt but has no media or patch of its own.
+                let positions: Vec<_> = mounted
+                    .filter(|row| !matches!(row, FoldedRow::FoldedWork { .. }))
+                    .map(FoldedRow::start)
                     .collect();
                 let l = s.live.as_mut().unwrap();
                 let entries = &l.app.sessions[index].conversation.entries;
-                let current = positions
-                    .first()
-                    .and_then(|i| entries.get(..=*i))
+                let current = first
+                    .and_then(|i| entries.get(..=i))
                     .and_then(|loaded| {
                         loaded.iter().rev().find(|e| {
                             e.kind() == EntryKind::User
@@ -228,9 +256,9 @@ pub fn transcript_for(
     };
     super::reading::wrap_with_jump(
         body,
-        transcript_key,
+        live,
         prefix,
-        index,
+        caelum_core::application::FeedSession::Local(index),
         far_from_bottom,
         working,
         (transcript_clearance(live) + 12.0).max(16.0),

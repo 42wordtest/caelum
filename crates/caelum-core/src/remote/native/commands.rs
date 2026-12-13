@@ -1,7 +1,16 @@
-use crate::application::{Command, Provider, Task};
+use crate::{
+    application::{Command, Provider, Task},
+    remote::Host,
+};
 
-/// Commands owned by this exact VM checkout.
-pub(super) fn admitted(command: &Command, root: &str, runner: bool) -> bool {
+/// Commands owned by this exact remote checkout.
+pub(super) fn admitted(command: &Command, root: &str, runner: bool, host: Host) -> bool {
+    if let Command::Task(
+        Task::SwitchBranch { project, .. } | Task::CreateWorktree { project, .. },
+    ) = command
+    {
+        return host == Host::Ssh && project == root;
+    }
     if runner {
         if let Some(path) = runner_owner(command) {
             return path == root;
@@ -96,6 +105,8 @@ fn runner_owner(command: &Command) -> Option<&str> {
         | Command::Resume(k)
         | Command::History(k, _)
         | Command::Details(k)
+        | Command::Archive(k, _)
+        | Command::DeleteSession(k)
         | Command::Rename(k, _)
         | Command::RegenerateTitle(k)
         | Command::Cancel(k)
@@ -105,6 +116,7 @@ fn runner_owner(command: &Command) -> Option<&str> {
         }
         Command::Approve(p, _) if p.provider == "opencode" => Some(&p.project_path),
         Command::Answer(p, _) if p.provider == "opencode" => Some(&p.project_path),
+        Command::Task(Task::Shell { project, .. }) => Some(project),
         Command::Open(path) => Some(path),
         Command::Task(
             t @ (Task::Directory { .. }

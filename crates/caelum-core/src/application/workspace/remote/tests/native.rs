@@ -4,6 +4,48 @@ use crate::remote::native::{project_key, Binding};
 use caelum_protocol::{ApprovalDecision, ApprovalPrompt, QuestionPrompt};
 
 #[test]
+fn image_previews_keep_the_owning_ssh_or_vm_checkout_even_with_identical_roots() {
+    use crate::application::TaskReply;
+    use crate::remote::native::NativeTarget;
+
+    let mut app = Workspace::default();
+    let path = "assets/logo.png";
+    for (host, id) in [(Host::Ssh, "ssh-personal"), (Host::Boat, "vm")] {
+        let target = NativeTarget {
+            machine: MachineId {
+                host,
+                ..machine(id).key
+            },
+            repository: "example/project".into(),
+            checkout_root: "/workspace/checkout".into(),
+        };
+        let binding = Binding::new(id, &target).unwrap();
+        app.open_file(binding.project.clone(), path.into());
+        let (request, command) = app.commands().pop().unwrap();
+        assert!(matches!(
+            binding.outgoing(command).unwrap(),
+            Command::Task(Task::Image { project, source })
+                if project == target.checkout_root && source == path
+        ));
+        let reply = Event::Completed(request, Ok(Reply::Task(TaskReply::Image(id.into()))));
+        app.apply(binding.incoming(reply).unwrap());
+        assert_eq!(app.services.images[&(binding.project, path.into())], id);
+    }
+    let ssh = project_key("ssh-personal");
+    app.task(Task::file_preview(&ssh, path));
+    let late = app.commands().pop().unwrap().0;
+    for event in app.native_connection_lost(&ssh) {
+        app.apply(event);
+    }
+    app.apply(Event::Completed(
+        late,
+        Ok(Reply::Task(TaskReply::Image("stale".into()))),
+    ));
+    assert!(!app.services.images.contains_key(&(ssh, path.into())));
+    assert_eq!(app.services.images[&(project_key("vm"), path.into())], "vm");
+}
+
+#[test]
 fn runner_question_snapshot_replaces_only_its_own_lead_and_workers() {
     let mut app = Workspace::default();
     let run = "1234567890abcdef1234567890abcdef";
@@ -478,6 +520,7 @@ fn vm_routing_refuses_opencode_operations_even_with_a_codex_session_key() {
             "draft".into(),
             Options::default(),
             Vec::new(),
+            None,
         ),
         Command::Commands(key.scope.clone()),
         Command::Shells(key.clone()),

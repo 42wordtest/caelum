@@ -239,15 +239,8 @@ fn parse(value: &Value) -> Option<InboxPrompt> {
     let text = value["payload"]["text"].as_str()?;
     let attachments = super::presentation::media(&value["payload"]["files"])
         .into_iter()
-        .filter_map(|m| {
-            if !m.source.starts_with("data:image/") {
-                return None;
-            }
-            let mut a = super::Attachment::new(m.name, String::new(), None, false);
-            a.content = m.source;
-            a.kind = super::AttachmentKind::Image;
-            Some(a)
-        })
+        .filter(|m| m.source.starts_with("data:image/"))
+        .map(|m| super::Attachment::image_data(m.name, m.source))
         .collect::<Vec<_>>();
     Some(InboxPrompt {
         id: value["id"].as_str()?.into(),

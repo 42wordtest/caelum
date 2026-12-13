@@ -27,6 +27,23 @@ fn sessions_sidebar_shows_and_selects_a_new_vm_draft_before_send() {
     });
     let before = count(&rt);
     assert!(element(&rt, &original).item_selected);
+    assert_eq!(
+        element(&rt, "sidebar-project-name").text.as_deref(),
+        Some("caelum")
+    );
+    rt.update(|s, _| s.sidebar.set_width(200.));
+    advance(&mut rt, 0.3);
+    let row = element(&rt, &original);
+    let host = rt
+        .elements()
+        .into_iter()
+        .find(|e| e.path.starts_with(&row.path) && e.text.as_deref() == Some("dev-01"))
+        .unwrap();
+    assert!(!host.text_cut);
+    rt.pointer_move(host.rect[0] + 4., host.rect[1] + 4.);
+    advance(&mut rt, 1.);
+    let (help, _) = rt.help_tooltip().unwrap();
+    assert!(help.contains("caelum · VM dev-01 · feat/remote-checkout"));
     fill(
         &mut rt,
         &format!("remote-draft-{id}"),
@@ -45,7 +62,17 @@ fn sessions_sidebar_shows_and_selects_a_new_vm_draft_before_send() {
     let new_row = element(&rt, &fresh);
     assert_eq!(new_row.label.as_deref(), Some("New session"));
     assert!(new_row.item_selected && new_row.visible[3] > 0.);
+    assert_eq!(
+        element(&rt, "sidebar-project-name").text.as_deref(),
+        Some("caelum")
+    );
     assert!(!element(&rt, &original).item_selected);
+    assert!(
+        element(&rt, &original)
+            .description
+            .unwrap()
+            .contains("Draft")
+    );
 
     click(&mut rt, "new-session");
     assert_eq!(count(&rt), before + 1);
@@ -62,6 +89,12 @@ fn sessions_sidebar_shows_and_selects_a_new_vm_draft_before_send() {
     assert_eq!(c.thread.draft, "Keep the earlier draft");
     assert_eq!(c.thread.conversation(), Some("thread-example"));
     assert!(element(&rt, &original).item_selected);
+    assert!(
+        !element(&rt, &original)
+            .description
+            .unwrap()
+            .contains("Draft")
+    );
     assert!(!element(&rt, &fresh).item_selected);
 
     key(&mut rt, Key::Up, Mods::default());
@@ -310,6 +343,32 @@ fn composer_tracks_the_exact_run_through_queue_tool_stream_stop_and_completion()
     let id = "checkout-example";
     let status = |rt: &Runtime<Workspace>| element(rt, "remote-turn-status").label.unwrap();
     assert_eq!(status(&rt), "Running cargo…");
+    let target = element(&rt, "composer-target");
+    assert!(
+        rt.elements()
+            .iter()
+            .any(|e| e.path.starts_with(&target.path)
+                && e.text.as_deref() == Some("VM · dev-01")
+                && !e.text_cut)
+    );
+    let tab = rt
+        .elements()
+        .into_iter()
+        .find(|e| !e.exiting && e.key.as_deref().is_some_and(|key| key.starts_with("t-vm-")))
+        .unwrap();
+    rt.pointer_move(tab.rect[0] + 40., tab.rect[1] + 14.);
+    advance(&mut rt, 1.);
+    let preview = tabs::preview_text(&rt);
+    for field in [
+        "caelum",
+        "dev-01",
+        "feat/remote-checkout",
+        "OpenCode",
+        "Running cargo…",
+    ] {
+        assert!(preview.contains(field), "{field}: {preview}");
+    }
+    rt.pointer_move(0., 0.);
     assert!(
         element(&rt, "composer-target")
             .help

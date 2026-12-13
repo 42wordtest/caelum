@@ -32,6 +32,7 @@ fn appearance(preferences: &Preferences) -> Preferences {
     copy.ui_font = preferences.ui_font.clone();
     copy.code_font = preferences.code_font.clone();
     copy.home_background = preferences.home_background.clone();
+    copy.group_tool_calls = preferences.group_tool_calls;
     copy.peaceful_mode = preferences.peaceful_mode;
     copy.dim_inactive_split = preferences.dim_inactive_split;
     copy
@@ -65,7 +66,9 @@ fn density_defaults_to_comfortable_and_migrates_the_legacy_name() {
 
 #[test]
 fn independent_mode_families_do_not_rewrite_the_other_mode_or_legacy_family() {
-    let mut preferences = Preferences::default();
+    assert_eq!(Preferences::default().theme_family, "vercel");
+    let mut preferences: Preferences =
+        serde_json::from_value(json!({"themeFamily": "caelum"})).unwrap();
     assert_eq!(preferences.theme_family_for(true), "caelum");
     assert_eq!(preferences.theme_family_for(false), "caelum");
 
@@ -204,6 +207,7 @@ fn appearance_reset_restores_every_appearance_value_and_keeps_unrelated_preferen
         ui_font: "Inter".into(),
         code_font: "MonoLisa".into(),
         home_background: "aurora".into(),
+        group_tool_calls: false,
         peaceful_mode: true,
         dim_inactive_split: false,
         session_scope: SessionScope::CurrentProject,
@@ -226,6 +230,7 @@ fn appearance_reset_restores_every_appearance_value_and_keeps_unrelated_preferen
     assert_eq!(preferences.ui_font, default.ui_font);
     assert_eq!(preferences.code_font, default.code_font);
     assert_eq!(preferences.home_background, default.home_background);
+    assert_eq!(preferences.group_tool_calls, default.group_tool_calls);
     assert_eq!(preferences.peaceful_mode, default.peaceful_mode);
     assert_eq!(preferences.dim_inactive_split, default.dim_inactive_split);
     assert_eq!(preferences.session_scope, SessionScope::CurrentProject);
@@ -250,6 +255,7 @@ fn legacy_saved_preferences_without_new_fields_load_with_defaults() {
     }))
     .unwrap();
     assert_eq!(preferences.density, TranscriptDensity::Comfortable);
+    assert!(preferences.group_tool_calls);
     assert_eq!(preferences.ui_font, "");
     assert_eq!(preferences.code_font, "");
     assert_eq!(preferences.contrast, 0);

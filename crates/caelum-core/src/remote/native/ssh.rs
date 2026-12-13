@@ -4,6 +4,7 @@ mod browse;
 mod create;
 mod exec;
 mod request;
+mod stats;
 use crate::remote::{
     boat::{api, Boat},
     credentials, SshMachine,
@@ -12,7 +13,8 @@ pub(crate) use access::Access;
 use base64::{engine::general_purpose::STANDARD, Engine};
 use boat_sdk::access::models::{SshKeyRequest, SshKeyResponse};
 pub use browse::{browse_ssh_directory, SshDirectory, SshDirectoryRequest};
-pub use create::{create_ssh_checkout, SshCheckoutRequest};
+pub use create::{create_ssh_checkout, SshCheckoutRequest, SshCheckoutSource};
+pub use stats::{monitor_ssh_machine, SshStatsRequest};
 use std::{
     fs,
     net::{IpAddr, SocketAddr},
@@ -226,6 +228,7 @@ pub(super) async fn personal(
     target: &NativeTarget,
     machine: &SshMachine,
     parent_store: &Path,
+    source: Option<&SshCheckoutSource>,
 ) -> Result<Tunnel, String> {
     // Client::start_ssh validated this immutable target and destination.
     let root = &target.checkout_root;
@@ -240,7 +243,7 @@ pub(super) async fn personal(
     .await
     .map_err(|e| e.to_string())??;
     let mut tunnel = start_master(Login::Personal(machine), root).await?;
-    verify_personal(&tunnel.access, &machine.destination, root).await?;
+    verify_personal(&tunnel.access, &machine.destination, root, source).await?;
     std::sync::Arc::get_mut(&mut tunnel.access)
         .expect("new personal SSH attempt")
         .metadata = Some(std::sync::Arc::new(metadata));
@@ -362,7 +365,12 @@ async fn start_master(login: Login<'_>, root: &str) -> Result<Tunnel, String> {
     })
 }
 
-async fn verify_personal(access: &Access, destination: &str, root: &str) -> Result<(), String> {
+async fn verify_personal(
+    access: &Access,
+    destination: &str,
+    root: &str,
+    source: Option<&SshCheckoutSource>,
+) -> Result<(), String> {
     let reply = access
         .exec("git", &["-C", root, "rev-parse", "--show-toplevel"])
         .await
@@ -375,8 +383,16 @@ async fn verify_personal(access: &Access, destination: &str, root: &str) -> Resu
         ));
     }
     if reply.code != 0 {
+        // Recreate only the exact managed checkout for this worktree/URL.
+        // Custom paths and linked worktrees are never implicitly replaced.
+        if let Some(source) =
+            source.filter(|s| root.ends_with(&format!("/.caelum/checkouts/{}", s.leaf())))
+        {
+            create::prepare(access, source).await?;
+            return Ok(());
+        }
         return Err(format!(
-            "{root} is not a Git checkout on {destination}. Open the checkout’s absolute top-level directory and reconnect."
+            "{root} is not a Git checkout on {destination}. Choose a checkout folder or enter a Git URL to clone on this machine."
         ));
     }
     let top = reply.text()?.trim_end_matches('\n');

@@ -1,20 +1,28 @@
-use crate::{Workspace, live::live, theme, ui};
-use caelum_core::application::presentation::Outcome;
+use crate::{
+    Workspace,
+    activity::group::{self, Disclosure, Step},
+    live::{live, live_mut},
+    theme, ui,
+};
+use caelum_core::application::{FeedSession, presentation::Outcome};
 use caelum_core::remote::{
     Checkout, Job, Line, Message, Phase, Speaker, Thread, ToolState, Turn, TurnEnd,
 };
-use rune::{El, ScrollSpec, col, icon, row, text};
-use rune_kit::{Kit, ScrollBar, glyphs};
+use rune::{El, ScrollSpec, col, icon, row};
+use rune_kit::{Kit, ScrollBar};
 use std::{
+    borrow::Cow,
     hash::{DefaultHasher, Hash, Hasher},
     rc::Rc,
 };
 
-enum Entry<'a> {
-    User(&'a str),
-    Reply(&'a str, &'static str, bool),
-    Line(&'a Line, usize),
+#[derive(Hash)]
+enum Entry {
+    History(usize),
     Boundary,
+    Line(usize),
+    Step(usize),
+    Work(Box<Disclosure>),
 }
 
 fn history_owner<'a>(checkout: &'a str, thread: &'a str, index: usize) -> impl Hash + 'a {
@@ -42,10 +50,10 @@ fn entries(t: &Thread) -> &[Message] {
     t.continuation().map_or(&[], |c| c.chat.messages.as_slice())
 }
 
-fn reply_key(thread: &str, line: &Line, index: usize) -> String {
+fn line_id(thread: &str, line: &Line, index: usize) -> String {
     match &line.key {
-        Some(key) => format!("copy-remote-{thread}-line-{key}"),
-        None => format!("copy-remote-{thread}-line-{index}"),
+        Some(key) => format!("remote-{thread}-line-{key}"),
+        None => format!("remote-{thread}-line-{index}"),
     }
 }
 
@@ -58,20 +66,110 @@ fn line_visible(line: &Line, peaceful: bool) -> bool {
         }
 }
 
-fn entry<'a>(t: &'a Thread, i: usize, visible_lines: &[usize]) -> Option<Entry<'a>> {
-    let history = entries(t);
-    if let Some(message) = history.get(i) {
-        return Some(match message {
-            Message::User(v) => Entry::User(v),
-            Message::Assistant(v) => Entry::Reply(v, "Assistant · local history", false),
-        });
+pub(crate) fn line_key(line: &Line, index: usize) -> Cow<'_, str> {
+    line.key
+        .as_deref()
+        .map_or_else(|| format!("slot-{index}").into(), Cow::Borrowed)
+}
+
+fn step(line: &Line) -> Option<(Step, bool)> {
+    match line.speaker {
+        Speaker::ReasoningSummary => Some((Step::Thought, line.partial)),
+        Speaker::Tool(state) if state != ToolState::Failed => {
+            Some((Step::tool(&line.text)?, state == ToolState::Running))
+        }
+        _ => None,
     }
-    if !history.is_empty() && i == history.len() {
-        return Some(Entry::Boundary);
+}
+
+fn rows(s: &Workspace, id: &str, thread: &Thread) -> Vec<Entry> {
+    let l = live(s);
+    let owner = thread.editor_key(id);
+    let editor = l.remote.editors.get(owner);
+    let mut rows: Vec<_> = (0..entries(thread).len()).map(Entry::History).collect();
+    if !rows.is_empty() {
+        rows.push(Entry::Boundary);
     }
-    visible_lines
-        .get(i - history.len() - usize::from(!history.is_empty()))
-        .and_then(|&index| t.lines.get(index).map(|line| Entry::Line(line, index)))
+    let lines = &thread.lines;
+    let peaceful = l.app.preferences.peaceful_mode;
+    if peaceful || !l.app.preferences.group_tool_calls {
+        rows.extend(
+            (0..lines.len())
+                .filter(|&i| line_visible(&lines[i], peaceful))
+                .map(Entry::Line),
+        );
+        return rows;
+    }
+    let tool = l.app.remote.tool.as_ref();
+    let is_open = |key: &str| {
+        editor.is_some_and(|e| e.open_work.contains(key) || e.summary.as_deref() == Some(key))
+            || tool.is_some_and(|p| p.owns(id, owner, key))
+    };
+    for (run, counts) in group::runs(lines, step) {
+        let Some(counts) = counts else {
+            rows.extend(run.map(Entry::Line));
+            continue;
+        };
+        let steps = &lines[run.clone()];
+        let duration_ms = steps
+            .iter()
+            .filter_map(|l| l.started_at)
+            .min()
+            .zip(steps.iter().filter_map(|l| l.ended_at).max())
+            .and_then(|(first, last)| last.checked_sub(first))
+            .filter(|ms| *ms > 0);
+        let group = Disclosure {
+            key: line_key(&lines[run.start], run.start).into_owned(),
+            counts,
+            duration_ms,
+            open_keys: run
+                .clone()
+                .map(|i| line_key(&lines[i], i))
+                .filter(|key| is_open(key))
+                .map(Cow::into_owned)
+                .collect(),
+        };
+        let open = group.expanded();
+        rows.push(Entry::Work(Box::new(group)));
+        if open {
+            rows.extend(run.map(Entry::Step));
+        }
+    }
+    rows
+}
+
+fn toggle(s: &mut Workspace, id: &str, owner: &str, group: &Disclosure) {
+    let l = live_mut(s);
+    let saved = &l.app.remote.saved;
+    if saved.selected.as_deref() != Some(id)
+        || saved
+            .checkouts
+            .get(id)
+            .is_none_or(|c| c.thread.editor_key(id) != owner)
+    {
+        return;
+    }
+    let Some(editor) = l.remote.editors.get_mut(owner) else {
+        return;
+    };
+    if !group.expanded() {
+        editor.open_work.insert(group.key.clone());
+        return;
+    }
+    for key in &group.open_keys {
+        editor.open_work.remove(key);
+        if editor.summary.as_ref() == Some(key) {
+            editor.summary = None;
+        }
+        if l.app
+            .remote
+            .tool
+            .as_ref()
+            .is_some_and(|p| p.owns(id, owner, key))
+        {
+            l.app.remote.tool = None;
+        }
+    }
 }
 
 pub(super) fn view(
@@ -85,24 +183,26 @@ pub(super) fn view(
     let peaceful = live(s).app.preferences.peaceful_mode;
     let density = theme::density(live(s).app.preferences.density);
     let owner = c.thread.editor_key(id);
-    let history = entries(&c.thread).len();
-    let visible_lines: Rc<Vec<usize>> = Rc::new(
-        c.thread
-            .lines
-            .iter()
-            .enumerate()
-            .filter(|(_, line)| line_visible(line, peaceful))
-            .map(|(i, _)| i)
-            .collect(),
-    );
-    let count = history + usize::from(history > 0) + visible_lines.len();
+    let session = FeedSession::Vm(caelum_core::remote::VmLink {
+        checkout: id.to_owned(),
+        thread: owner.to_owned(),
+    });
+    let visible = Rc::new(rows(s, id, &c.thread));
+    let count = visible.len();
     let mut identities = DefaultHasher::new();
     owner.hash(&mut identities);
+    live(s)
+        .catchup
+        .get(&session)
+        .map(|mark| &mark.reply)
+        .hash(&mut identities);
     peaceful.hash(&mut identities);
     density.preset.hash(&mut identities);
-    history.hash(&mut identities);
-    for &index in visible_lines.iter() {
-        c.thread.lines[index].key.hash(&mut identities);
+    for entry in visible.iter() {
+        entry.hash(&mut identities);
+        if let Entry::Line(index) | Entry::Step(index) = entry {
+            c.thread.lines[*index].key.hash(&mut identities);
+        }
     }
     let following = matches!(c.phase, Phase::Ready { .. })
         && c.thread.turn().run().is_some()
@@ -156,20 +256,12 @@ pub(super) fn view(
         return viewport.child(
             col()
                 .w_full()
-                .max_w(840.0)
+                .max_w(crate::theme::READING_WIDTH)
+                .grow(1.)
+                .justify_center()
+                .pb(clearance)
                 .px(padding)
-                .py(36.0)
-                .gap(10.0)
-                .child(icon(&ui::SERVER, 22.0).color(k.c.icon_accent))
-                .child(
-                    text("Your remote workspace")
-                        .font(rune::TextStyle::new(20.0, 550.0))
-                        .color(k.c.text_base),
-                )
-                .child(ui::caption(
-                    format!("Choose a model or keep Boat default, then send your first message to {} on {}.", c.thread.provider.name(), c.title()),
-                    k,
-                )),
+                .child(ui::empty(c.title(), c.thread.provider.name(), k).py(0.)),
         );
     }
     let kit = k.clone();
@@ -178,6 +270,7 @@ pub(super) fn view(
     let thread = owner.to_owned();
     let rows_owner = thread.clone();
     let mut viewport = viewport;
+    let mut far = false;
     if l.remote
         .mounted
         .as_ref()
@@ -185,16 +278,26 @@ pub(super) fn view(
         && let Some(e) = l.remote.editors.get(owner)
     {
         let position = e.reading.clone();
-        viewport = viewport.on_scroll_offset(move |p| position.set(p));
+        let key = thread.clone();
+        far = e.far_from_bottom;
+        viewport = viewport
+            .on_scroll_offset(move |p| position.set(p))
+            .on_far_from_bottom_if(160., None, move |s: &mut Workspace, far| {
+                let Some(editor) = live_mut(s).remote.editors.get_mut(&key) else {
+                    return false;
+                };
+                std::mem::replace(&mut editor.far_from_bottom, far) != far
+            });
     }
-    let key_lines = visible_lines.clone();
-    let row_lines = visible_lines;
+    let key_lines = visible.clone();
     let tail = count + usize::from(pending.is_some());
-    viewport
+    let rows_session = session.clone();
+    let viewport = viewport
         .child(
             col()
+                .key(format!("remote-rows-{owner}"))
                 .w_full()
-                .max_w(840.0)
+                .max_w(crate::theme::READING_WIDTH)
                 .growth(rune::GrowthSpec::default())
                 .virtual_rows(
                     tail + 1,
@@ -206,11 +309,15 @@ pub(super) fn view(
                         if i == count {
                             return format!("remote-progress-{thread}").into();
                         }
-                        if let Some(c) = live(s).app.remote.saved.checkouts.get(&keys)
+                        if let Some(Entry::Work(group)) = key_lines.get(i) {
+                            return format!("remote-work-{thread}-{}", group.key).into();
+                        }
+                        if let Some(Entry::Line(index) | Entry::Step(index)) = key_lines.get(i)
+                            && let Some(c) = live(s).app.remote.saved.checkouts.get(&keys)
                             && c.thread.editor_key(&keys) == thread
-                            && let Some(Entry::Line(line, _)) = entry(&c.thread, i, &key_lines)
-                            && let Some(id) = &line.key
+                            && let Some(line) = c.thread.lines.get(*index)
                         {
+                            let id = line_key(line, *index);
                             return format!("remote-line-{thread}-{id}").into();
                         }
                         format!("remote-row-{thread}-{i}").into()
@@ -243,7 +350,7 @@ pub(super) fn view(
                                 .child(icon(&ui::CLOCK, 14.).color(kit.c.icon_muted))
                                 .child(ui::busy_text(label, kit.ty.small_medium, &kit));
                         }
-                        let Some(e) = entry(&c.thread, i, &row_lines) else {
+                        let Some(e) = visible.get(i) else {
                             return col();
                         };
                         let answer = |l: &Line, line_index, who| {
@@ -251,27 +358,35 @@ pub(super) fn view(
                                 s,
                                 &kit,
                                 &l.text,
-                                who,
+                                (who != c.thread.provider.name()).then_some(who),
                                 l.partial && following,
                                 reduced,
                                 line_owner(&builders, &rows_owner, l, line_index),
-                                reply_key(&rows_owner, l, line_index),
+                                format!("copy-{}", line_id(&rows_owner, l, line_index)),
                             )
                         };
-                        let body = match e {
-                            Entry::User(v) => {
-                                user(s, &kit, v, history_owner(&builders, &rows_owner, i))
-                            }
-                            Entry::Reply(v, who, partial) => reply(
-                                s,
-                                &kit,
-                                v,
-                                who,
-                                partial,
-                                reduced,
-                                history_owner(&builders, &rows_owner, i),
-                                format!("copy-remote-{rows_owner}-history-{i}"),
-                            ),
+                        let body = match *e {
+                            Entry::History(i) => match entries(&c.thread).get(i) {
+                                Some(Message::User(v)) => user(
+                                    s,
+                                    &kit,
+                                    density,
+                                    &format!("remote-{rows_owner}-history-{i}"),
+                                    v,
+                                    history_owner(&builders, &rows_owner, i),
+                                ),
+                                Some(Message::Assistant(v)) => reply(
+                                    s,
+                                    &kit,
+                                    v,
+                                    Some("Assistant · local history"),
+                                    false,
+                                    reduced,
+                                    history_owner(&builders, &rows_owner, i),
+                                    format!("copy-remote-{rows_owner}-history-{i}"),
+                                ),
+                                None => return col(),
+                            },
                             Entry::Boundary => row()
                                 .w_full()
                                 .center_y()
@@ -279,74 +394,141 @@ pub(super) fn view(
                                 .child(ui::divider(&kit).min_w(0.0).grow(1.0))
                                 .child(ui::caption("Continued on VM", &kit))
                                 .child(ui::divider(&kit).min_w(0.0).grow(1.0)),
-                            Entry::Line(l, line_index) => match l.speaker {
-                                Speaker::You => user(
-                                    s,
-                                    &kit,
-                                    &l.text,
-                                    line_owner(&builders, &rows_owner, l, line_index),
-                                ),
-                                Speaker::Codex => answer(l, line_index, "Codex"),
-                                Speaker::Pi => answer(l, line_index, "Pi"),
-                                Speaker::Antigravity => answer(l, line_index, "Antigravity"),
-                                Speaker::OpenCode => answer(l, line_index, "OpenCode"),
-                                Speaker::Tool(state) => activity::tool(
-                                    s,
-                                    &kit,
-                                    &builders,
-                                    &rows_owner,
-                                    l,
-                                    state,
-                                    following,
-                                ),
-                                Speaker::ReasoningSummary => activity::summary(
-                                    s,
-                                    &kit,
-                                    &builders,
-                                    &rows_owner,
-                                    l,
-                                    line_index,
-                                    following,
-                                ),
-                                Speaker::Outcome(end) => row()
-                                    .w_full()
-                                    .center_y()
-                                    .gap(6.0)
-                                    .child(ui::outcome(
-                                        match end {
-                                            TurnEnd::Finished => Outcome::Success,
-                                            TurnEnd::Failed => Outcome::Failure,
-                                            TurnEnd::Interrupted => Outcome::Interrupted,
-                                            TurnEnd::Other => Outcome::Neutral,
+                            Entry::Work(ref group) => {
+                                let id = builders.clone();
+                                let owner = rows_owner.clone();
+                                let running = group
+                                    .counts
+                                    .running
+                                    .filter(|_| following)
+                                    .and_then(|i| c.thread.lines.get(i))
+                                    .map(|line| group::Running {
+                                        label: if line.speaker == Speaker::ReasoningSummary {
+                                            "Thinking".into()
+                                        } else {
+                                            caelum_core::application::presentation::tool_action(
+                                                &line.text,
+                                                line.tool_detail.as_deref(),
+                                            )
                                         },
+                                        started_at: line.started_at,
+                                    });
+                                return group.view(
+                                    &kit,
+                                    padding,
+                                    density,
+                                    running,
+                                    format!("vm-work-{owner}-{}", group.key),
+                                    move |s, group| toggle(s, &id, &owner, group),
+                                );
+                            }
+                            Entry::Line(line_index) | Entry::Step(line_index) => {
+                                let Some(l) = c.thread.lines.get(line_index) else {
+                                    return col();
+                                };
+                                match l.speaker {
+                                    Speaker::You => user(
+                                        s,
                                         &kit,
-                                    ))
-                                    .child(ui::caption(end.label(), &kit)),
-                                Speaker::Activity => row()
-                                    .w_full()
-                                    .center_y()
-                                    .gap(7.0)
-                                    .child(icon(&ui::CLOCK, 12.0).color(kit.c.icon_muted))
-                                    .child(ui::caption(&l.text, &kit).min_w(0.0).selectable(true)),
-                            },
+                                        density,
+                                        &line_id(&rows_owner, l, line_index),
+                                        &l.text,
+                                        line_owner(&builders, &rows_owner, l, line_index),
+                                    ),
+                                    Speaker::Codex => answer(l, line_index, "Codex"),
+                                    Speaker::Pi => answer(l, line_index, "Pi"),
+                                    Speaker::Antigravity => answer(l, line_index, "Antigravity"),
+                                    Speaker::OpenCode => answer(l, line_index, "OpenCode"),
+                                    Speaker::Tool(state) => activity::tool(
+                                        s,
+                                        &kit,
+                                        &builders,
+                                        &rows_owner,
+                                        l,
+                                        state,
+                                        following,
+                                    ),
+                                    Speaker::ReasoningSummary => activity::summary(
+                                        s,
+                                        &kit,
+                                        &builders,
+                                        &rows_owner,
+                                        l,
+                                        line_index,
+                                        following,
+                                    ),
+                                    Speaker::Outcome(end) => row()
+                                        .w_full()
+                                        .center_y()
+                                        .gap(6.0)
+                                        .child(ui::outcome(
+                                            match end {
+                                                TurnEnd::Finished => Outcome::Success,
+                                                TurnEnd::Failed => Outcome::Failure,
+                                                TurnEnd::Interrupted => Outcome::Interrupted,
+                                                TurnEnd::Other => Outcome::Neutral,
+                                            },
+                                            &kit,
+                                        ))
+                                        .child(ui::caption(end.label(), &kit)),
+                                    Speaker::Activity => row()
+                                        .w_full()
+                                        .center_y()
+                                        .gap(7.0)
+                                        .child(icon(&ui::CLOCK, 12.0).color(kit.c.icon_muted))
+                                        .child(
+                                            ui::caption(&l.text, &kit).min_w(0.0).selectable(true),
+                                        ),
+                                }
+                            }
                         };
-                        col().w_full().px(padding).py(density.row_py).child(body)
+                        let mut content = col().w_full().px(padding).py(density.row_py);
+                        if let Entry::Line(index) = *e
+                            && let Some(mark) = live(s).catchup.get(&rows_session)
+                            && mark.reply == line_key(&c.thread.lines[index], index)
+                        {
+                            content = content.child(mark.divider(rows_session.clone(), &kit));
+                        }
+                        let body = content.child(body);
+                        if matches!(e, Entry::Step(_)) {
+                            group::nested(body, padding, density, &kit)
+                        } else {
+                            body
+                        }
                     },
                 )
                 .virtual_rows_version(identities.finish()),
         )
-        .scroll_bar(k)
+        .scroll_bar(k);
+    crate::live::wrap_with_jump(
+        viewport,
+        l,
+        "remote",
+        session,
+        far,
+        following,
+        (clearance + 12.).max(16.),
+        k,
+    )
 }
 
-fn user(s: &Workspace, k: &Kit, message: &str, owner: impl Hash) -> El {
-    row()
-        .w_full()
-        .justify_end()
-        .child(ui::user_message_markdown(
-            message,
-            crate::diagrams::markdown(s, k, owner, message),
-            k,
-        ))
+fn user(
+    s: &Workspace,
+    k: &Kit,
+    density: theme::Density,
+    id: &str,
+    message: &str,
+    owner: impl Hash,
+) -> El {
+    ui::prompt(
+        s,
+        k,
+        density,
+        id,
+        message.to_owned(),
+        |source| crate::diagrams::markdown(s, k, owner, source),
+        None,
+    )
 }
 
 #[allow(clippy::too_many_arguments)]
@@ -354,7 +536,7 @@ fn reply(
     s: &Workspace,
     k: &Kit,
     message: &str,
-    who: &str,
+    who: Option<&str>,
     partial: bool,
     reduced: bool,
     owner: impl Hash,
@@ -362,24 +544,24 @@ fn reply(
 ) -> El {
     let copy = message.to_owned();
     let feedback_key = copy_key.clone();
+    let reveal = s.copy_feedback.is_active(&copy_key, s.clock)
+        || live(s)
+            .focus_key
+            .as_ref()
+            .is_some_and(|key| key.ends_with(&copy_key));
     col()
         .w_full()
+        .hover_group()
         .gap(6.0)
-        .child(
-            row()
-                .w_full()
-                .center_y()
-                .gap(7.0)
-                .child(icon(&glyphs::SPARKLE, 13.0).color(k.c.icon_muted))
-                .child(ui::caption(if partial { "Responding…" } else { who }, k).grow(1.0))
-                .child(
-                    crate::copy_feedback::button(s, &copy_key, "Copy response")
-                        .on_press_tx(move |s: &mut Workspace, tx| {
-                            crate::copy_feedback::text(s, tx, feedback_key.clone(), copy.clone());
-                        })
-                        .build(k)
-                        .key(copy_key),
-                ),
+        .children(
+            if partial { Some("Responding…") } else { who }.map(|label| {
+                row()
+                    .w_full()
+                    .center_y()
+                    .gap(7.0)
+                    .child(icon(&ui::MATRIX, 12.0).color(k.c.icon_muted).a11y_hidden())
+                    .child(ui::caption(label, k))
+            }),
         )
         .child(
             crate::diagrams::markdown(s, k, owner, message)
@@ -387,6 +569,17 @@ fn reply(
                 .streaming(partial)
                 .reveal(if reduced { 0.0 } else { 0.12 })
                 .render(&theme::markdown(k)),
+        )
+        .child(
+            crate::copy_feedback::button(s, &copy_key, "Copy response")
+                .on_press_tx(move |s: &mut Workspace, tx| {
+                    crate::copy_feedback::text(s, tx, feedback_key.clone(), copy.clone());
+                })
+                .build(k)
+                .key(copy_key)
+                .self_start()
+                .group_motion(k.motion.control, k.motion.control)
+                .group_opacity(if reveal { 1.0 } else { 0.0 }, 1.0),
         )
 }
 

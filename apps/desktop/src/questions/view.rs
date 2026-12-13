@@ -50,6 +50,16 @@ pub fn view(s: &Workspace, k: &Kit, index: usize, prompt: &QuestionPrompt, paddi
             .w_full()
             .gap(6.0)
             .child(text(label).font(k.ty.ui_medium).color(k.c.text_base).wrap());
+        if matches!(draft.status, Status::Invalid)
+            && let Some(error) = checked.errors.get(name)
+        {
+            group = group.child(
+                ui::caption(error, k)
+                    .key(format!("question-validation-{name}"))
+                    .color(k.c.danger.fg)
+                    .role("alert"),
+            );
+        }
         if let Some(description) = field["description"].as_str() {
             group = group.child(ui::caption(description, k));
         }
@@ -241,11 +251,6 @@ pub fn view(s: &Workspace, k: &Kit, index: usize, prompt: &QuestionPrompt, paddi
             .on_submit(move |s: &mut Workspace, tx| submit(s, &submit_prompt, false, tx));
             group = group.child(if pending { input.inert() } else { input });
         }
-        if matches!(draft.status, Status::Invalid)
-            && let Some(error) = checked.errors.get(name)
-        {
-            group = group.child(ui::notice("Check this answer", error, k).role("alert"));
-        }
         fields = fields.child(group);
     }
     let pane = rune::memo::window_layout("main-pane").map_or(700.0, |r| r[3]);
@@ -261,6 +266,12 @@ pub fn view(s: &Workspace, k: &Kit, index: usize, prompt: &QuestionPrompt, paddi
     } else {
         "Submit answers"
     };
+    let mut shortcuts = ui::shortcut("⌘↵ Submit · Esc Dismiss");
+    if rune::memo::window_layout_with("question-shortcuts", |r| r[2])
+        .is_some_and(|width| rune::text::measure(&shortcuts, &[], k.ty.small, None).0 > width)
+    {
+        shortcuts = ui::shortcut("⌘↵ Submit");
+    }
     ui::composer_dock(
         col()
             .key("question-composer")
@@ -268,11 +279,8 @@ pub fn view(s: &Workspace, k: &Kit, index: usize, prompt: &QuestionPrompt, paddi
             .tab_index(-1)
             .role("form")
             .label("Answer agent question")
-            .focus_return(if l.commands.side_owner == Some(index) {
-                "side-question-input".into()
-            } else {
-                format!("live-draft-{index}")
-            })
+            .focus_return(l.composer_key(index))
+            .children(crate::split::composer_target_bar(s, k))
             .children((count > 1).then(|| {
                 col()
                     .w_full()
@@ -322,7 +330,8 @@ pub fn view(s: &Workspace, k: &Kit, index: usize, prompt: &QuestionPrompt, paddi
                     .gap(8.0)
                     .min_h(32.0)
                     .child(
-                        ui::caption(ui::shortcut("⌘ Enter Submit · Esc Dismiss"), k)
+                        ui::caption(shortcuts, k)
+                            .key("question-shortcuts")
                             .truncate()
                             .grow(1.0)
                             .min_w(0.0),

@@ -4,12 +4,20 @@ use caelum_protocol::SessionHistoryPage;
 
 #[test]
 fn completed_response_has_quiet_copy_fork_bookmark_and_recorded_timestamp() {
-    let rt = design_runtime("message-actions", (1280.0, 900.0));
+    let mut rt = design_runtime("message-actions", (800.0, 620.0));
+    let actions = "response-actions-0-opencode-action";
+    let timestamp = "response-time-0-opencode-action";
+    let details = "output-details-0-opencode-action";
 
     assert!(rt.find("copy-response-0-opencode-action").is_some());
     assert!(rt.find("fork-response-0-opencode-action").is_some());
     assert!(rt.find("bookmark-response-0-opencode-action").is_some());
-    let time = element(&rt, "response-time-0-opencode-action");
+    let time = element(&rt, timestamp);
+    let timing = element(&rt, details);
+    assert!(element(&rt, actions).opacity < 0.01);
+    assert!(time.opacity > 0.99 && timing.opacity > 0.99);
+    assert!(time.visible[3] > 0. && timing.visible[3] > 0.);
+    assert_eq!(timing.text.unwrap().to_lowercase(), "build · 10.0s");
     assert!(
         time.text
             .as_deref()
@@ -26,6 +34,16 @@ fn completed_response_has_quiet_copy_fork_bookmark_and_recorded_timestamp() {
             .count(),
         1
     );
+    let (x, y) = rt.find(details).unwrap();
+    rt.pointer_move(x, y);
+    advance(&mut rt, 0.4);
+    assert!(element(&rt, actions).opacity > 0.99);
+    assert_eq!(element(&rt, timestamp).rect, time.rect);
+    assert_eq!(element(&rt, details).rect, timing.rect);
+    rt.pointer_move(0., 0.);
+    advance(&mut rt, 0.4);
+    assert!(element(&rt, actions).opacity < 0.01);
+    assert!(element(&rt, timestamp).opacity > 0.99 && element(&rt, details).opacity > 0.99);
 }
 
 #[test]

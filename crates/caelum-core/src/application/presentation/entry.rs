@@ -1,16 +1,20 @@
 //! Canonical entry outcome and elapsed-time helpers.
 use super::{outcome, Entry, Outcome};
 
+pub(super) fn failed_exit(entry: &Entry) -> Option<i64> {
+    entry.metadata["exitCode"]
+        .as_i64()
+        .or(entry.metadata["exit"].as_i64())
+        .filter(|exit| *exit != 0)
+}
+
 /// Canonical tool outcome shared by transcript cards, turn summaries and work folds.
 pub fn entry_outcome(entry: &Entry) -> Outcome {
     if !entry.error.trim().is_empty()
         || entry.metadata["error"]
             .as_str()
             .is_some_and(|error| !error.trim().is_empty())
-        || entry.metadata["exitCode"]
-            .as_i64()
-            .or(entry.metadata["exit"].as_i64())
-            .is_some_and(|exit| exit != 0)
+        || failed_exit(entry).is_some()
     {
         Outcome::Failure
     } else {

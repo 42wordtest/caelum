@@ -37,9 +37,14 @@ pub struct Preferences {
     pub ui_font: String,
     pub code_font: String,
     pub home_background: String,
+    pub group_tool_calls: bool,
     pub peaceful_mode: bool,
     pub dim_inactive_split: bool,
     pub session_scope: super::SessionScope,
+    /// Sidebar group paths in manual order. An empty list follows activity;
+    /// an empty path is General, which has no checkout in `projects`.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub project_order: Vec<String>,
     pub default_provider: Provider,
     pub worktree_directory: String,
     pub worktree_expanded: BTreeMap<String, bool>,
@@ -63,7 +68,7 @@ impl Default for Preferences {
         Self {
             files: BTreeMap::new(),
             theme: "system".into(),
-            theme_family: "caelum".into(),
+            theme_family: Self::DEFAULT_THEME_FAMILY.into(),
             mode_themes: Box::default(),
             accent_color: "theme".into(),
             density: TranscriptDensity::Comfortable,
@@ -72,9 +77,11 @@ impl Default for Preferences {
             ui_font: String::new(),
             code_font: String::new(),
             home_background: "default".into(),
+            group_tool_calls: true,
             peaceful_mode: false,
             dim_inactive_split: true,
             session_scope: super::SessionScope::default(),
+            project_order: Vec::new(),
             default_provider: Provider::Codex,
             worktree_directory: String::new(),
             worktree_expanded: BTreeMap::new(),
@@ -106,6 +113,8 @@ pub struct FileWorkspace {
 }
 
 impl Preferences {
+    pub const DEFAULT_THEME_FAMILY: &str = "vercel";
+
     pub fn context_thresholds(&self) -> super::ContextThresholds {
         super::ContextThresholds {
             warning_percent: self.context_warning_percent,
@@ -293,6 +302,8 @@ pub struct Snapshot {
     pub projects: Vec<ProjectInfo>,
     pub sessions: Vec<SavedSession>,
     pub selected: Option<usize>,
+    #[serde(default)]
+    pub open_tabs: Vec<super::FeedSession>,
     pub preferences: Preferences,
     #[serde(default)]
     pub remembered: BTreeMap<String, usize>,

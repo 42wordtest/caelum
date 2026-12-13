@@ -6,7 +6,7 @@ use crate::{
 };
 use caelum_core::application::{
     EntryKind,
-    presentation::{Outcome, Tool, excerpt, latest_assistant_message, now},
+    presentation::{Outcome, Tool, excerpt, latest_assistant_message},
 };
 use rune::{El, ScrollSpec, col, row, text};
 use rune_kit::{ButtonVariant, Kit, ScrollBar};
@@ -33,21 +33,7 @@ pub(super) fn view(s: &Workspace, k: &Kit, origin: usize, item: &RowItem) -> El 
 
     let mut actions = row().center_y().gap(4.0);
     if item.session_id.is_some() {
-        if item.needs_input {
-            let respond_id = item.entry_id.clone();
-            actions = actions.child(
-                ui::Button::new("Respond")
-                    .variant(ButtonVariant::Contrast)
-                    .on_press_tx(move |s: &mut Workspace, tx| {
-                        super::open_child(s, origin, parent, &respond_id, tx)
-                    })
-                    .build(k)
-                    .h(24.0)
-                    .px(8.0)
-                    .key("subagent-detail-respond"),
-            );
-        }
-        if item.outcome == Outcome::Running {
+        if item.can_stop() {
             let stop_id = item.entry_id.clone();
             actions = actions.child(
                 ui::Button::new("Stop")
@@ -62,16 +48,29 @@ pub(super) fn view(s: &Workspace, k: &Kit, origin: usize, item: &RowItem) -> El 
             );
         }
         let open_id = item.entry_id.clone();
+        let (label, variant, key) = if item.needs_input {
+            (
+                "Respond",
+                ButtonVariant::Contrast,
+                "subagent-detail-respond",
+            )
+        } else {
+            (
+                "Open thread",
+                ButtonVariant::GhostMuted,
+                "subagent-detail-open",
+            )
+        };
         actions = actions.child(
-            ui::Button::new("Open thread")
-                .variant(ButtonVariant::GhostMuted)
+            ui::Button::new(label)
+                .variant(variant)
                 .on_press_tx(move |s: &mut Workspace, tx| {
                     super::open_child(s, origin, parent, &open_id, tx)
                 })
                 .build(k)
                 .h(24.0)
                 .px(8.0)
-                .key("subagent-detail-open"),
+                .key(key),
         );
     }
 
@@ -85,14 +84,7 @@ pub(super) fn view(s: &Workspace, k: &Kit, origin: usize, item: &RowItem) -> El 
                 .min_w(0.0)
                 .grow(1.0)
                 .gap(8.0)
-                .child(
-                    rune::el()
-                        .mt(5.0)
-                        .size(6.0, 6.0)
-                        .radius(3.0)
-                        .fill(ink)
-                        .a11y_hidden(),
-                )
+                .child(ui::status_dot(ink).mt(5.))
                 .child(
                     col()
                         .min_w(0.0)
@@ -104,7 +96,7 @@ pub(super) fn view(s: &Workspace, k: &Kit, origin: usize, item: &RowItem) -> El 
                                 .color(k.c.text_base)
                                 .wrap(),
                         )
-                        .child(ui::caption(meta, k).truncate()),
+                        .child(ui::caption(&meta, k).help_when_truncated(meta).truncate()),
                 ),
         )
         .child(actions);
@@ -166,7 +158,7 @@ pub(super) fn view(s: &Workspace, k: &Kit, origin: usize, item: &RowItem) -> El 
             );
         }
 
-        let current_now = now();
+        let current_now = l.subagents.displayed_at();
         let tools: Vec<_> = child
             .conversation
             .entries
@@ -196,16 +188,11 @@ pub(super) fn view(s: &Workspace, k: &Kit, origin: usize, item: &RowItem) -> El 
                     .w_full()
                     .center_y()
                     .gap(7.0)
+                    .child(ui::status_dot(dot))
                     .child(
-                        rune::el()
-                            .size(6.0, 6.0)
-                            .radius(3.0)
-                            .fill(dot)
-                            .a11y_hidden(),
-                    )
-                    .child(
-                        text(summary)
+                        text(&summary)
                             .font(k.ty.small)
+                            .help_when_truncated(summary)
                             .color(if tool.outcome == Outcome::Running {
                                 k.c.text_base
                             } else {
@@ -216,6 +203,8 @@ pub(super) fn view(s: &Workspace, k: &Kit, origin: usize, item: &RowItem) -> El 
                             .grow(1.0),
                     );
                 if !tool.timing.is_empty() {
+                    l.subagents
+                        .show_timer(current_now, tool.outcome, &tool.timing);
                     line = line.child(ui::caption(tool.timing, k));
                 }
                 steps = steps.child(line);

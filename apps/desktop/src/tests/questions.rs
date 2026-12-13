@@ -318,7 +318,7 @@ fn question_choices_take_keyboard_focus_and_escape_dismisses_only_the_question()
 #[test]
 fn long_question_forms_scroll_inside_the_dock_and_keep_actions_visible() {
     for theme in ["light", "dark"] {
-        for size in [(800.0, 620.0), (1280.0, 1000.0)] {
+        for size in [(704.0, 620.0), (800.0, 620.0), (1280.0, 1000.0)] {
             let mut rt = live_runtime_size(size);
             rt.update(|s, _| {
                 s.inspector.set_open(true);
@@ -331,6 +331,10 @@ fn long_question_forms_scroll_inside_the_dock_and_keep_actions_visible() {
                 json!({"key":"answer","label":"Choose an implementation","type":"string","required":true,"options":(0..24).map(|i| json!({"value":format!("option-{i}"),"label":format!("Option {i}: a detailed answer that should wrap in narrow windows"),"description":"Keep the whole answer readable while leaving space for the conversation."})).collect::<Vec<_>>()}),
             ];
             questions(&mut rt, vec![request]);
+            assert!(
+                !element(&rt, "question-shortcuts").text_cut,
+                "{theme} {size:?}"
+            );
             for key in [
                 "question-composer",
                 "question-actions",
@@ -371,8 +375,80 @@ fn long_question_forms_scroll_inside_the_dock_and_keep_actions_visible() {
                 "{theme} {size:?}: {last:?}; viewport {:?}",
                 element(&rt, "question-fields-0-long")
             );
+            click(&mut rt, "question-submit-long");
+            advance(&mut rt, 0.3);
+            let validation = element(&rt, "question-validation-answer");
+            assert!(
+                validation.visible[3] >= validation.rect[3] - 1.,
+                "{validation:?}"
+            );
+            assert!(rt.find("question-long-answer-0").is_some());
         }
     }
+}
+
+#[test]
+fn palette_side_question_follows_the_focused_split_and_escape_leaves_the_turn_running() {
+    let mut rt = live_runtime();
+    fill(&mut rt, "live-draft-0", "Main draft");
+    rt.update(|s, _| {
+        let l = crate::live::live_mut(s);
+        l.app.sessions[0].remote_id = Some("primary".into());
+        l.app.sessions[1].remote_id = Some("secondary".into());
+        l.app.sessions[1].conversation.set_working(true);
+        crate::split::open_session(s, 1, crate::split::SplitOrientation::Vertical);
+    });
+    advance(&mut rt, 0.2);
+    fill(&mut rt, "live-draft-1", "Secondary draft");
+    rt.update(|s, _| crate::palette::open(s));
+    advance(&mut rt, 0.2);
+    fill(&mut rt, "palette-search", "Side question");
+    key(&mut rt, Key::Enter, Mods::default());
+    advance(&mut rt, 0.2);
+    fill(&mut rt, "side-question-input", "Explain the failing test");
+    click(&mut rt, "split-target-primary");
+    assert_eq!(
+        element(&rt, "live-draft-0").text.as_deref(),
+        Some("Main draft")
+    );
+    fill(&mut rt, "live-draft-0", "/btw");
+    key(&mut rt, Key::Enter, Mods::default());
+    fill(&mut rt, "side-question-input", "Review the other change");
+    click(&mut rt, "split-target-secondary");
+    let side = element(&rt, "side-question-input");
+    assert!(side.focused);
+    assert_eq!(side.text.as_deref(), Some("Explain the failing test"));
+    key(&mut rt, Key::Enter, Mods::default());
+    advance(&mut rt, 0.2);
+    let commands = crate::live::live_mut(&mut rt.state).app.commands();
+    assert!(
+        commands
+            .iter()
+            .any(|(_, c)| matches!(c, Command::Generate(key, _) if key.id == "secondary"))
+    );
+    click(&mut rt, "split-swap");
+    click(&mut rt, "split-swap");
+    assert!(crate::live::live(&rt.state).app.sessions[1].generating_side_answer());
+    click(&mut rt, "split-target-secondary");
+    key(&mut rt, Key::Escape, Mods::default());
+    advance(&mut rt, 0.2);
+    assert_eq!(
+        element(&rt, "live-draft-1").text.as_deref(),
+        Some("Secondary draft")
+    );
+    let session = &crate::live::live(&rt.state).app.sessions[1];
+    assert!(session.working() && !session.stopping());
+    click(&mut rt, "split-target-primary");
+    assert_eq!(
+        element(&rt, "side-question-input").text.as_deref(),
+        Some("Review the other change")
+    );
+    key(&mut rt, Key::Escape, Mods::default());
+    advance(&mut rt, 0.2);
+    assert_eq!(
+        element(&rt, "live-draft-0").text.as_deref(),
+        Some("Main draft")
+    );
 }
 
 #[test]
@@ -392,7 +468,7 @@ fn a_provider_question_temporarily_covers_the_side_question_editor() {
     questions(&mut rt, vec![]);
     assert!(element(&rt, "side-question-input").focused);
     assert_eq!(
-        rt.state.live.as_ref().unwrap().commands.side_editor.text,
+        rt.state.live.as_ref().unwrap().commands.side_editors[&1].text,
         "My separate question"
     );
 }
@@ -484,6 +560,51 @@ fn native_question_forms_send_scoped_values_and_keep_invalid_answers_editable() 
     assert!(
         matches!(rt.state.live.as_mut().unwrap().app.commands().as_slice(), [(_, Command::Answer(prompt, Some(answer)))] if prompt.session_id == "thread" && answer["branch"] == "feature")
     );
+}
+
+#[test]
+fn statistics_keyboard_readout_follows_the_displayed_range() {
+    let mut rt = design_runtime("stats", (800., 620.));
+    rt.update(|s, tx| {
+        let l = crate::live::live_mut(s);
+        let owner = l.commands.stats_target.as_ref().unwrap();
+        let stats = l
+            .app
+            .services
+            .checkouts
+            .get_mut(owner)
+            .unwrap()
+            .stats
+            .as_mut()
+            .unwrap();
+        // The all-time peak just precedes the chart's visible range.
+        stats.activity = vec![caelum_protocol::StatsActivity {
+            date: "2026-08-31".into(),
+            steps: 1000,
+        }];
+        for month in ["09", "10"] {
+            stats
+                .activity
+                .extend((1..=30).map(|d| caelum_protocol::StatsActivity {
+                    date: format!("2026-{month}-{d:02}"),
+                    steps: d,
+                }));
+        }
+        stats.steps = 1930;
+        tx.focus("stats-provider-All", true);
+    });
+    advance(&mut rt, 0.2);
+    let readout = |rt: &Runtime<Workspace>| element(rt, "stats-activity-readout").text.unwrap();
+    assert_eq!(readout(&rt), "930 steps · Peak 30/day");
+    key(&mut rt, Key::Tab, Mods::default());
+    advance(&mut rt, 0.2);
+    assert_eq!(readout(&rt), "2026-09-01 · 1 step");
+    key(&mut rt, Key::End, Mods::default());
+    advance(&mut rt, 0.2);
+    assert_eq!(readout(&rt), "2026-10-30 · 30 steps");
+    key(&mut rt, Key::Left, Mods::default());
+    advance(&mut rt, 0.2);
+    assert_eq!(readout(&rt), "2026-10-29 · 29 steps");
 }
 
 #[test]
