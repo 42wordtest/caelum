@@ -82,6 +82,26 @@ Per-run over-budget counts were 1/41/43/40 before and 1/0/1/0 after.
 The clock drives rendering at 120 Hz including forced frames at rest; these
 measurements show CPU headroom, not the display's actual presentation rate.
 
+### Replay with the performance monitor open
+
+Compared `d79ac334` with completed-reply Markdown reuse and smaller virtual
+windows for flat feeds and remote transcripts. Use the same ABBA sequence twice
+at `1512x1100`, scale 2, ending at 6.5 s. Open the palette with Cmd+K at 0.15 s,
+paste `Toggle performance monitor` at 0.35 s, press Enter at 0.55 s, and start
+the two scrolls at 1.2 and 3.8 s. Confirm `performance-monitor` in the final tree.
+For concurrent replies, replace `--latency-workload scroll` with
+`--evaluation-workload`.
+
+| Frame CPU, median of four run percentiles | Before p95 / p99 | After p95 / p99 | Over 8.33 ms before → after |
+| --- | ---: | ---: | ---: |
+| Long transcript | 3.00 / 5.33 ms | 2.21 / 3.52 ms | 8 → 4 of 3,120 |
+| Six concurrent replies | 7.72 / 13.26 ms | 7.64 / 12.81 ms | 113 → 117 of 3,120 |
+
+Host load varied; the concurrent replay still missed the CPU budget about
+4% of the time. In a separate `session-feed-many` replay, searching for
+`Historical` and scrolling 4,200 points out and back reduced the final layout
+from 1,420 nodes to 580 with the same 1,276 glyphs at this window size.
+
 ## Native results, 15 November 2026
 
 The baseline is `fc91bac` (base `60115a0` plus the scrollback harness); the production

@@ -133,6 +133,10 @@ fn session_hover_swaps_the_age_for_actions_without_covering_the_title_or_pr() {
         rt.stats.commits, commits,
         "entering the feed only freezes its order"
     );
+    rt.pointer_move(700., 500.);
+    advance(&mut rt, 0.1);
+    assert_eq!(rt.stats.commits, commits, "no activity to reorder on exit");
+    rt.pointer_move(x, y);
     advance(&mut rt, 0.9);
     assert!(rt.help_tooltip().unwrap().0.contains("Codex"));
 
@@ -615,6 +619,31 @@ fn feed_filters_and_scope_keep_session_identity_drafts_and_saved_preferences() {
     }
 }
 
+fn mounted_sessions(rt: &Runtime<Workspace>) -> usize {
+    rt.elements()
+        .iter()
+        .filter(|e| {
+            !e.exiting
+                && e.key
+                    .as_ref()
+                    .is_some_and(|k| k.starts_with("live-session-"))
+        })
+        .count()
+}
+
+#[test]
+fn searching_thousands_of_sessions_keeps_a_small_window_of_results() {
+    let mut rt = design_runtime("session-feed-many", (800., 620.));
+    click(&mut rt, "search-sessions");
+    fill(&mut rt, "session-search", "Historical");
+    advance(&mut rt, 0.4);
+    let mounted = mounted_sessions(&rt);
+    assert!(
+        (1..20).contains(&mounted),
+        "mounted {mounted} search results"
+    );
+}
+
 #[test]
 fn thousands_of_sessions_mount_only_a_window_and_keyboard_reaches_later_rows() {
     let mut rt = design_runtime("session-feed-many", (800.0, 620.0));
@@ -629,16 +658,7 @@ fn thousands_of_sessions_mount_only_a_window_and_keyboard_reaches_later_rows() {
         }
     });
     advance(&mut rt, 0.3);
-    let mounted = rt
-        .elements()
-        .iter()
-        .filter(|e| {
-            !e.exiting
-                && e.key
-                    .as_ref()
-                    .is_some_and(|k| k.starts_with("live-session-"))
-        })
-        .count();
+    let mounted = mounted_sessions(&rt);
     assert!(mounted < 40, "mounted {mounted} session rows");
     let app = &rt.state.live.as_ref().unwrap().app;
     let mut order = app.session_feed(None, "", false);

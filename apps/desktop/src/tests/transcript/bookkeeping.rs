@@ -19,6 +19,36 @@ fn history() -> Runtime<Workspace> {
 }
 
 #[test]
+fn replacing_a_completed_reply_refreshes_its_markdown_under_the_same_id() {
+    use caelum_core::application::{Entry, EntryKind};
+
+    let mut rt = live_runtime();
+    rt.update(|s, _| {
+        let live = crate::live::live_mut(s);
+        live.app.sessions[0].conversation.entries = vec![Entry::new(
+            "reply".into(),
+            EntryKind::Assistant,
+            "First answer".into(),
+            true,
+        )];
+    });
+    advance(&mut rt, 0.4);
+    let shown = |rt: &Runtime<Workspace>, text: &str| {
+        rt.elements()
+            .iter()
+            .any(|e| !e.exiting && e.visible[3] > 0. && e.text.as_deref() == Some(text))
+    };
+    assert!(shown(&rt, "First answer"));
+    rt.update(|s, _| {
+        let live = crate::live::live_mut(s);
+        live.app.sessions[0].conversation.entries[0].text = "Final answer".into();
+    });
+    advance(&mut rt, 0.4);
+    assert!(shown(&rt, "Final answer"));
+    assert!(!shown(&rt, "First answer"));
+}
+
+#[test]
 fn continued_scrolling_away_from_the_tail_does_not_rebuild_for_bookmarks() {
     let mut rt = history();
     let [left, top, _, height] = element(&rt, "live-transcript-0").rect;
