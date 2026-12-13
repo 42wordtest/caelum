@@ -333,6 +333,7 @@ impl Live {
 
     pub(crate) fn apply(&mut self, event: Event) {
         crate::commands::rename::apply(self, &event);
+        crate::remote::login::events(self, std::slice::from_ref(&event));
         self.forms.apply(&event);
         let questions_changed = matches!(&event, Event::Questions(_));
         let shell_output = matches!(

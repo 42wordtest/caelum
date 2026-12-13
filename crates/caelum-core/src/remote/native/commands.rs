@@ -6,6 +6,12 @@ use crate::{
 /// Commands owned by this exact remote checkout.
 pub(super) fn admitted(command: &Command, root: &str, runner: bool, host: Host) -> bool {
     if let Command::Task(
+        Task::VmChatGptLoginStart { project } | Task::VmChatGptLoginPoll { project, .. },
+    ) = command
+    {
+        return host == Host::Boat && runner && project == root;
+    }
+    if let Command::Task(
         Task::SwitchBranch { project, .. } | Task::CreateWorktree { project, .. },
     ) = command
     {

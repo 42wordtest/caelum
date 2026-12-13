@@ -56,12 +56,25 @@ async fn runner_readiness_requires_same_process_and_child_session_contract() {
     }
     drop(schema);
     doc["paths"]["/api/session/{sessionID}/move"] = json!({"post":{}});
-    get("/openapi.json")
-        .respond_with(ResponseTemplate::new(200).set_body_json(doc))
-        .mount(&server)
-        .await;
     get("/api/session")
         .respond_with(ResponseTemplate::new(200).set_body_json(json!({"data":[]})))
+        .mount(&server)
+        .await;
+    let schema = get("/openapi.json")
+        .respond_with(ResponseTemplate::new(200).set_body_json(&doc))
+        .mount_as_scoped(&server)
+        .await;
+    verify(&client, port, &reg, Host::Ssh).await.unwrap();
+    assert!(verify(&client, port, &reg, Host::Boat)
+        .await
+        .unwrap_err()
+        .contains("login API"));
+    drop(schema);
+    doc["paths"]["/api/integration"] = json!({"get":{}});
+    doc["paths"]["/api/integration/{integrationID}/connect/oauth"] = json!({"post":{}});
+    doc["paths"]["/api/integration/{integrationID}/connect/oauth/{attemptID}"] = json!({"get":{}});
+    get("/openapi.json")
+        .respond_with(ResponseTemplate::new(200).set_body_json(doc))
         .mount(&server)
         .await;
     verify(&client, port, &reg, Host::Boat).await.unwrap();
