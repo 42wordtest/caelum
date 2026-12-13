@@ -29,7 +29,12 @@ pub(crate) fn trigger(s: &Workspace, k: &Kit) -> El {
         .items_center()
         .justify_between()
         .radius(6.)
-        .child(text(*label).font(k.ty.ui_medium).color(k.c.text_base))
+        .child(
+            text(*label)
+                .font(k.ty.small_medium)
+                .color(k.c.text_muted)
+                .group_color(k.c.text_base),
+        )
         .child(
             icon(chevron, 14.)
                 .color(k.c.icon_muted)

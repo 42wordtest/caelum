@@ -39,6 +39,7 @@ pub(crate) fn sections(kind: MonitorKind) -> &'static [&'static str] {
 }
 
 pub(crate) fn preview(s: &mut Workspace, kind: MonitorKind) {
+    live_mut(s).app.preferences.theme_family = "vercel".into();
     let prefs = &mut live_mut(s).app.preferences.monitor;
     prefs.selected = kind;
     prefs.visible = true;
@@ -131,7 +132,8 @@ fn group() -> El {
 fn value(text: impl Into<String>, k: &Kit) -> El {
     rune::text(text.into())
         .font(k.ty.small_medium)
-        .color(k.c.text_base)
+        .color(k.c.text_muted.mix(k.c.text_base, 0.4))
+        .group_color(k.c.text_base)
         .truncate()
 }
 

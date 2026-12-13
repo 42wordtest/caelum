@@ -2,7 +2,7 @@ use super::{Live, MonitorPreferences, Workspace, detail, section, value};
 use crate::{activity, checkouts, overview, ui};
 use caelum_core::application::{
     FeedSession, SessionBucket,
-    presentation::{duration, now},
+    presentation::{duration, now, relative},
 };
 use rune::{El, col, row};
 use rune_kit::Kit;
@@ -12,7 +12,7 @@ pub(super) struct Fleet {
     waiting: usize,
     running: usize,
     settled: usize,
-    rows: Vec<(FeedSession, SessionBucket, Option<u64>)>,
+    rows: Vec<(FeedSession, SessionBucket, Option<String>)>,
 }
 
 impl Fleet {
@@ -42,13 +42,12 @@ impl Fleet {
             .take(3)
             .map(|(id, bucket)| {
                 let elapsed = match &id {
-                    FeedSession::Local(i)
-                        if app.sessions[*i].working()
-                            && !app.preferences.monitor.hidden_sections.contains("Activity") =>
-                    {
-                        app.sessions[*i]
-                            .turn_usage(at)
-                            .map(|t| t.duration_ms / 1000)
+                    _ if app.preferences.monitor.hidden_sections.contains("Activity") => None,
+                    FeedSession::Local(i) if app.sessions[*i].working() => app.sessions[*i]
+                        .turn_usage(at)
+                        .map(|t| duration(t.duration_ms / 1000 * 1000)),
+                    _ if l.window_width.get() >= 1000. => {
+                        id.last_activity(app).map(|t| relative(t, at))
                     }
                     _ => None,
                 };
@@ -93,8 +92,8 @@ pub(super) fn view(s: &Workspace, l: &Live, k: &Kit, prefs: &MonitorPreferences)
     let summary = ui::inline_action(
         col()
             .gap(4.)
-            .child(tally("Waiting", *waiting, k.c.warning.fg))
-            .child(tally("Running", *running, k.c.text_base))
+            .child(tally("Waiting", *waiting, k.c.text_base))
+            .child(tally("Running", *running, k.c.text_muted))
             .child(tally("Settled", *settled, k.c.text_muted)),
         k,
     )
@@ -105,10 +104,10 @@ pub(super) fn view(s: &Workspace, l: &Live, k: &Kit, prefs: &MonitorPreferences)
     for (position, (id, bucket, elapsed)) in rows.iter().enumerate() {
         let (label, tone) = match bucket {
             SessionBucket::Waiting => ("Waiting", k.c.warning.fg),
-            SessionBucket::Running => ("Running", k.c.text_accent),
-            SessionBucket::Settled => ("Settled", k.c.text_muted),
+            SessionBucket::Running => ("Running", k.c.text_muted),
+            SessionBucket::Settled => ("Settled", k.c.border_base),
         };
-        let (title, activity, machine, provider) = match id {
+        let (title, activity, machine, provider, pr) = match id {
             FeedSession::Local(i) => {
                 let Some(session) = app.sessions.get(*i) else {
                     continue;
@@ -119,6 +118,7 @@ pub(super) fn view(s: &Workspace, l: &Live, k: &Kit, prefs: &MonitorPreferences)
                     activity,
                     checkouts::session_context(l, session),
                     session.scope.provider.name(),
+                    app.session_pull_request(session),
                 )
             }
             FeedSession::Vm(link) => {
@@ -130,6 +130,7 @@ pub(super) fn view(s: &Workspace, l: &Live, k: &Kit, prefs: &MonitorPreferences)
                     None,
                     checkouts::vm_context(app, c),
                     thread.provider.name(),
+                    None,
                 )
             }
         };
@@ -155,9 +156,19 @@ pub(super) fn view(s: &Workspace, l: &Live, k: &Kit, prefs: &MonitorPreferences)
                         .grow(1.)
                         .gap(5.)
                         .items_center()
-                        .child(detail(status, k))
-                        .children(elapsed.map(|seconds| ui::metadata(duration(seconds * 1000), k)))
+                        .child(detail(status, k).w(0.).grow(1.))
+                        .children(elapsed.as_ref().map(|time| ui::metadata(time, k)))
                 }))
+                .children(
+                    (l.window_width.get() >= 1100. && !prefs.hidden_sections.contains("Activity"))
+                        .then(|| {
+                            row().w(64.).children(pr.map(|pr| {
+                                ui::metadata(format!("#{}", pr.number), k)
+                                    .truncate()
+                                    .help(&pr.title)
+                            }))
+                        }),
+                )
                 .children(section(prefs, "Machines", || {
                     detail(machine, k).w(0.).grow(1.1)
                 }))

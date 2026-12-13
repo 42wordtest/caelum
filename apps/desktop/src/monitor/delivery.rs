@@ -2,7 +2,7 @@ use super::{Live, MonitorPreferences, Workspace, detail, group, section, value};
 use crate::{checkouts, panels, ui};
 use caelum_core::application::{
     MonitorKind,
-    presentation::{CheckSummary, MergeReadiness, Outcome},
+    presentation::{Check, CheckSummary, MergeReadiness, Outcome, now},
 };
 use caelum_protocol::GitHubPullRequest;
 use rune::{El, row};
@@ -77,7 +77,7 @@ pub(super) fn view(l: &Live, k: &Kit, prefs: &MonitorPreferences) -> El {
                                 .w_full()
                                 .gap(6.)
                                 .items_center()
-                                .child(ui::metadata(code, k).w(15.).color(ink))
+                                .child(ui::metadata(code, k).w(15.).group_color(ink))
                                 .child(value(name, k))
                                 .children((!dir.is_empty() && l.window_width.get() >= 1050.).then(
                                     || detail(dir, k).w(0.).grow(1.).group_color(k.c.text_base),
@@ -104,14 +104,14 @@ pub(super) fn view(l: &Live, k: &Kit, prefs: &MonitorPreferences) -> El {
     let key = (project.to_owned(), pr.url.clone());
     let details = services.reviews.get(&key).and_then(|r| r.details());
     dock.children(section(prefs, "Pull request", || {
-        let (state, ink) = if pr.is_draft {
-            ("Draft", k.c.text_muted)
+        let (state, warning) = if pr.is_draft {
+            ("Draft", false)
         } else {
             match pr.review_decision.as_deref() {
-                Some("APPROVED") => ("Approved", k.c.success.fg),
-                Some("CHANGES_REQUESTED") => ("Changes requested", k.c.warning.fg),
-                Some("REVIEW_REQUIRED") => ("Review required", k.c.text_muted),
-                _ => ("Open", k.c.text_muted),
+                Some("APPROVED") => ("Approved", false),
+                Some("CHANGES_REQUESTED") => ("Changes requested", true),
+                Some("REVIEW_REQUIRED") => ("Review required", false),
+                _ => ("Open", false),
             }
         };
         let title = format!("#{} {}", pr.number, pr.title);
@@ -123,7 +123,8 @@ pub(super) fn view(l: &Live, k: &Kit, prefs: &MonitorPreferences) -> El {
                     row()
                         .gap(8.)
                         .items_center()
-                        .child(detail(state, k).color(ink).group_color(k.c.text_base))
+                        .children(warning.then(|| ui::status_dot(k.c.warning.fg)))
+                        .child(detail(state, k).group_color(k.c.text_base))
                         .children(
                             details
                                 .filter(|d| {
@@ -152,8 +153,13 @@ pub(super) fn view(l: &Live, k: &Kit, prefs: &MonitorPreferences) -> El {
                             },
                             k,
                         ))
-                        .child(ui::metadata(format!("+{}", d.additions), k).color(k.c.success.fg))
-                        .child(ui::metadata(format!("−{}", d.deletions), k).color(k.c.danger.fg))
+                        .child(
+                            ui::metadata(format!("+{}", d.additions), k)
+                                .group_color(k.c.success.fg),
+                        )
+                        .child(
+                            ui::metadata(format!("−{}", d.deletions), k).group_color(k.c.danger.fg),
+                        )
                 })),
             k,
         )
@@ -168,13 +174,24 @@ pub(super) fn view(l: &Live, k: &Kit, prefs: &MonitorPreferences) -> El {
         let summary = CheckSummary::new(details.status_check_rollup.as_deref());
         let readiness = MergeReadiness::new(details);
         let ink = match summary.outcome {
-            Outcome::Success => k.c.success.fg,
             Outcome::Failure => k.c.danger.fg,
-            Outcome::Running => k.c.warning.fg,
             _ => k.c.icon_muted,
         };
-        group()
-            .grow(0.8)
+        let at = now();
+        let mut checks: Vec<_> = details
+            .status_check_rollup
+            .iter()
+            .flatten()
+            .map(|c| Check::new(c, at))
+            .collect();
+        checks.sort_by_key(|c| match c.outcome {
+            Outcome::Failure => 0,
+            Outcome::Running => 1,
+            Outcome::Interrupted => 2,
+            _ => 3,
+        });
+        let wide = l.window_width.get() >= 1150. && !checks.is_empty();
+        let mut status = group()
             .child(
                 row()
                     .items_center()
@@ -192,23 +209,46 @@ pub(super) fn view(l: &Live, k: &Kit, prefs: &MonitorPreferences) -> El {
                             }),
                     ),
             )
-            .child(detail(&summary.detail, k).help_when_truncated(summary.detail))
-            .children(
-                summary
-                    .first_failure
-                    .map(|name| ui::metadata(name, k).color(k.c.danger.fg).truncate()),
-            )
-            .children(
-                (summary.first_failure.is_none() && !pr.is_draft
-                    || readiness.outcome == Outcome::Failure)
-                    .then(|| {
-                        detail(readiness.title, k)
-                            .color(match readiness.outcome {
-                                Outcome::Failure | Outcome::Interrupted => k.c.warning.fg,
-                                _ => k.c.text_muted,
-                            })
-                            .help(readiness.detail)
-                    }),
-            )
+            .child(detail(&summary.detail, k).help_when_truncated(summary.detail));
+        if !wide
+            && let Some(check) = checks
+                .first()
+                .filter(|c| matches!(c.outcome, Outcome::Failure | Outcome::Running))
+        {
+            return status.child(check_line(check, k));
+        }
+        if !pr.is_draft {
+            status = status.child(detail(readiness.title, k).help(readiness.detail));
+        }
+        if !wide {
+            return status;
+        }
+        let mut list = group();
+        for check in checks.iter().take(3) {
+            list = list.child(check_line(check, k));
+        }
+        row()
+            .w(0.)
+            .grow(1.9)
+            .gap(16.)
+            .items_center()
+            .child(status)
+            .child(list)
     }))
+}
+
+fn check_line(check: &Check<'_>, k: &Kit) -> El {
+    let ink = match check.outcome {
+        Outcome::Failure => k.c.danger.fg,
+        Outcome::Running => k.c.text_muted,
+        _ => k.c.border_strong,
+    };
+    row()
+        .w_full()
+        .gap(6.)
+        .items_center()
+        .child(ui::status_dot(ink))
+        .child(detail(check.name, k).w(0.).grow(1.))
+        .children((check.timing != "—").then(|| ui::metadata(&check.timing, k)))
+        .help(format!("{} · {}", check.name, check.label))
 }
