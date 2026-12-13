@@ -459,7 +459,7 @@ pub(crate) fn view(s: &Workspace, k: &Kit, width: f32, prefs: &MonitorPreference
         col()
             .key("performance-monitor")
             .w_full()
-            .fill(k.c.page)
+            .fill(k.c.bg_deep)
             .child(ui::divider(k))
             .child(
                 row()

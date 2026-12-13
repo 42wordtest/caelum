@@ -43,8 +43,13 @@ pub(super) fn view(l: &Live, k: &Kit, prefs: &MonitorPreferences) -> El {
             n => format!("{n} changed files"),
         },
     );
-    let summary = ui::inline_action(
+    let summary = if l.window_width.get() >= 1000. {
+        rune::col().gap(4.).max_w(220.)
+    } else {
         group()
+    };
+    let summary = ui::inline_action(
+        summary
             .child(value(branch, k).help_when_truncated(branch))
             .child(detail(changes, k).group_color(k.c.text_base))
             .children(
@@ -210,6 +215,7 @@ pub(super) fn view(l: &Live, k: &Kit, prefs: &MonitorPreferences) -> El {
         });
         let wide = l.window_width.get() >= 1150. && !checks.is_empty();
         let mut status = group()
+            .max_w(240.)
             .child(
                 row()
                     .items_center()

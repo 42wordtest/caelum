@@ -196,7 +196,7 @@ pub(crate) fn view(s: &Workspace, k: &Kit, width: f32) -> Option<El> {
         col()
             .key("monitor-dock")
             .w_full()
-            .fill(k.c.page)
+            .fill(k.c.bg_deep)
             .child(ui::divider(k))
             .child(
                 row()

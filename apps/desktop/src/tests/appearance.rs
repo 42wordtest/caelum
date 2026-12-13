@@ -103,6 +103,27 @@ fn workspace_monitor_only_opens_sessions_from_the_title() {
 }
 
 #[test]
+fn wide_delivery_keeps_a_clean_branch_close_to_the_pull_request() {
+    let mut rt = design_runtime("session-review-feedback", (1512., 950.));
+    choose_palette(&mut rt, "Toggle delivery monitor");
+    rt.update(|s, _| {
+        let checkout = live_mut(s)
+            .app
+            .services
+            .checkouts
+            .get_mut("/projects/caelum")
+            .unwrap();
+        let git = checkout.git.as_mut().unwrap();
+        git.branch = Some("feat/session-navigation".into());
+        git.changes.clear();
+    });
+    advance(&mut rt, 0.3);
+    let [branch, _, width, _] = element(&rt, "monitor-changes").rect;
+    let [pr, _, _, _] = element(&rt, "monitor-pr").rect;
+    assert!(width > 100. && pr >= branch + width && pr - branch < 220.);
+}
+
+#[test]
 fn restored_monitor_uses_current_checkout_and_releases_performance_sampling() {
     use caelum_core::application::{MonitorKind, Preferences};
     let mut rt = design_runtime("session-review-feedback", (1280., 900.));
