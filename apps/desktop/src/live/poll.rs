@@ -217,7 +217,7 @@ impl Live {
         // A change of column can reflow every message. Park only outgoing
         // transcripts; an unchanged neighbour must remain free to scroll.
         if self.last_secondary != secondary || self.last_selected != self.app.selected {
-            for mark in self.reading_anchor.take() {
+            for mark in self.take_reading_anchors() {
                 let owner = if mark.prefix == "split" {
                     secondary
                 } else {

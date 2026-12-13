@@ -124,9 +124,16 @@ fn long_project_names_leave_room_for_the_sidebar_actions_at_minimum_width() {
 #[test]
 fn session_hover_swaps_the_age_for_actions_without_covering_the_title_or_pr() {
     let mut rt = design_runtime("session-feed", (800., 620.));
+    rt.check_live_only(false);
     let (x, y) = rt.find("live-session-1").unwrap();
+    let commits = rt.stats.commits;
     rt.pointer_move(x, y);
-    advance(&mut rt, 1.);
+    advance(&mut rt, 0.1);
+    assert_eq!(
+        rt.stats.commits, commits,
+        "entering the feed only freezes its order"
+    );
+    advance(&mut rt, 0.9);
     assert!(rt.help_tooltip().unwrap().0.contains("Codex"));
 
     rt.update(|s, _| s.sidebar.set_width(200.));

@@ -49,10 +49,15 @@ fn update(l: &mut Live) {
 }
 
 pub(super) fn retain_order(list: rune::El) -> rune::El {
-    list.on_hover_change(|s: &mut crate::Workspace, inside, _| {
+    list.on_hover_change(|s: &mut crate::Workspace, inside, tx| {
         let l = live_mut(s);
         l.feed.navigation.pointer = inside;
         update(l);
+        // Entering only freezes the order already on screen. Leaving can
+        // release pending activity changes and must still refresh the list.
+        if inside {
+            tx.live_only();
+        }
     })
     .on_focus_within_change(|s: &mut crate::Workspace, inside, _| {
         let l = live_mut(s);

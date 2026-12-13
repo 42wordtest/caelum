@@ -19,6 +19,39 @@ fn history() -> Runtime<Workspace> {
 }
 
 #[test]
+fn continued_scrolling_away_from_the_tail_does_not_rebuild_for_bookmarks() {
+    let mut rt = history();
+    let [left, top, _, height] = element(&rt, "live-transcript-0").rect;
+    let scroll = |rt: &mut Runtime<Workspace>, delta| {
+        rt.wheel(left + 2., top + height / 2., delta);
+        rt.frame(1. / 120.);
+    };
+    scroll(&mut rt, 320.);
+    advance(&mut rt, 0.5);
+    let pos =
+        |rt: &Runtime<Workspace>| rt.state.live.as_ref().unwrap().reading_position(0).offset[1];
+    let start = pos(&rt);
+    let commits = rt.stats.commits;
+    for _ in 0..24 {
+        scroll(&mut rt, 2.);
+    }
+    let end = pos(&rt);
+    assert!(start - end > 40.);
+    assert!(
+        rt.stats.commits - commits < 6,
+        "scrolling rebuilt the view on most frames"
+    );
+    click(&mut rt, "live-session-1");
+    click(&mut rt, "live-session-0");
+    advance(&mut rt, 0.5);
+    assert!(
+        (pos(&rt) - end).abs() < 1.,
+        "restored {} instead of {end}",
+        pos(&rt)
+    );
+}
+
+#[test]
 fn scrolling_within_mounted_rows_updates_the_timeline_without_rebuilding_the_view() {
     let mut rt = history();
     let prompt = rt.state.live.as_ref().unwrap().current_prompt.clone();

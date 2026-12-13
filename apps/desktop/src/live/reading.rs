@@ -3,7 +3,64 @@ use crate::Workspace;
 use caelum_core::application::FeedSession;
 use rune::{El, ScrollPos, Tx, col, icon, row, text};
 use rune_kit::{Kit, glyphs};
-use std::{cell::Cell, rc::Rc};
+use std::{
+    cell::{Cell, RefCell},
+    rc::Rc,
+};
+
+type Rect = rune::Live<[f32; 4]>;
+
+// Only the mounted virtual window of each scrolling pane is retained.
+pub(super) struct ScrollFrame {
+    owner: usize,
+    pub(super) viewport: Rect,
+    rows: RefCell<Vec<(String, Rect)>>,
+}
+
+impl ScrollFrame {
+    pub(super) fn new(owner: usize, pos: ScrollPos) -> Option<Rc<Self>> {
+        matches!(
+            pos.source,
+            rune::ScrollSource::Direct
+                | rune::ScrollSource::Momentum
+                | rune::ScrollSource::EdgeReturn
+        )
+        .then(|| {
+            Rc::new(Self {
+                owner,
+                viewport: Rect::new([0.; 4]),
+                rows: RefCell::default(),
+            })
+        })
+    }
+
+    pub(super) fn row(&self, id: String, body: El) -> El {
+        let rect = Rect::new([0.; 4]);
+        let body = body.drawn_rect_into(&rect);
+        self.rows.borrow_mut().push((id, rect));
+        body
+    }
+
+    fn bookmark(&self, prefix: &'static str) -> Option<Bookmark> {
+        let [_, top, _, height] = self.viewport.get();
+        self.rows
+            .borrow()
+            .iter()
+            .filter_map(|(id, rect)| {
+                let [_, y, _, h] = rect.get();
+                let inset = y - top;
+                (h > 0. && inset < height && inset + h > 0.).then_some((id, inset))
+            })
+            .min_by(|a, b| a.1.abs().total_cmp(&b.1.abs()))
+            .map(|(id, inset)| Bookmark {
+                prefix,
+                owner: self.owner,
+                entry: id.clone(),
+                inset,
+                settled: false,
+            })
+    }
+}
 
 pub(super) fn set_far_from_bottom(s: &mut Workspace, index: usize, far: bool) -> bool {
     let Some(place) = s.live.as_mut().and_then(|l| l.reading.get_mut(index)) else {
@@ -145,6 +202,12 @@ impl Live {
         if position.offset[1] >= position.max[1] - 1.0 {
             return None;
         }
+        // Reading window_layout during wheel input makes every scroll tick
+        // rebuild the workspace. Rune updates drawn rects without a commit.
+        let frame = self.scroll_frames[usize::from(prefix == "split")].borrow();
+        if let Some(frame) = frame.as_ref().filter(|f| f.owner == owner) {
+            return frame.bookmark(prefix);
+        }
         let viewport = rune::memo::window_layout(&format!("{prefix}-transcript-{owner}"));
         self.visible_entries_for(prefix)
             .iter()
@@ -186,8 +249,26 @@ impl Live {
         }
     }
 
+    pub(super) fn take_reading_anchors(&self) -> Vec<Bookmark> {
+        let mut marks = self.reading_anchor.take();
+        for (prefix, slot) in ["live", "split"].into_iter().zip(&self.scroll_frames) {
+            let Some(frame) = slot.take() else { continue };
+            marks.retain(|mark| mark.prefix != prefix);
+            let Some(place) = self.reading.get(frame.owner) else {
+                continue;
+            };
+            let pos = place.position.get();
+            if pos.offset[1] < pos.max[1] - 1.
+                && let Some(mark) = frame.bookmark(prefix)
+            {
+                marks.push(mark);
+            }
+        }
+        marks
+    }
+
     pub(crate) fn park_visible_reading(&mut self) {
-        for mark in self.reading_anchor.take() {
+        for mark in self.take_reading_anchors() {
             self.park_reading(mark);
         }
     }

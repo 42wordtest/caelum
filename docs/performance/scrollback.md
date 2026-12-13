@@ -52,6 +52,36 @@ same starting, turnaround and ending offsets in both builds. View commits fell
 removed rebuild requests; it is not a repeated native latency result. Newly mounted
 virtual windows and actual UI changes still require commits.
 
+## 120 Hz scroll replay, 13 December 2026
+
+Compared `69020bfe` with drawn-rectangle bookmarks during scrolling and a
+half-screen buffer on each side of the transcript. The 1,920-step runtime
+replay went from 1,882 to 87 view commits without background streams and
+from 1,908 to 89 with streams. Both traversed the history in both directions;
+the smaller buffer changes the estimated heights of unmeasured rows.
+
+For the rendered comparison, alternate the two optimized development binaries
+on the same macOS builder (ABBA twice). Use `--latency-workload scroll --size
+1280x1000 --scale 2 --fps 120 --realtime --at 5.9 --snap scroll.png --script
+scroll.json` with:
+
+```json
+[
+  {"t":0.6,"type":"scroll","key":"live-transcript-0","dy":16000,"dur":2.5},
+  {"t":3.2,"type":"scroll","key":"live-transcript-0","dy":-16000,"dur":2.5}
+]
+```
+
+| Rune headless frame CPU | Before | After |
+| --- | ---: | ---: |
+| Median of run p95s | 8.43 ms | 3.59 ms |
+| Median of run p99s | 9.16 ms | 4.48 ms |
+| Frames over 8.33 ms, excluding startup | 125 / 2,832 | 2 / 2,832 |
+
+Per-run over-budget counts were 1/41/43/40 before and 1/0/1/0 after.
+The clock drives rendering at 120 Hz including forced frames at rest; these
+measurements show CPU headroom, not the display's actual presentation rate.
+
 ## Native results, 15 November 2026
 
 The baseline is `fc91bac` (base `60115a0` plus the scrollback harness); the production
