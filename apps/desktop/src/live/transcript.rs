@@ -214,9 +214,9 @@ pub fn transcript_for(
                     body
                 },
             )
-            // Keep half a screen ready on either side; replenish in quarter
-            // screens to bound the amount of new text shaped on a single frame.
-            .virtual_overscan(0.5, 0.25)
+            // Keep the half-screen buffer used for reading restoration, but
+            // use more of it before committing a new window during a scroll.
+            .virtual_overscan(0.5, 0.1)
             .virtual_rows_version(version.finish())
             .on_visible_rows(move |s: &mut Workspace, range| {
                 let mut mounted = range

@@ -9,7 +9,7 @@ fn idle_time_affects_fps_but_not_frame_work_or_spike_attribution() {
         h.frames.push_back(Frame {
             at,
             started: at,
-            paced: false,
+            target: None,
             commits: 0,
             update: if i == 17 { 20. } else { 2. },
             encode: if i == 18 { 4. } else { 1. },
@@ -36,7 +36,7 @@ fn draw_cadence_is_independent_of_cpu_work_and_excludes_older_frames() {
         history.frames.push_back(Frame {
             started,
             at: started + Duration::from_millis(work),
-            paced: ago < 100,
+            target: (ago < 100).then_some(started),
             commits: 1200 - ago,
             update: work as f64,
             encode: 0.,
@@ -46,4 +46,19 @@ fn draw_cadence_is_independent_of_cpu_work_and_excludes_older_frames() {
     assert_eq!((snap.fps, snap.paced, snap.over_budget), (4, 3, 1));
     assert_eq!(snap.gaps, [Some(8.), Some(33.)]);
     assert_eq!(snap.commits, 49);
+    assert_eq!(
+        (snap.long_gaps, snap.spaced_targets, snap.after_overrun),
+        (1, 1, 1)
+    );
+
+    // A delayed draw can still have consecutive targets and cheap CPU work.
+    let prev = &mut history.frames[3];
+    prev.update = 4.;
+    prev.at = prev.started + Duration::from_millis(4);
+    history.frames[4].target = Some(prev.started + Duration::from_millis(8));
+    let snap = Snapshot::new(&history, now);
+    assert_eq!(
+        (snap.long_gaps, snap.spaced_targets, snap.after_overrun),
+        (1, 0, 0)
+    );
 }

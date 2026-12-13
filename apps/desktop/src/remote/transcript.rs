@@ -497,7 +497,7 @@ pub(super) fn view(
                         }
                     },
                 )
-                .virtual_overscan(0.5, 0.25)
+                .virtual_overscan(0.5, 0.1)
                 .virtual_rows_version(identities.finish()),
         )
         .scroll_bar(k);

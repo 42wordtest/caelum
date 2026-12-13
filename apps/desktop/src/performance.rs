@@ -21,7 +21,7 @@ const REFRESH_SECONDS: f64 = 1.;
 struct Frame {
     at: Instant,
     started: Instant,
-    paced: bool,
+    target: Option<Instant>,
     commits: u64,
     update: f64,
     encode: f64,
@@ -107,7 +107,7 @@ impl Monitor {
                 h.frames.push_back(Frame {
                     at: event.at(),
                     started: event.started().unwrap_or(event.at()),
-                    paced: event.presents_at().is_some(),
+                    target: event.presents_at(),
                     commits: 0,
                     update,
                     encode,
@@ -193,7 +193,7 @@ impl Monitor {
             h.frames.push_back(Frame {
                 at,
                 started: at,
-                paced: true,
+                target: Some(at),
                 commits: i / 6,
                 update: if i == 172 {
                     17.
@@ -218,6 +218,9 @@ impl Monitor {
 struct Snapshot {
     fps: usize,
     paced: usize,
+    long_gaps: usize,
+    spaced_targets: usize,
+    after_overrun: usize,
     commits: u64,
     nodes: usize,
     gaps: [Option<f64>; 2],
@@ -246,20 +249,36 @@ impl Snapshot {
         out.seconds = now.saturating_duration_since(first.at).as_secs_f64();
         let mut work = Vec::with_capacity(n);
         let mut gaps = Vec::with_capacity(n.min(120));
-        let mut previous = None;
+        let mut previous: Option<&Frame> = None;
         let mut peak = first;
         let mut update = 0.;
         let mut encode = 0.;
         for f in &h.frames {
             if now.saturating_duration_since(f.at) < Duration::from_secs(1) {
                 out.fps += 1;
-                out.paced += usize::from(f.paced);
+                out.paced += usize::from(f.target.is_some());
                 out.over_budget += usize::from(h.budget.is_some_and(|ms| f.work() > ms));
-                if let Some((start, commits)) = previous {
-                    gaps.push(f.started.saturating_duration_since(start).as_secs_f64() * 1000.);
-                    out.commits += f.commits.saturating_sub(commits);
+                if let Some(prev) = previous {
+                    let gap = f
+                        .started
+                        .saturating_duration_since(prev.started)
+                        .as_secs_f64()
+                        * 1000.;
+                    gaps.push(gap);
+                    out.commits += f.commits.saturating_sub(prev.commits);
+                    // Exclude transitions to/from unpaced draws. Targets are
+                    // scheduled refreshes, not actual presentation times.
+                    if let (Some(a), Some(b), Some(ms)) = (prev.target, f.target, h.budget)
+                        && gap > 1.5 * ms
+                    {
+                        out.long_gaps += 1;
+                        out.spaced_targets += usize::from(
+                            b.saturating_duration_since(a).as_secs_f64() * 1000. > 1.5 * ms,
+                        );
+                        out.after_overrun += usize::from(prev.work() > ms);
+                    }
                 }
-                previous = Some((f.started, f.commits));
+                previous = Some(f);
             }
             update += f.update;
             encode += f.encode;
@@ -306,13 +325,16 @@ impl Monitor {
             .budget
             .map_or_else(|| "—".into(), |_| snap.over_budget.to_string());
         format!(
-            "Caelum · {} drawn frames over {:.2} s · {} FPS (last second)\nLast second: frame start gaps (ms) p50 {g50}, p95 {g95} · {} display-link targets · {over} over CPU budget · {} commits between draws · {} layout nodes\nCPU frame work (ms): p50 {a}, p95 {b}, p99 {c}, budget {}\nUpdate / encode (ms): mean {u} / {e}, worst frame {su} / {se}\nProcess CPU {}% (100% per core), RSS {} MiB",
+            "Caelum · {} drawn frames over {:.2} s · {} FPS (last second)\nLast second: frame start gaps (ms) p50 {g50}, p95 {g95} · {} display-link targets · {over} over CPU budget · {} commits between draws · {} layout nodes\nPaced gaps >1.5 refreshes (last second): {} · {} with spaced targets · {} after CPU overrun\nCPU frame work (ms): p50 {a}, p95 {b}, p99 {c}, budget {}\nUpdate / encode (ms): mean {u} / {e}, worst frame {su} / {se}\nProcess CPU {}% (100% per core), RSS {} MiB",
             snap.count,
             snap.seconds,
             snap.fps,
             snap.paced,
             snap.commits,
             snap.nodes,
+            snap.long_gaps,
+            snap.spaced_targets,
+            snap.after_overrun,
             number(snap.budget),
             number(p.cpu),
             number(p.rss)
