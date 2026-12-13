@@ -63,21 +63,38 @@ pub(crate) fn run() {
     );
     let mut monitor = crate::performance::Monitor::default();
     let (gate, observe) = monitor.observer();
-    let profile_scroll = caelum_core::diagnostics::enabled()
-        && matches!(latency_workload, Some(latency::Scenario::Scroll { .. }));
-    let app = if profile_scroll {
-        app.on_frame_observation_when(rune::FrameGate::new(true), move |event| {
-            latency::presentation(&event);
-            observe(event);
+    let tracing = caelum_core::diagnostics::enabled();
+    let profile_scroll =
+        tracing && matches!(latency_workload, Some(latency::Scenario::Scroll { .. }));
+    // Metal's full observer allocates a driver blit pool for timestamp
+    // queries. The encoded callback alone can feed the ordinary dock.
+    let lightweight = cfg!(target_os = "macos") && !profile_scroll;
+    let app = if tracing || lightweight {
+        let encoded = observe.clone();
+        app.on_frame_encoded(move |event| {
+            if tracing {
+                latency::encoded(event);
+            }
+            if lightweight {
+                encoded(rune::FrameObservation::Encoded(event));
+            }
         })
-    } else {
-        app.on_frame_observation_when(gate, observe)
-    };
-    let app = if caelum_core::diagnostics::enabled() {
-        app.on_frame_encoded(latency::encoded)
     } else {
         app
     };
+    let gate = if profile_scroll {
+        rune::FrameGate::new(true)
+    } else {
+        gate
+    };
+    let app = app.on_frame_observation_when(gate, move |event| {
+        if profile_scroll {
+            latency::presentation(&event);
+        }
+        if !lightweight || !matches!(event, rune::FrameObservation::Encoded(_)) {
+            observe(event);
+        }
+    });
     let handle = app.handle();
     let production = !fixtures && !evaluation && !design && latency_workload.is_none();
     #[cfg(target_os = "linux")]

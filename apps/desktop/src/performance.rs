@@ -122,6 +122,7 @@ fn sample_process() -> Sampler {
 
 #[derive(Default)]
 pub(crate) struct Monitor {
+    gpu: bool,
     gate: Option<FrameGate>,
     history: Rc<RefCell<Option<History>>>,
     sampler: Option<Sampler>,
@@ -131,7 +132,9 @@ pub(crate) struct Monitor {
 }
 
 impl Monitor {
-    pub(crate) fn observer(&mut self) -> (FrameGate, impl Fn(FrameObservation<'_>) + use<>) {
+    pub(crate) fn observer(
+        &mut self,
+    ) -> (FrameGate, impl Fn(FrameObservation<'_>) + Clone + use<>) {
         let gate = FrameGate::new(false);
         self.gate = Some(gate.clone());
         let history = self.history.clone();
@@ -234,9 +237,28 @@ impl Monitor {
         }
     }
 
+    fn detailed(&self) -> bool {
+        !cfg!(target_os = "macos") || self.gpu
+    }
+
+    fn toggle_gpu(&mut self) {
+        self.gpu = !self.gpu;
+        if let Some(gate) = &self.gate {
+            gate.set_enabled(self.detailed() && self.sampler.is_some());
+        }
+        // Don't mix intervals recorded with different instrumentation.
+        if let Some(h) = self.history.borrow_mut().as_mut() {
+            *h = History {
+                paused: h.paused,
+                ..Default::default()
+            };
+        }
+        self.snapshot = Snapshot::default();
+    }
+
     fn resume(&mut self, tx: &mut Tx) {
         if let Some(gate) = &self.gate {
-            gate.set_enabled(true);
+            gate.set_enabled(self.detailed());
         }
         self.sampler = Some(sample_process());
         self.next = tx.clock() + REFRESH_SECONDS;
@@ -477,23 +499,27 @@ impl Monitor {
         let [su, se] = snap.spike.map(number);
         let [g50, g95] = snap.gaps.map(number);
         let [stale, submit, target, drain, unchanged, skipped, unknown] = snap.reasons;
-        let display = format!(
-            "GPU (last second): {}/{} partial redraws · presentation gap p95 {} ms · target lag p95 {} ms\nGPU work p95 {} ms · longer than time from encode to target: {}/{} timed draws · {}/{} timed long presentation gaps",
-            snap.partial,
-            snap.gpu_frames,
-            number(snap.present_p95),
-            number(snap.lag_p95),
-            number(snap.gpu_p95),
-            snap.exceeds,
-            snap.timed,
-            snap.long_exceeds,
-            snap.long_timed
-        );
+        let display = if self.detailed() {
+            format!(
+                "Events in those gaps (overlap possible): stale {stale}, submit gap {submit}, target gap {target}, drain {drain}, unchanged {unchanged}, skipped {skipped}, none recorded {unknown}\nGPU (last second): {}/{} partial redraws · presentation gap p95 {} ms · target lag p95 {} ms\nGPU work p95 {} ms · longer than time from encode to target: {}/{} timed draws · {}/{} timed long presentation gaps",
+                snap.partial,
+                snap.gpu_frames,
+                number(snap.present_p95),
+                number(snap.lag_p95),
+                number(snap.gpu_p95),
+                snap.exceeds,
+                snap.timed,
+                snap.long_exceeds,
+                snap.long_timed
+            )
+        } else {
+            "GPU and pacing events: off".into()
+        };
         let over = snap
             .budget
             .map_or_else(|| "—".into(), |_| snap.over_budget.to_string());
         format!(
-            "Caelum · {} drawn frames over {:.2} s · {} FPS (last second)\nLast second: frame start gaps (ms) p50 {g50}, p95 {g95} · {} display-link targets · {over} over CPU budget · {} commits between draws · {} layout nodes\nPaced gaps >1.5 refreshes (last second): {} · {} with spaced targets · {} after CPU overrun\nEvents in those gaps (overlap possible): stale {stale}, submit gap {submit}, target gap {target}, drain {drain}, unchanged {unchanged}, skipped {skipped}, none recorded {unknown}\n{display}\nCPU frame work (ms): p50 {a}, p95 {b}, p99 {c}, budget {}\nUpdate / encode (ms): mean {u} / {e}, worst frame {su} / {se}\nProcess CPU {}% (100% per core), RSS {} MiB",
+            "Caelum · {} drawn frames over {:.2} s · {} FPS (last second)\nLast second: frame start gaps (ms) p50 {g50}, p95 {g95} · {} display-link targets · {over} over CPU budget · {} commits between draws · {} layout nodes\nPaced gaps >1.5 refreshes (last second): {} · {} with spaced targets · {} after CPU overrun\n{display}\nCPU frame work (ms): p50 {a}, p95 {b}, p99 {c}, budget {}\nUpdate / encode (ms): mean {u} / {e}, worst frame {su} / {se}\nProcess CPU {}% (100% per core), RSS {} MiB",
             snap.count,
             snap.seconds,
             snap.fps,
@@ -630,6 +656,16 @@ pub(crate) fn view(s: &Workspace, k: &Kit, width: f32) -> Option<El> {
         ));
     let controls = row()
         .items_center()
+        .children(cfg!(target_os = "macos").then(|| {
+            rune_kit::Checkbox::new(m.gpu)
+                .on_toggle(|s: &mut Workspace| s.performance.toggle_gpu())
+                .build(k)
+                .label("GPU timing and pacing events")
+                .gap(6.)
+                .pr(10.)
+                .child(ui::metadata("GPU", k))
+                .key("perf-gpu")
+        }))
         .child(
             ui::Button::new(if paused { "Resume" } else { "Pause" })
                 .on_press_tx(|s: &mut Workspace, tx| s.performance.pause(tx))

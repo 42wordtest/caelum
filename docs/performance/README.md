@@ -30,11 +30,17 @@ the process sampler. An already scheduled wake may still fire once.
   CPU work in its bucket. Idle gaps and presentation waits aren't frame work.
 - The horizontal line is the reported display budget. Update includes events,
   view, layout and paint; encode measures CPU work submitting the frame.
-  The spike column shows both stages of the same slowest frame. This Rune
-  version doesn't expose GPU time or individual layout and paint timings.
+  The spike column shows both stages of the same slowest frame.
+- On macOS, check **GPU** to capture GPU timing, presentation intervals and
+  pacing events in the copied summary. Switching modes starts a new frame
+  history. Metal timestamp queries can reserve extra driver memory until
+  process exit, so leave this unchecked after a fresh launch for memory runs.
+  Traced scroll replays always collect detailed pacing data.
 - CPU and resident memory cover the desktop process, sampled once a second
   for up to 60 readings. CPU is relative to one core and can exceed 100%.
-  RSS bars show change above the minimum. A dash means unavailable.
+  RSS bars show change above the minimum. A dash means unavailable. On macOS,
+  use `vmmap -summary PID` for physical footprint including unmapped graphics
+  allocations, which are not part of RSS.
 
 For a repeatable example, open the monitor during the 1,000-turn scroll
 workload. A macOS headless run at 1280×1000, scale 1, scrolling 16,000 points
