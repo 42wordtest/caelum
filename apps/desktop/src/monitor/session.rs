@@ -62,13 +62,17 @@ pub(super) fn view(s: &Workspace, l: &Live, k: &Kit, prefs: &MonitorPreferences)
                 .items_center()
                 .gap(6.)
                 .child(ui::status_dot(ink))
-                .child(value(&label, k).help(label)),
+                .child(value(&label, k).help_when_truncated(label)),
         )
         .child(
             row()
                 .items_center()
                 .gap(6.)
                 .child(detail(format!("{tools} {noun}"), k))
+                .children(
+                    (!session.queue.is_empty())
+                        .then(|| detail(format!("{} queued", session.queue.len()), k)),
+                )
                 .children(
                     (failed > 0)
                         .then(|| detail(format!("{failed} failed"), k).color(k.c.danger.fg)),
@@ -78,6 +82,13 @@ pub(super) fn view(s: &Workspace, l: &Live, k: &Kit, prefs: &MonitorPreferences)
         && let Some(cost) = turn.and_then(|t| t.cost_usd)
     {
         activity = activity.child(metric("Est. cost", format!("${cost:.3}"), k));
+    } else {
+        let model = panels::resolved_model(s, i)
+            .map(|m| m.name.as_str())
+            .or(conversation.usage_model.as_deref())
+            .or(session.options.model.as_deref())
+            .unwrap_or_else(|| session.scope.provider.name());
+        activity = activity.child(detail(model, k).help_when_truncated(model));
     }
     let heading = |name, number, ink| {
         row()
@@ -141,7 +152,22 @@ pub(super) fn view(s: &Workspace, l: &Live, k: &Kit, prefs: &MonitorPreferences)
                 ink,
             ))
             .children(ratio.map(|r| super::meter(r as f32, ink, k)))
-            .child(ui::metadata(format!("{} / {}", count(used), count(limit)), k).truncate())
+            .child(
+                row()
+                    .w_full()
+                    .items_center()
+                    .justify_between()
+                    .child(
+                        ui::metadata(format!("{} / {}", count(used), count(limit)), k).truncate(),
+                    )
+                    .children(
+                        used.zip(limit)
+                            .filter(|_| l.window_width.get() >= 1150.)
+                            .map(|(n, max)| {
+                                detail(format!("{} left", compact_tokens(max.saturating_sub(n))), k)
+                            }),
+                    ),
+            )
     };
     let tokens = || {
         let usage = conversation.token_usage.unwrap_or_default();
@@ -172,8 +198,19 @@ pub(super) fn view(s: &Workspace, l: &Live, k: &Kit, prefs: &MonitorPreferences)
                         .child(ui::metadata(count(n), k).color(k.c.text_base)),
                 )
         };
+        let mut breakdown = vec![format!("Last request · {} tokens", usage.total)];
+        if let Some(n) = usage.reasoning {
+            breakdown.push(format!("Reasoning · {n}"));
+        }
+        if let Some(n) = usage.cache_write {
+            breakdown.push(format!("Cache writes · {n}"));
+        }
         group()
-            .help("Last request")
+            .help(if conversation.token_usage.is_some() {
+                breakdown.join("\n")
+            } else {
+                "Last request · usage unavailable".into()
+            })
             .child(line("Input", usage.input))
             .child(line("Output", usage.output))
             .child(line("Cached", usage.cached_input))

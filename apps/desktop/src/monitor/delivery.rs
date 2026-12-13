@@ -2,7 +2,7 @@ use super::{Live, MonitorPreferences, Workspace, detail, group, section, value};
 use crate::{checkouts, panels, ui};
 use caelum_core::application::{
     MonitorKind,
-    presentation::{CheckSummary, Outcome},
+    presentation::{CheckSummary, MergeReadiness, Outcome},
 };
 use caelum_protocol::GitHubPullRequest;
 use rune::{El, row};
@@ -34,6 +34,7 @@ pub(super) fn view(l: &Live, k: &Kit, prefs: &MonitorPreferences) -> El {
     let services = &l.app.services;
     let git = services.checkouts.get(project).and_then(|c| c.git.as_ref());
     let branch = checkouts::branch_label(&l.app, project).unwrap_or("No branch");
+    let linked = pull_request(l, project);
     let changes = git.map_or_else(
         || "Git status unavailable".into(),
         |g| match g.changes.len() {
@@ -44,8 +45,16 @@ pub(super) fn view(l: &Live, k: &Kit, prefs: &MonitorPreferences) -> El {
     );
     let summary = ui::inline_action(
         group()
-            .child(value(branch, k).help(branch))
-            .child(detail(changes, k).group_color(k.c.text_base)),
+            .child(value(branch, k).help_when_truncated(branch))
+            .child(detail(changes, k).group_color(k.c.text_base))
+            .children(
+                linked
+                    .filter(|pr| {
+                        !pr.base_ref_name.is_empty()
+                            && !prefs.hidden_sections.contains("Pull request")
+                    })
+                    .map(|pr| detail(format!("Base · {}", pr.base_ref_name), k)),
+            ),
         k,
     )
     .key("monitor-changes")
@@ -87,7 +96,7 @@ pub(super) fn view(l: &Live, k: &Kit, prefs: &MonitorPreferences) -> El {
             files
         }));
     }
-    let Some(pr) = pull_request(l, project) else {
+    let Some(pr) = linked else {
         return dock.children(section(prefs, "Pull request", || {
             group().child(detail("No linked pull request", k))
         }));
@@ -109,11 +118,19 @@ pub(super) fn view(l: &Live, k: &Kit, prefs: &MonitorPreferences) -> El {
         ui::inline_action(
             group()
                 .grow(1.25)
-                .child(value(&title, k).help(&title))
+                .child(value(&title, k).help_when_truncated(&title))
                 .child(detail(state, k).color(ink).group_color(k.c.text_base))
                 .children(details.map(|d| {
                     row()
                         .gap(6.)
+                        .items_center()
+                        .child(detail(
+                            match d.changed_files {
+                                1 => "1 file".into(),
+                                n => format!("{n} files"),
+                            },
+                            k,
+                        ))
                         .child(ui::metadata(format!("+{}", d.additions), k).color(k.c.success.fg))
                         .child(ui::metadata(format!("−{}", d.deletions), k).color(k.c.danger.fg))
                 })),
@@ -128,6 +145,7 @@ pub(super) fn view(l: &Live, k: &Kit, prefs: &MonitorPreferences) -> El {
             return group().child(detail("Checks unavailable", k));
         };
         let summary = CheckSummary::new(details.status_check_rollup.as_deref());
+        let readiness = MergeReadiness::new(details);
         let ink = match summary.outcome {
             Outcome::Success => k.c.success.fg,
             Outcome::Failure => k.c.danger.fg,
@@ -143,16 +161,23 @@ pub(super) fn view(l: &Live, k: &Kit, prefs: &MonitorPreferences) -> El {
                     .child(ui::status_dot(ink))
                     .child(value(summary.title, k)),
             )
-            .child(detail(&summary.detail, k).help(summary.detail))
+            .child(detail(&summary.detail, k).help_when_truncated(summary.detail))
             .children(
                 summary
                     .first_failure
                     .map(|name| ui::metadata(name, k).color(k.c.danger.fg).truncate()),
             )
-            .children((details.mergeable == "CONFLICTING").then(|| {
-                ui::metadata("Merge conflicts", k)
-                    .color(k.c.warning.fg)
-                    .truncate()
-            }))
+            .children(
+                (summary.first_failure.is_none() && !pr.is_draft
+                    || readiness.outcome == Outcome::Failure)
+                    .then(|| {
+                        detail(readiness.title, k)
+                            .color(match readiness.outcome {
+                                Outcome::Failure | Outcome::Interrupted => k.c.warning.fg,
+                                _ => k.c.text_muted,
+                            })
+                            .help(readiness.detail)
+                    }),
+            )
     }))
 }

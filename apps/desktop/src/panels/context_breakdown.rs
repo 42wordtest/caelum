@@ -617,7 +617,10 @@ fn jump_to_entry(s: &mut Workspace, index: usize, entry_id: &str, tx: &mut Tx) {
     l.reveal_entry(index, &transcript_id, tx);
 }
 
-fn resolved_model(s: &Workspace, index: usize) -> Option<&caelum_protocol::ProviderModelChoice> {
+pub(crate) fn resolved_model(
+    s: &Workspace,
+    index: usize,
+) -> Option<&caelum_protocol::ProviderModelChoice> {
     let l = live(s);
     let session = &l.app.sessions[index];
     let target = session

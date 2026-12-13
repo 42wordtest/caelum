@@ -74,6 +74,35 @@ fn monitor_shortcuts_and_menu_share_one_dock_and_restore_section_choices() {
 }
 
 #[test]
+fn workspace_monitor_only_opens_sessions_from_the_title() {
+    for size in [(800., 620.), (1280., 900.)] {
+        let mut rt = design_runtime("conversation-overview", size);
+        choose_palette(&mut rt, "Toggle workspace monitor");
+        let [left, _, width, _] = element(&rt, "monitor-session-0").rect;
+        let [activity, _, _, _] = element(&rt, "monitor-activity-0").rect;
+        assert!(left + width <= activity);
+        let (x, y) = rt.find("monitor-activity-0").unwrap();
+        for x in [left + width + 3., x] {
+            rt.pointer_move(x, y);
+            advance(&mut rt, 1.);
+            assert!(rt.help_tooltip().is_none());
+            rt.pointer_down(x, y);
+            rt.pointer_up(x, y);
+            advance(&mut rt, 0.2);
+            assert_eq!(
+                live(&rt.state).panels.screen,
+                crate::panels::Screen::Overview
+            );
+        }
+        click(&mut rt, "monitor-session-0");
+        assert_eq!(
+            live(&rt.state).panels.screen,
+            crate::panels::Screen::Conversation
+        );
+    }
+}
+
+#[test]
 fn restored_monitor_uses_current_checkout_and_releases_performance_sampling() {
     use caelum_core::application::{MonitorKind, Preferences};
     let mut rt = design_runtime("session-review-feedback", (1280., 900.));

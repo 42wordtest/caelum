@@ -1,6 +1,9 @@
 use super::{Live, MonitorPreferences, Workspace, detail, section, value};
 use crate::{activity, checkouts, overview, ui};
-use caelum_core::application::{FeedSession, SessionBucket};
+use caelum_core::application::{
+    FeedSession, SessionBucket,
+    presentation::{duration, now},
+};
 use rune::{El, col, row};
 use rune_kit::Kit;
 
@@ -9,7 +12,7 @@ pub(super) struct Fleet {
     waiting: usize,
     running: usize,
     settled: usize,
-    rows: Vec<(FeedSession, SessionBucket)>,
+    rows: Vec<(FeedSession, SessionBucket, Option<u64>)>,
 }
 
 impl Fleet {
@@ -33,7 +36,25 @@ impl Fleet {
             SessionBucket::Running => 1,
             SessionBucket::Settled => 2,
         });
-        rows.truncate(3);
+        let at = now();
+        let rows = rows
+            .into_iter()
+            .take(3)
+            .map(|(id, bucket)| {
+                let elapsed = match &id {
+                    FeedSession::Local(i)
+                        if app.sessions[*i].working()
+                            && !app.preferences.monitor.hidden_sections.contains("Activity") =>
+                    {
+                        app.sessions[*i]
+                            .turn_usage(at)
+                            .map(|t| t.duration_ms / 1000)
+                    }
+                    _ => None,
+                };
+                (id, bucket, elapsed)
+            })
+            .collect();
         Self {
             waiting,
             running,
@@ -81,13 +102,13 @@ pub(super) fn view(s: &Workspace, l: &Live, k: &Kit, prefs: &MonitorPreferences)
     .label("Open Overview")
     .on_press_tx(overview::open);
     let mut list = col().w(0.).grow(2.).gap(4.);
-    for (position, (id, bucket)) in rows.iter().enumerate() {
+    for (position, (id, bucket, elapsed)) in rows.iter().enumerate() {
         let (label, tone) = match bucket {
             SessionBucket::Waiting => ("Waiting", k.c.warning.fg),
             SessionBucket::Running => ("Running", k.c.text_accent),
             SessionBucket::Settled => ("Settled", k.c.text_muted),
         };
-        let (title, activity, machine) = match id {
+        let (title, activity, machine, provider) = match id {
             FeedSession::Local(i) => {
                 let Some(session) = app.sessions.get(*i) else {
                     continue;
@@ -97,38 +118,53 @@ pub(super) fn view(s: &Workspace, l: &Live, k: &Kit, prefs: &MonitorPreferences)
                     &session.title[..],
                     activity,
                     checkouts::session_context(l, session),
+                    session.scope.provider.name(),
                 )
             }
             FeedSession::Vm(link) => {
                 let Some((c, thread)) = link.resolve(&app.remote.saved) else {
                     continue;
                 };
-                (thread.title(), None, checkouts::vm_context(app, c))
+                (
+                    thread.title(),
+                    None,
+                    checkouts::vm_context(app, c),
+                    thread.provider.name(),
+                )
             }
         };
         let target = id.clone();
         let status = activity.as_deref().unwrap_or(label);
-        list = list.child(
-            ui::inline_action(
-                row()
-                    .w_full()
-                    .gap(8.)
-                    .items_center()
-                    .child(ui::status_dot(tone))
-                    .child(value(title, k).w(0.).grow(1.6))
-                    .children(section(prefs, "Activity", || {
-                        detail(status, k).group_color(k.c.text_base).w(0.).grow(1.)
-                    }))
-                    .children(section(prefs, "Machines", || {
-                        detail(&machine, k).w(0.).grow(1.1)
-                    })),
-                k,
-            )
+        // Only the text itself is a link. The flexible column owns the empty space.
+        let link = ui::inline_action(value(title, k).help_when_truncated(title), k)
             .key(format!("monitor-session-{position}"))
             .label(format!("{title} · {status}"))
-            .help(format!("{title}\n{status} · {machine}"))
             .disabled(!id.can_open(app))
-            .on_press_tx(move |s: &mut Workspace, tx| overview::choose(s, &target, tx)),
+            .on_press_tx(move |s: &mut Workspace, tx| overview::choose(s, &target, tx));
+        list = list.child(
+            row()
+                .w_full()
+                .gap(8.)
+                .items_center()
+                .child(ui::status_dot(tone))
+                .child(row().w(0.).grow(1.6).child(link))
+                .children(section(prefs, "Activity", || {
+                    row()
+                        .key(format!("monitor-activity-{position}"))
+                        .w(0.)
+                        .grow(1.)
+                        .gap(5.)
+                        .items_center()
+                        .child(detail(status, k))
+                        .children(elapsed.map(|seconds| ui::metadata(duration(seconds * 1000), k)))
+                }))
+                .children(section(prefs, "Machines", || {
+                    detail(machine, k).w(0.).grow(1.1)
+                }))
+                .children(
+                    (l.window_width.get() >= 1100. && !prefs.hidden_sections.contains("Activity"))
+                        .then(|| detail(provider, k).w(80.)),
+                ),
         );
     }
     let mut dock = row().items_center().gap(20.).child(summary).child(list);
@@ -167,7 +203,14 @@ pub(super) fn view(s: &Workspace, l: &Live, k: &Kit, prefs: &MonitorPreferences)
                         ),
                 )
                 .child(ui::metadata(format!("{:.0}% CPU", host.cpu_percent), k))
-                .child(ui::metadata(format!("{:.1} GB RAM", host.used_gb), k)),
+                .child(ui::metadata(
+                    if l.window_width.get() >= 1050. {
+                        format!("{:.1} / {:.0} GB RAM", host.used_gb, host.total_gb)
+                    } else {
+                        format!("{:.1} GB RAM", host.used_gb)
+                    },
+                    k,
+                )),
         );
     }
     dock
