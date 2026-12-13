@@ -161,10 +161,12 @@ pub(super) fn view(s: &Workspace, l: &Live, k: &Kit, prefs: &MonitorPreferences)
                 .children(section(prefs, "Machines", || {
                     detail(machine, k).w(0.).grow(1.1)
                 }))
-                .children(
-                    (l.window_width.get() >= 1100. && !prefs.hidden_sections.contains("Activity"))
-                        .then(|| detail(provider, k).w(80.)),
-                ),
+                .children(section(prefs, "Activity", || {
+                    rune::icon(ui::provider_glyph_named(provider), 14.)
+                        .color(k.c.icon_muted)
+                        .label(provider)
+                        .help(provider)
+                })),
         );
     }
     let mut dock = row().items_center().gap(20.).child(summary).child(list);

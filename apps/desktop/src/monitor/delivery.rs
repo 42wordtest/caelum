@@ -119,7 +119,28 @@ pub(super) fn view(l: &Live, k: &Kit, prefs: &MonitorPreferences) -> El {
             group()
                 .grow(1.25)
                 .child(value(&title, k).help_when_truncated(&title))
-                .child(detail(state, k).color(ink).group_color(k.c.text_base))
+                .child(
+                    row()
+                        .gap(8.)
+                        .items_center()
+                        .child(detail(state, k).color(ink).group_color(k.c.text_base))
+                        .children(
+                            details
+                                .filter(|d| {
+                                    !d.head_ref_oid.is_empty() && l.window_width.get() >= 1000.
+                                })
+                                .map(|d| {
+                                    ui::metadata(
+                                        format!(
+                                            "· {}",
+                                            d.head_ref_oid.chars().take(7).collect::<String>()
+                                        ),
+                                        k,
+                                    )
+                                    .help(format!("PR head · {}", d.head_ref_oid))
+                                }),
+                        ),
+                )
                 .children(details.map(|d| {
                     row()
                         .gap(6.)
@@ -159,7 +180,17 @@ pub(super) fn view(l: &Live, k: &Kit, prefs: &MonitorPreferences) -> El {
                     .items_center()
                     .gap(6.)
                     .child(ui::status_dot(ink))
-                    .child(value(summary.title, k)),
+                    .child(value(summary.title, k))
+                    .children(
+                        details
+                            .status_check_rollup
+                            .as_ref()
+                            .filter(|checks| !checks.is_empty())
+                            .map(|checks| {
+                                ui::metadata(format!("{}/{}", summary.finished, checks.len()), k)
+                                    .help("Checks with a final result")
+                            }),
+                    ),
             )
             .child(detail(&summary.detail, k).help_when_truncated(summary.detail))
             .children(

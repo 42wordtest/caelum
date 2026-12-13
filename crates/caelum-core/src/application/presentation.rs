@@ -625,6 +625,7 @@ fn check_result(check: &GitHubStatusCheck) -> (&str, &str, Outcome) {
 }
 
 pub struct CheckSummary<'a> {
+    pub finished: usize,
     pub title: &'static str,
     pub detail: String,
     pub outcome: Outcome,
@@ -636,6 +637,7 @@ impl<'a> CheckSummary<'a> {
         let Some(checks) = checks else {
             return Self {
                 title: "Waiting for checks",
+                finished: 0,
                 detail: "GitHub hasn't reported check results yet.".into(),
                 outcome: Outcome::Running,
                 first_failure: None,
@@ -678,6 +680,7 @@ impl<'a> CheckSummary<'a> {
         let Some(&(_, _, outcome)) = results.peek() else {
             return Self {
                 title: "No checks reported",
+                finished: 0,
                 detail: "This repository hasn't reported any checks.".into(),
                 outcome: Outcome::Neutral,
                 first_failure: None,
@@ -685,6 +688,7 @@ impl<'a> CheckSummary<'a> {
         };
         Self {
             title: "Checks",
+            finished: passed + failed + cancelled + skipped + neutral,
             detail: results
                 .map(|(n, label, _)| format!("{n} {label}"))
                 .collect::<Vec<_>>()

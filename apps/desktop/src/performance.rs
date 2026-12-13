@@ -15,6 +15,18 @@ use rune_kit::{Kit, glyphs};
 const FRAMES: usize = 600;
 const SECONDS: usize = 60;
 
+static PAUSE: rune::Icon = rune::Icon {
+    name: "monitor-pause",
+    view: 16.,
+    body: r#"<path d="M5 3v10M11 3v10" stroke="currentColor" stroke-width="2" stroke-linecap="round"/>"#,
+};
+
+static RESUME: rune::Icon = rune::Icon {
+    name: "monitor-resume",
+    view: 16.,
+    body: r#"<path d="M4 2.5 13 8l-9 5.5z" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linejoin="round"/>"#,
+};
+
 #[derive(Clone, Copy)]
 struct Frame {
     at: Instant,
@@ -396,16 +408,23 @@ pub(crate) fn view(s: &Workspace, k: &Kit, width: f32, prefs: &MonitorPreference
             136.,
             &format!("Min {} MiB", number(floor)),
         ));
+    let (toggle, label) = if paused {
+        (&RESUME, "Resume performance monitor")
+    } else {
+        (&PAUSE, "Pause performance monitor")
+    };
     let controls = row()
         .items_center()
+        .gap(4.)
         .child(
-            ui::Button::new(if paused { "Resume" } else { "Pause" })
+            quiet_button(toggle, label)
                 .on_press_tx(|s: &mut Workspace, tx| s.performance.pause(tx))
                 .build(k)
                 .key("perf-pause"),
         )
         .child(
             quiet_button(&ui::REFRESH, "Reset performance monitor")
+                .help("Reset samples")
                 .on_press_tx(move |s: &mut Workspace, tx| {
                     s.performance.close();
                     if paused {
@@ -428,8 +447,10 @@ pub(crate) fn view(s: &Workspace, k: &Kit, width: f32, prefs: &MonitorPreference
                 .build(k)
                 .key("perf-copy"),
         )
+        .child(el().w(1.).h(16.).fill(k.c.border_weak))
         .child(
             quiet_button(&glyphs::CLOSE, "Close performance monitor")
+                .help("Close monitor")
                 .on_press_tx(|s: &mut Workspace, tx| crate::monitor::toggle(s, None, tx))
                 .build(k)
                 .key("perf-close"),

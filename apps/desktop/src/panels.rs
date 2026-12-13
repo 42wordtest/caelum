@@ -43,7 +43,7 @@ pub use changes::select_change;
 pub(crate) use changes::status_badge;
 pub use context_breakdown::context_meter;
 pub use context_breakdown::context_pill;
-pub(crate) use context_breakdown::{compact_tokens, resolved_limit, resolved_model};
+pub(crate) use context_breakdown::{compact_tokens, resolved_limit};
 use files::find_next;
 pub(crate) use files::{
     close_file, context_project as inspector_project, file_search_scene, poll as poll_files,
