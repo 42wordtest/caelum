@@ -17,7 +17,7 @@ pub(crate) enum Placement {
     Page,
 }
 
-struct Origin {
+pub(super) struct Origin {
     screen: Screen,
     project: Option<String>,
     selected: Option<usize>,
@@ -37,7 +37,7 @@ fn remote(l: &Live) -> Option<(&str, &str)> {
 }
 
 impl Origin {
-    fn new(l: &Live) -> Self {
+    pub(super) fn new(l: &Live, focus: Option<String>) -> Self {
         Self {
             screen: l.panels.screen,
             project: l.app.active_project.clone(),
@@ -47,7 +47,7 @@ impl Origin {
             remote: remote(l).map(|(id, thread)| (id.into(), thread.into())),
             review: l.panels.review.clone(),
             home: (l.panels.screen == Screen::Home).then(|| l.app.home.generation()),
-            focus: l.focus_key.clone(),
+            focus,
             trigger: None,
         }
     }
@@ -61,6 +61,10 @@ impl Origin {
             && self.review == l.panels.review
             && self.remote.as_ref().map(|(a, b)| (a.as_str(), b.as_str())) == remote(l)
             && self.home.is_none_or(|g| g == l.app.home.generation())
+    }
+
+    pub(super) fn into_focus(self, l: &Live) -> Option<String> {
+        self.matches(l).then_some(self.focus).flatten()
     }
 }
 
@@ -77,7 +81,7 @@ pub(super) struct Navigation {
     pub(super) stack: Vec<Route>,
     generation: u64,
     returning: Option<Origin>,
-    focus: Option<String>,
+    focus: Option<(String, bool)>,
     was_page: bool,
 }
 
@@ -86,11 +90,15 @@ impl Panels {
         self.navigation.stack.last()
     }
 
+    pub(crate) fn route_screen(&self) -> Option<Screen> {
+        self.route().map(|r| r.content.screen())
+    }
+
     fn stale_page(&self, l: &Live) -> bool {
-        self.navigation
-            .stack
-            .iter()
-            .any(|r| r.placement == Placement::Page && !r.origin.matches(l))
+        self.navigation.stack.iter().any(|r| {
+            (r.placement == Placement::Page || r.content.screen() == Screen::Recorded)
+                && !r.origin.matches(l)
+        })
     }
 
     /// Capture when building a deferred action. Replacement (even the same
@@ -126,7 +134,12 @@ impl Panels {
     }
 
     pub(crate) fn focus_route(&mut self, key: impl Into<String>) {
-        self.navigation.focus = Some(key.into());
+        self.navigation.focus = Some((key.into(), false));
+    }
+
+    /// Search can land on a control far below the initial route viewport.
+    pub(crate) fn reveal_route(&mut self, key: impl Into<String>) {
+        self.navigation.focus = Some((key.into(), true));
     }
 
     pub(crate) fn return_focus_to(&mut self, key: String) {
@@ -170,12 +183,13 @@ pub(crate) fn route_current(l: &mut Live, placement: Placement) {
     if l.panels.stale_page(l) {
         l.panels.clear_routes();
     }
-    let mut origin = Origin::new(l);
+    let mut origin = Origin::new(l, l.focus_key.clone());
     // Replace a temporary inspector in place; reopening a page preserves its
     // original return destination instead of pushing another copy.
     let replaced = l.panels.route().is_some_and(|r| {
-        r.placement == placement
-            && (placement == Placement::Detail || r.content.screen() == content.screen())
+        (r.placement == placement
+            && (placement == Placement::Detail || r.content.screen() == content.screen()))
+            || (content.screen() == Screen::Recorded && r.content.screen() == Screen::Recorded)
     });
     let mut return_modal = None;
     if replaced
@@ -226,33 +240,32 @@ pub(crate) fn sync_routes(l: &mut Live, tx: &mut Tx) -> bool {
         changed = true;
     }
     let page = l.panels.placement(l.window_width.get()) == Some(Placement::Page);
+    if page && !l.panels.navigation.was_page && l.panels.route_screen() == Some(Screen::Recorded) {
+        l.park_visible_reading();
+    }
     if std::mem::replace(&mut l.panels.navigation.was_page, page) && !page {
         if l.panels.screen == Screen::Conversation
             && let Some(i) = l.app.selected
             && i < l.drafts.len()
         {
-            l.restore_reading(i, tx);
+            l.enter_transcript("live", i, tx);
         }
-        if l.split.is_visible(l.window_width.get())
-            && let Some(SecondaryPane::Session(i)) = l.split.visible_secondary()
-            && *i < l.drafts.len()
+        if let Some(i) = l.secondary_session()
+            && i < l.drafts.len()
         {
-            let pos = l.reading_position(*i);
-            let key = format!("split-transcript-{i}");
-            if pos.offset[1] >= pos.max[1] - 1. {
-                tx.scroll_to_bottom_instant(key);
-            } else {
-                tx.scroll_to_instant(key, pos.offset[0], pos.offset[1]);
-            }
+            l.enter_transcript("split", i, tx);
         }
-        if let Some(key) = &l.panels.active_review
-            && let Some(pos) = l.panels.review_positions.get(key).and_then(|p| p.get())
+        if l.panels.active_review.is_some()
+            && let Some(pos) = l.panels.review_view.position.get()
         {
             tx.scroll_to_instant("diff/scroll", pos[0], pos[1]);
         }
     }
-    if let Some(key) = l.panels.navigation.focus.take() {
-        tx.focus_when_shown(key, false);
+    if let Some((key, reveal)) = l.panels.navigation.focus.take() {
+        if reveal {
+            tx.scroll_into_view(&key);
+        }
+        tx.focus_when_shown(key, reveal);
         changed = true;
     }
     if let Some(origin) = l
@@ -310,104 +323,104 @@ impl Panels {
     }
 }
 
-pub(crate) fn route_toolbar(s: &Workspace, k: &Kit) -> Option<El> {
-    let l = s.live.as_ref()?;
-    if l.panels.placement(l.window_width.get()) != Some(Placement::Page) {
-        return None;
-    }
-    let route = l.panels.route().filter(|_| !l.panels.stale_page(l))?;
-    let title = super::overlays::title(s, &route.content)?;
-    let id = route.id;
-    let close = move |s: &mut Workspace, tx: &mut Tx| {
-        if live(s).panels.route_id() == Some(id) {
-            back(s, tx);
-        }
-    };
-    let button = ui::Button::new("Back")
-        .icon(&ui::BACK)
-        .variant(ButtonVariant::GhostMuted)
-        .on_press_tx(close)
-        .build(k)
-        .key("workspace-back")
-        .self_center();
-    let heading = text(title)
-        .key("workspace-route-title")
-        .font(k.ty.ui_medium)
-        .color(k.c.text_base)
-        .truncate()
-        .grow(1.0);
-    Some(
-        row()
-            .w_full()
-            .min_w(0.)
-            .center_y()
-            .gap(8.)
-            .child(button)
-            .child(heading),
-    )
-}
-
-pub(crate) fn route_view(s: &Workspace, k: &Kit, layers: &mut Vec<El>, rule: rune::Color) -> El {
+/// Details own their header. A page lends the same controls to the window titlebar.
+pub(crate) fn route_view(
+    s: &Workspace,
+    k: &Kit,
+    layers: &mut Vec<El>,
+    rule: rune::Color,
+) -> (El, Option<El>) {
     let l = live(s);
     let Some(route) = l.panels.route().filter(|_| !l.panels.stale_page(l)) else {
-        return col();
+        return (col(), None);
     };
-    let Some((title, body)) = super::overlays::body(s, k, &route.content, layers) else {
-        return col();
-    };
+    let title = route.content.title(s);
+    let super::Content {
+        body,
+        media_actions,
+    } = route.content.view(s, k, layers);
+    let page = l.panels.placement(l.window_width.get()) == Some(Placement::Page);
     let id = route.id;
     let close = move |s: &mut Workspace, tx: &mut Tx| {
         if live(s).panels.route_id() == Some(id) {
             back(s, tx);
         }
     };
-    let page = l.panels.placement(l.window_width.get()) == Some(Placement::Page);
-    // Vercel docks routes flush on the shell like Files/Changes. Caelum and the
-    // other families keep the raised layer that separates a temporary reader.
-    let vercel = l.app.preferences.theme_family == "vercel";
-    let mut view = col()
+    let button = if page {
+        ui::Button::new("Back")
+            .icon(&ui::BACK)
+            .variant(ButtonVariant::GhostMuted)
+            .on_press_tx(close)
+            .build(k)
+    } else {
+        crate::quiet_button(k.glyph.close, "Close detail")
+            .on_press_tx(close)
+            .build(k)
+    }
+    .key("workspace-back")
+    .self_center();
+    let viewer = media_actions.is_some();
+    let heading = if viewer {
+        let filename = title.rsplit(['/', '\\']).next().unwrap_or(title);
+        text(filename).truncate_middle().help(title)
+    } else {
+        text(title).truncate()
+    }
+    .key("workspace-route-title")
+    .font(k.ty.ui_medium)
+    .color(k.c.text_base)
+    .min_w(0.)
+    .grow(1.);
+    let header = row().w_full().min_w(0.).center_y().gap(8.);
+    let (toolbar, docked) = if page {
+        let bar = header
+            .child(button)
+            .child(heading)
+            .children(media_actions.map(|tools| tools.mr(8.)));
+        (Some(bar), None)
+    } else {
+        let bar = header.child(heading).children(media_actions).child(button);
+        (None, Some(bar))
+    };
+    let view = col()
         .key("workspace-route")
         .role("region")
         .label(title)
         .w_full()
         .h_full()
         .min_w(0.)
-        .min_h(0.)
+        .min_h(0.);
+    if viewer {
+        let radius = k.radius.lg * 2.;
+        let surface = col()
+            .w_full()
+            .grow(1.)
+            .min_h(0.)
+            .radius(radius)
+            .clip_rounded(radius)
+            .continuous_corners()
+            .fill(k.c.layer_01)
+            .focus_ring_for("image-canvas", 1.5, -1.5, k.c.border_focus)
+            .children(docked.map(|header| header.h(44.).px(14.).gap(4.)))
+            .child(body.grow(1.).min_h(0.));
+        return (view.fill(k.c.bg_base).padding(12.).child(surface), toolbar);
+    }
+    // Vercel docks text routes flush on the shell. Other families keep the
+    // raised layer that separates a temporary reader.
+    let vercel = l.app.preferences.theme_family_for(k.dark) == "vercel";
+    let mut view = view
         .fill(if page {
             k.c.page
         } else if vercel {
             super::inspector_surface(k)
         } else {
             k.c.layer_01
-        });
-    if !page {
-        let button = crate::quiet_button(k.glyph.close, "Close detail")
-            .on_press_tx(close)
-            .build(k)
-            .key("workspace-back")
-            .self_center();
-        let heading = text(title)
-            .key("workspace-route-title")
-            .font(k.ty.ui_medium)
-            .color(k.c.text_base)
-            .truncate()
-            .grow(1.0);
-        view = view.child(
-            row()
-                .w_full()
-                .h(42.)
-                .center_y()
-                .px(10.)
-                .gap(8.)
-                .child(heading)
-                .child(button),
-        );
-    }
-    view = view
+        })
+        .children(docked.map(|header| header.h(42.).px(10.)))
         .child(ui::divider(k).key("workspace-route-rule").fill(rule))
         .child(col().w_full().grow(1.).min_h(0.).padding(12.).child(body));
     if !page && vercel {
         view = view.border(1.0, rule);
     }
-    view
+    (view, toolbar)
 }

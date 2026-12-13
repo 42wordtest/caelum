@@ -2,7 +2,8 @@ use super::{Machine, MachineId};
 use serde::{Deserialize, Serialize};
 use std::{collections::BTreeMap, time::Instant};
 
-/// GitHub origin and published branch from a local checkout; no local files are transferred.
+/// Boat uses the published GitHub repository and branch. Personal SSH
+/// checkouts keep their physical path or an explicitly supplied clone URL.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Source {
     pub project: String,
@@ -116,6 +117,26 @@ pub struct ProviderDefaults {
 }
 
 impl Checkout {
+    /// A personal checkout never belongs to Boat, even if an incomplete saved
+    /// record retains only its checkout ID or its project URI.
+    pub fn is_personal(&self, id: &str) -> bool {
+        self.ssh_machine_id().is_some()
+            || id.starts_with("ssh-")
+            || self.source.project.starts_with("ssh://checkout/")
+    }
+
+    /// The saved endpoint ID when this checkout has an SSH machine.
+    pub fn ssh_machine_id(&self) -> Option<&str> {
+        let machine = self.machine()?;
+        (machine.key.host == super::Host::Ssh).then_some(machine.key.id.as_str())
+    }
+
+    /// The human folder name of a personal checkout's exact physical root.
+    pub fn personal_folder(&self) -> Option<&str> {
+        self.ssh_machine_id()?;
+        self.root.as_deref()?.rsplit('/').next()
+    }
+
     pub fn shows_runner_setup(&self) -> bool {
         self.opencode_runner
             && self.thread.provider == super::VmProvider::OpenCode
@@ -157,7 +178,8 @@ impl Checkout {
         match &self.phase {
             Phase::Create(p) => Some(&p.branch),
             Phase::Prepare { new_branch, .. } => new_branch.as_deref(),
-            Phase::Ready { branch, .. } => Some(branch),
+            // A personal checkout learns its branch from the verified SSH session.
+            Phase::Ready { branch, .. } => (!branch.is_empty()).then_some(branch.as_str()),
         }
     }
     pub fn target(&self) -> Option<Target> {
@@ -194,7 +216,7 @@ pub struct Target {
     pub required_base: Option<PublishedBase>,
 }
 
-pub(super) fn valid_root(path: &str) -> bool {
+pub(crate) fn valid_root(path: &str) -> bool {
     path.len() <= 4096
         && !path.chars().any(char::is_control)
         && path
@@ -214,7 +236,7 @@ impl PublishedBase {
     }
 }
 
-fn valid_tip(tip: &str) -> bool {
+pub(super) fn valid_tip(tip: &str) -> bool {
     matches!(tip.len(), 40 | 64) && tip.bytes().all(|b| b.is_ascii_hexdigit())
 }
 
@@ -234,14 +256,68 @@ impl VmLink {
     }
 }
 
+/// Linked worktrees share the return path without replacing the checkout
+/// opened when the user next picks this machine from the laptop.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub(crate) struct SshSource {
+    pub project: String,
+    pub primary: bool,
+}
+
 #[derive(Debug, Default, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Saved {
     #[serde(default, skip_serializing_if = "std::collections::BTreeSet::is_empty")]
     pub(crate) imported_profiles: std::collections::BTreeSet<String>,
+    /// Stable opaque machine IDs, independent of their editable destination.
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub ssh_machines: BTreeMap<String, super::SshMachine>,
+    /// Last explicitly selected provider for a personal checkout. This is
+    /// separate from `opencode_runner`, which only records lane eligibility.
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub ssh_providers: BTreeMap<String, super::VmProvider>,
+    /// Personal checkout ID → exact local worktree selected for this host.
+    /// This is a navigation link, never the checkout's command owner.
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub(crate) ssh_sources: BTreeMap<String, SshSource>,
     pub checkouts: BTreeMap<String, Checkout>,
     pub selected: Option<String>,
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
     pub expanded: BTreeMap<String, bool>,
+}
+
+impl Saved {
+    pub(crate) fn ssh_checkout_at(&self, machine: &str, root: &str) -> Option<&str> {
+        let root = root.trim_end_matches('/');
+        self.checkouts.iter().find_map(|(id, checkout)| {
+            (checkout.ssh_machine_id() == Some(machine)
+                && checkout
+                    .root
+                    .as_deref()
+                    .unwrap_or(&checkout.source.repository)
+                    == root)
+                .then_some(id.as_str())
+        })
+    }
+
+    /// Linked worktrees share a navigation link, but can't be recreated by cloning.
+    pub fn ssh_checkout_source(&self, id: &str) -> Option<super::native::SshCheckoutSource> {
+        use super::native::SshCheckoutSource;
+
+        let checkout = self.checkouts.get(id)?;
+        checkout.ssh_machine_id()?;
+        let project = self.ssh_sources.get(id);
+        if project.is_some_and(|s| !s.primary) {
+            return None;
+        }
+        let repository = &checkout.source.repository;
+        Some(if !repository.starts_with('/') {
+            SshCheckoutSource::Repository(repository.clone())
+        } else if let Some(source) = project {
+            SshCheckoutSource::Project(source.project.clone())
+        } else {
+            SshCheckoutSource::Workspace
+        })
+    }
 }
 
 #[derive(Debug)]

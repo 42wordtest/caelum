@@ -49,35 +49,24 @@ where
     Ok(())
 }
 
-pub(super) fn capture_server_password(stdout: ChildStdout) -> Receiver<Result<String, String>> {
+/// Only the successful handshake carries server output. EOF and read errors
+/// close the channel so no output can be interpolated into a CLI diagnostic.
+pub(super) fn capture_server_password(stdout: ChildStdout) -> Receiver<String> {
     let (sender, receiver) = mpsc::channel();
     thread::spawn(move || {
-        let mut sent_password = false;
-        for line in BufReader::new(stdout).lines() {
-            match line {
-                Ok(line) => {
-                    if !sent_password {
-                        if let Some(password) = line.strip_prefix("server password ") {
-                            sent_password = true;
-                            if sender.send(Ok(password.to_owned())).is_err() {
-                                return;
-                            }
-                        }
-                    }
-                }
-                Err(error) => {
-                    if !sent_password {
-                        let _ = sender.send(Err(error.to_string()));
-                    }
-                    return;
-                }
+        let mut reader = BufReader::new(stdout);
+        for line in (&mut reader).lines().map_while(Result::ok) {
+            let Some(password) = line.strip_prefix("server password ") else {
+                continue;
+            };
+            if password.is_empty() || sender.send(password.to_owned()).is_err() {
+                return;
             }
+            break;
         }
-        if !sent_password {
-            let _ = sender.send(Err(
-                "OpenCode exited without printing its generated server password".to_owned(),
-            ));
-        }
+        drop(sender);
+        // Keep draining the pipe while the server runs.
+        let _ = io::copy(&mut reader, &mut io::sink());
     });
     receiver
 }
@@ -107,8 +96,9 @@ pub(super) fn decode_json_response(
         return Err(OpenCodeError::AuthenticationRequired);
     }
     if !status.is_success() {
-        let message = serde_json::from_slice::<Value>(body)
-            .ok()
+        let error = serde_json::from_slice::<Value>(body).ok();
+        let message = error
+            .as_ref()
             .and_then(|value| {
                 value
                     .get("message")
@@ -116,13 +106,20 @@ pub(super) fn decode_json_response(
                     .and_then(Value::as_str)
                     .map(str::to_owned)
             })
-            .unwrap_or_else(|| String::from_utf8_lossy(body).trim().to_owned())
-            .chars()
-            .take(600)
-            .collect();
+            .unwrap_or_else(|| String::from_utf8_lossy(body).trim().to_owned());
+        if status == StatusCode::NOT_FOUND {
+            let missing = match &error {
+                Some(value) if value["_tag"] == "ShellNotFoundError" => value["id"].as_str(),
+                Some(value) if !value["_tag"].is_null() => None,
+                _ => message.strip_prefix("Shell command not found: "),
+            };
+            if let Some(id) = missing {
+                return Err(OpenCodeError::ShellNotFound(id.into()));
+            }
+        }
         return Err(OpenCodeError::HttpStatus {
             status: status.as_u16(),
-            message,
+            message: message.chars().take(600).collect(),
         });
     }
     if body.is_empty() {

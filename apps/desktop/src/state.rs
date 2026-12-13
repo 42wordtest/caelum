@@ -103,14 +103,26 @@ impl Session {
     }
 }
 
+struct ParkedDocks {
+    sidebar: PaneState,
+    inspector: PaneState,
+    tab: crate::panels::Screen,
+    terminal: bool,
+}
+
 pub struct Workspace {
     pub handle: Option<rune::AppHandle<Self>>,
     pub live: Option<crate::live::Live>,
     pub sample: Sample,
     pub sessions: Vec<Session>,
     pub selected: usize,
+    pub(crate) clock: f64,
+    pub(crate) copy_feedback: crate::copy_feedback::Feedback,
     pub sidebar: PaneState,
+    /// Temporarily floats over the conversation when the docked panes don't fit.
+    pub(crate) compact_sidebar: PaneState,
     pub inspector: PaneState,
+    parked_docks: Option<ParkedDocks>,
     pub detail_inspector: PaneState,
     pub diff: DiffState,
 }
@@ -129,14 +141,19 @@ impl Workspace {
         });
         let second = Session::new(sample.secondary_title.clone());
         let diff = DiffState::new(diff::parse(&sample.patch));
+        let sidebar = PaneState::new(312.0).range(200.0, 360.0);
         Self {
             handle: None,
             live: None,
             sample,
             sessions: vec![first, second],
             selected: 0,
-            sidebar: PaneState::new(238.0).range(200.0, 360.0),
+            clock: 0.0,
+            copy_feedback: Default::default(),
+            sidebar,
+            compact_sidebar: sidebar.collapsed(),
             inspector: PaneState::new(460.0).range(280.0, 560.0).collapsed(),
+            parked_docks: None,
             detail_inspector: PaneState::new(460.0).range(280.0, 560.0),
             diff,
         }
@@ -199,6 +216,14 @@ impl Workspace {
         }
     }
 
+    pub(crate) fn finish_sidebar_navigation(&mut self) {
+        // A temporary sidebar may disappear when the thread's docks return.
+        if self.compact_sidebar.is_peeking() || self.parked_docks.is_some() {
+            self.compact_sidebar.end_peek();
+            self.focus();
+        }
+    }
+
     pub fn active(&self) -> &Session {
         &self.sessions[self.selected]
     }
@@ -212,9 +237,9 @@ impl Workspace {
             if live.panels.screen == crate::panels::Screen::Remote {
                 if let Some(id) = live.app.remote.saved.selected.clone()
                     && live.panels.overlay().is_none()
-                    && live.app.can_open_vm_session(&id)
+                    && (live.app.can_open_vm_session(&id) || live.app.can_start_vm_session(&id))
                 {
-                    crate::remote::new_session(self, &id);
+                    crate::remote::new_thread(self, &id);
                 } else {
                     crate::panels::open_launcher(self);
                 }
@@ -272,12 +297,66 @@ impl Workspace {
 }
 
 pub fn poll(s: &mut Workspace, now: f64, tx: &mut Tx) -> bool {
+    s.clock = now;
+    let feedback_expired = s.copy_feedback.expire(now);
+    // Overview and PR review start with the full canvas. Reopening or resizing
+    // a dock there is independent of the thread's layout.
+    let mut docks_changed = false;
+    if let Some(l) = &mut s.live {
+        if l.dedicated_workspace() {
+            if s.parked_docks.is_none() {
+                s.parked_docks = Some(ParkedDocks {
+                    sidebar: s.sidebar,
+                    inspector: s.inspector,
+                    tab: l.panels.inspector,
+                    terminal: l.panels.terminal.is_open(),
+                });
+                s.sidebar.set_open(false);
+                s.inspector.set_open(false);
+                l.panels.terminal.restore_visibility(false);
+                docks_changed = true;
+            }
+        } else if let Some(docks) = s.parked_docks.take() {
+            s.sidebar = docks.sidebar;
+            // Home and remote checkout entry choose their own inspector.
+            if !matches!(
+                l.panels.screen,
+                crate::panels::Screen::Home | crate::panels::Screen::Remote
+            ) {
+                s.inspector = docks.inspector;
+                l.panels.inspector = docks.tab;
+            }
+            l.panels.terminal.restore_visibility(docks.terminal);
+            docks_changed = true;
+        }
+    }
+    // Closing a pane or widening the window ends the temporary sidebar.
+    if s.compact_sidebar.is_peeking() && !s.peeks_sidebar() {
+        s.compact_sidebar.end_peek();
+    }
+    let sidebar_visible = s.sidebar_visible();
     if let Some(live) = &mut s.live {
+        let tick = live.clock.trunc() != now.trunc();
         live.clock = now;
-        if !s.sidebar.is_open() {
+        if !sidebar_visible {
             live.feed.hidden();
         }
-        let changed = live.poll(tx);
+        crate::remote::native::ensure_terminal(live);
+        let mut changed = live.poll(tx);
+        if !live.app.window_background {
+            changed |= live.subagents.tick(tick, tx);
+        }
+        if live.app.preferences.group_tool_calls
+            && !live.app.preferences.peaceful_mode
+            && live.visible_work()
+        {
+            changed |= tick;
+            tx.wake_after(Duration::from_secs(1));
+        }
+        if s.inspector.is_open() && live.panels.inspector == crate::panels::Screen::Files {
+            changed |= crate::panels::poll_files(live, tx);
+        }
+        changed |= crate::panels::poll_terminal_open(live, tx);
         if !live.app.remote.removed.is_empty() {
             return crate::remote::finish_removals(s);
         }
@@ -288,9 +367,9 @@ pub fn poll(s: &mut Workspace, now: f64, tx: &mut Tx) -> bool {
             crate::remote::enter_new(s);
             return true;
         }
-        return crate::context::sync(live, tx) || changed;
+        return feedback_expired || crate::context::sync(live, tx) || changed || docks_changed;
     }
-    let mut changed = false;
+    let mut changed = feedback_expired;
     for session in &mut s.sessions {
         let Some(turn) = session.turns.last_mut() else {
             continue;

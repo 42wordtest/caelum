@@ -4,6 +4,48 @@ use crate::remote::native::{project_key, Binding};
 use caelum_protocol::{ApprovalDecision, ApprovalPrompt, QuestionPrompt};
 
 #[test]
+fn image_previews_keep_the_owning_ssh_or_vm_checkout_even_with_identical_roots() {
+    use crate::application::TaskReply;
+    use crate::remote::native::NativeTarget;
+
+    let mut app = Workspace::default();
+    let path = "assets/logo.png";
+    for (host, id) in [(Host::Ssh, "ssh-personal"), (Host::Boat, "vm")] {
+        let target = NativeTarget {
+            machine: MachineId {
+                host,
+                ..machine(id).key
+            },
+            repository: "example/project".into(),
+            checkout_root: "/workspace/checkout".into(),
+        };
+        let binding = Binding::new(id, &target).unwrap();
+        app.open_file(binding.project.clone(), path.into());
+        let (request, command) = app.commands().pop().unwrap();
+        assert!(matches!(
+            binding.outgoing(command).unwrap(),
+            Command::Task(Task::Image { project, source })
+                if project == target.checkout_root && source == path
+        ));
+        let reply = Event::Completed(request, Ok(Reply::Task(TaskReply::Image(id.into()))));
+        app.apply(binding.incoming(reply).unwrap());
+        assert_eq!(app.services.images[&(binding.project, path.into())], id);
+    }
+    let ssh = project_key("ssh-personal");
+    app.task(Task::file_preview(&ssh, path));
+    let late = app.commands().pop().unwrap().0;
+    for event in app.native_connection_lost(&ssh) {
+        app.apply(event);
+    }
+    app.apply(Event::Completed(
+        late,
+        Ok(Reply::Task(TaskReply::Image("stale".into()))),
+    ));
+    assert!(!app.services.images.contains_key(&(ssh, path.into())));
+    assert_eq!(app.services.images[&(project_key("vm"), path.into())], "vm");
+}
+
+#[test]
 fn runner_question_snapshot_replaces_only_its_own_lead_and_workers() {
     let mut app = Workspace::default();
     let run = "1234567890abcdef1234567890abcdef";
@@ -226,7 +268,7 @@ fn disconnect_while_saving_does_not_release_an_old_turn_on_the_next_attachment()
         Some("One explicit turn")
     );
     assert_eq!(app.sessions[i].draft, "Keep editing offline");
-    assert!(app.sessions[i].queue_paused);
+    assert!(app.sessions[i].queue_paused());
 }
 
 #[test]
@@ -349,6 +391,28 @@ fn former_vm_profile_is_imported_once_without_replacing_the_laptop_selection() {
 }
 
 #[test]
+fn native_new_sessions_use_the_displayed_provider_when_the_lane_supports_it() {
+    let mut app = Workspace::default();
+    let (id, req, _) = created(&mut app);
+    app.apply(Event::Completed(
+        req,
+        Ok(Reply::Remote(prepared_vm(machine("vm"), "main"))),
+    ));
+    let codex = app
+        .open_vm_session_for(&id, Provider::Codex, SessionIntent::New)
+        .unwrap();
+    assert_eq!(app.sessions[codex].scope.provider, Provider::Codex);
+    let fallback = app
+        .open_vm_session_for(&id, Provider::OpenCode, SessionIntent::New)
+        .unwrap();
+    assert_eq!(
+        app.sessions[fallback].scope.provider,
+        Provider::Codex,
+        "a provider outside the checkout's native lane falls back to an available one"
+    );
+}
+
+#[test]
 fn saved_opencode_handoff_keeps_its_owner_settings_and_draft_during_codex_discovery() {
     let mut app = Workspace::default();
     let (id, req, _) = created(&mut app);
@@ -455,10 +519,12 @@ fn vm_routing_refuses_opencode_operations_even_with_a_codex_session_key() {
             },
             "draft".into(),
             Options::default(),
+            Vec::new(),
+            None,
         ),
         Command::Commands(key.scope.clone()),
         Command::Shells(key.clone()),
-        Command::Enqueue(key.clone(), "queued".into(), "text".into()),
+        Command::Enqueue(key.clone(), "queued".into(), "text".into(), Vec::new()),
         Command::Generate(key, "side question".into()),
         Command::Task(Task::Usage {
             project: project.clone(),

@@ -24,16 +24,20 @@ mod events;
 mod generate;
 mod login;
 mod permissions;
+mod prompt;
 mod questions;
 mod server;
 mod sessions;
 mod shells;
+mod skills;
 mod stats;
 #[cfg(test)]
 mod tests;
 mod transport;
 
 pub use config::ORCHESTRATOR_AGENT_ID;
+pub use shells::ShellEnd;
+pub use skills::Skill;
 
 use permissions::deny_pending_approvals;
 #[cfg(test)]
@@ -168,11 +172,13 @@ impl OpenCodeProvider {
         let project_path = project_path.as_ref();
         let project = self.project(project_path)?;
         let server = self.server(&project)?;
-        let choices = self.fetch_choices(&project, &server)?;
-        if !server.orchestrator_checked.swap(true, Ordering::AcqRel) {
-            if let Ok(Some(updated)) = self.ensure_orchestrator_agent(&project, &server) {
-                return Ok(updated);
-            }
+        let mut choices = self.fetch_choices(&project, &server)?;
+        if !server.orchestrator_checked.swap(true, Ordering::AcqRel)
+            && self
+                .ensure_orchestrator_agent(&project, &server, &mut choices)
+                .is_err()
+        {
+            server.orchestrator_checked.store(false, Ordering::Release);
         }
         Ok(choices)
     }
@@ -266,6 +272,18 @@ impl OpenCodeProvider {
                 })
             })
             .collect();
+        let (agents, subagents) = Self::agent_choices(&agents)?;
+        Ok(ProviderChoices {
+            models,
+            agents,
+            subagents,
+            default_model,
+        })
+    }
+
+    fn agent_choices(
+        agents: &Value,
+    ) -> Result<(Vec<ProviderChoice>, Vec<SubagentChoice>), OpenCodeError> {
         let agent_entries = agents
             .get("data")
             .and_then(Value::as_array)
@@ -305,12 +323,7 @@ impl OpenCodeProvider {
                 })
             })
             .collect();
-        Ok(ProviderChoices {
-            models,
-            agents: primary_agents,
-            subagents,
-            default_model,
-        })
+        Ok((primary_agents, subagents))
     }
 
     pub fn commands(
@@ -403,65 +416,6 @@ impl OpenCodeProvider {
                 Some(json!({ "agent": agent })),
             )?;
         }
-        Ok(())
-    }
-
-    pub fn send_prompt_with_id(
-        &self,
-        project_path: impl AsRef<Path>,
-        session_id: &str,
-        prompt: &str,
-        message_id: Option<&str>,
-    ) -> Result<(), OpenCodeError> {
-        self.send_prompt_with_options(project_path, session_id, prompt, message_id, None, None)
-    }
-
-    pub fn send_prompt_with_options(
-        &self,
-        project_path: impl AsRef<Path>,
-        session_id: &str,
-        prompt: &str,
-        message_id: Option<&str>,
-        model: Option<&str>,
-        effort: Option<&str>,
-    ) -> Result<(), OpenCodeError> {
-        if prompt.trim().is_empty() {
-            return Err(OpenCodeError::EmptyPrompt);
-        }
-        let project = self.project(project_path)?;
-        let server = self.server(&project)?;
-        let session = self.session_metadata(&server, &project, session_id)?;
-        select_model(&server, &project, &session, model, effort)?;
-        server.prompt(session_id, prompt, message_id)
-    }
-
-    pub fn enqueue_prompt(
-        &self,
-        project_path: impl AsRef<Path>,
-        session_id: &str,
-        message_id: &str,
-        prompt: &str,
-    ) -> Result<(), OpenCodeError> {
-        if prompt.trim().is_empty() {
-            return Err(OpenCodeError::EmptyPrompt);
-        }
-        let project = self.project(project_path)?;
-        let server = self.server(&project)?;
-        self.session_metadata(&server, &project, session_id)?;
-        let (text, images) = crate::application::provider_prompt(prompt);
-        let mut body = json!({ "id": message_id, "text": text, "delivery": "queue" });
-        if !images.is_empty() {
-            body["files"] = json!(images
-                .iter()
-                .map(|a| json!({"uri": a.content,"name":a.path}))
-                .collect::<Vec<_>>());
-        }
-        server.request_json(
-            Method::POST,
-            &format!("/api/session/{session_id}/prompt"),
-            &[],
-            Some(body),
-        )?;
         Ok(())
     }
 
@@ -682,27 +636,6 @@ fn model_id(model: &Value) -> Option<String> {
     ))
 }
 
-impl OpenCodeServer {
-    fn prompt(
-        &self,
-        session_id: &str,
-        prompt: &str,
-        message_id: Option<&str>,
-    ) -> Result<(), OpenCodeError> {
-        let path = format!("/api/session/{session_id}/prompt");
-        let (prompt, images) = crate::application::provider_prompt(prompt);
-        let mut body = json!({"text":prompt,"id":message_id});
-        if !images.is_empty() {
-            body["files"] = json!(images
-                .iter()
-                .map(|a| json!({"uri":a.content,"name":a.path}))
-                .collect::<Vec<_>>());
-        }
-        self.request_json(Method::POST, &path, &[], Some(body))?;
-        Ok(())
-    }
-}
-
 fn directory_matches(directory: &str, project_path: &Path) -> bool {
     let path = Path::new(directory);
     path == project_path
@@ -784,14 +717,20 @@ pub enum OpenCodeError {
     PortAssignment(#[source] io::Error),
     #[error("OpenCode server did not become ready: {0}")]
     ServerNotReady(String),
-    #[error("could not obtain the OpenCode server password: {0}")]
-    ServerPasswordUnavailable(String),
+    #[error("{0}")]
+    RemoteService(String),
+    #[error("OpenCode server output closed before startup credentials were available.")]
+    ServerHandshakeFailed,
+    #[error("Timed out waiting for OpenCode server startup credentials.")]
+    ServerHandshakeTimeout,
     #[error("OpenCode rejected the credentials Caelum obtained. Check OPENCODE_SERVER_PASSWORD and restart Caelum.")]
     AuthenticationRequired,
     #[error("OpenCode HTTP request failed: {0}")]
     Request(String),
     #[error("OpenCode server returned HTTP {status}: {message}")]
     HttpStatus { status: u16, message: String },
+    #[error("Shell command not found: {0}")]
+    ShellNotFound(String),
     #[error("OpenCode returned an invalid response: {0}")]
     Protocol(String),
     #[error("OpenCode session ID is invalid")]

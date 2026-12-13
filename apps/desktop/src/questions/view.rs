@@ -6,7 +6,7 @@ use crate::{
     ui,
 };
 use caelum_protocol::QuestionPrompt;
-use rune::{El, ScrollSpec, col, row, text, text_input};
+use rune::{El, ScrollSpec, col, row, text};
 use rune_kit::{ButtonVariant, Kit, ScrollBar};
 use serde_json::Value;
 
@@ -32,8 +32,7 @@ pub fn view(s: &Workspace, k: &Kit, index: usize, prompt: &QuestionPrompt, paddi
     );
     if let Status::Failed(error) = &draft.status {
         fields = fields.child(
-            ui::caption(error, k)
-                .color(k.c.danger.fg)
+            ui::notice("Couldn't submit answers", error, k)
                 .role("alert")
                 .key("question-error"),
         );
@@ -51,6 +50,16 @@ pub fn view(s: &Workspace, k: &Kit, index: usize, prompt: &QuestionPrompt, paddi
             .w_full()
             .gap(6.0)
             .child(text(label).font(k.ty.ui_medium).color(k.c.text_base).wrap());
+        if matches!(draft.status, Status::Invalid)
+            && let Some(error) = checked.errors.get(name)
+        {
+            group = group.child(
+                ui::caption(error, k)
+                    .key(format!("question-validation-{name}"))
+                    .color(k.c.danger.fg)
+                    .role("alert"),
+            );
+        }
         if let Some(description) = field["description"].as_str() {
             group = group.child(ui::caption(description, k));
         }
@@ -70,6 +79,9 @@ pub fn view(s: &Workspace, k: &Kit, index: usize, prompt: &QuestionPrompt, paddi
             field["options"].as_array().cloned().unwrap_or_default()
         };
         for (i, option) in options.iter().enumerate() {
+            if i > 0 {
+                choices = choices.child(ui::divider(k));
+            }
             let value = option["value"].clone();
             let owner = owner.clone();
             let name = name.to_owned();
@@ -173,20 +185,12 @@ pub fn view(s: &Workspace, k: &Kit, index: usize, prompt: &QuestionPrompt, paddi
                     prompt.request_id,
                     field["key"].as_str().unwrap_or_default()
                 ))
-                .radius(8.0)
-                .fill(if selected {
-                    k.alpha(k.c.text_accent, 0.10)
-                } else {
-                    k.alpha(k.c.text_base, 0.025)
-                })
-                .border(
-                    1.0,
-                    if selected {
-                        k.alpha(k.c.text_accent, 0.34)
-                    } else {
-                        k.alpha(k.c.text_base, 0.06)
-                    },
-                );
+                .radius(6.0);
+            let choice = if selected {
+                choice.fill(k.alpha(k.c.text_accent, 0.10))
+            } else {
+                choice
+            };
             choices = choices.child(choice);
         }
         if !options.is_empty() {
@@ -200,66 +204,52 @@ pub fn view(s: &Workspace, k: &Kit, index: usize, prompt: &QuestionPrompt, paddi
                 let url = url.to_owned();
                 group = group.child(
                     ui::Button::new("Open link")
+                        .icon(&ui::EXTERNAL)
                         .variant(ButtonVariant::GhostMuted)
                         .on_press_tx(move |_: &mut Workspace, tx| {
                             let _ = tx.open_url(&url);
                         })
-                        .build(k),
+                        .build(k)
+                        .key(format!(
+                            "question-external-{}-{}",
+                            prompt.request_id,
+                            field["key"].as_str().unwrap_or_default()
+                        )),
                 );
             }
         } else if has_input(field) {
             let owner = owner.clone();
             let name = name.to_owned();
             let submit_prompt = prompt.clone();
-            let input = text_input(&draft.editors[&name], k.ty.ui)
-                .label(if field["custom"] == true {
+            let input = ui::field(
+                &draft.editors[&name],
+                if field["custom"] == true {
                     "Custom answer"
                 } else {
                     label
-                })
-                .placeholder(
-                    if field["custom"] == true {
-                        "Other answer…"
-                    } else {
-                        "Your answer…"
-                    },
-                    k.c.text_muted,
-                )
-                .color(k.c.text_base)
-                .w_full()
-                .selection_color(k.selection())
-                .min_h(36.0)
-                .padding(8.0)
-                .radius(7.0)
-                .fill(k.alpha(k.c.text_base, 0.025))
-                .border(
-                    1.0,
-                    if draft.editors[&name].focused {
-                        k.c.border_focus
-                    } else {
-                        k.c.border_base
-                    },
-                )
-                .disabled(pending)
-                .edit_menu(
-                    format!("question-input-{}-{name}", prompt.request_id),
-                    move |s| {
-                        live_mut(s)
-                            .forms
-                            .drafts
-                            .get_mut(&owner)?
-                            .editors
-                            .get_mut(&name)
-                    },
-                )
-                .on_input_key(crate::on_key)
-                .on_submit(move |s: &mut Workspace, tx| submit(s, &submit_prompt, false, tx));
+                },
+                if field["custom"] == true {
+                    "Other answer…"
+                } else {
+                    "Your answer…"
+                },
+                k,
+            )
+            .disabled(pending)
+            .edit_menu(
+                format!("question-input-{}-{name}", prompt.request_id),
+                move |s| {
+                    live_mut(s)
+                        .forms
+                        .drafts
+                        .get_mut(&owner)?
+                        .editors
+                        .get_mut(&name)
+                },
+            )
+            .on_input_key(crate::on_key)
+            .on_submit(move |s: &mut Workspace, tx| submit(s, &submit_prompt, false, tx));
             group = group.child(if pending { input.inert() } else { input });
-        }
-        if matches!(draft.status, Status::Invalid)
-            && let Some(error) = checked.errors.get(name)
-        {
-            group = group.child(ui::caption(error, k).color(k.c.danger.fg).role("alert"));
         }
         fields = fields.child(group);
     }
@@ -276,6 +266,12 @@ pub fn view(s: &Workspace, k: &Kit, index: usize, prompt: &QuestionPrompt, paddi
     } else {
         "Submit answers"
     };
+    let mut shortcuts = ui::shortcut("⌘↵ Submit · Esc Dismiss");
+    if rune::memo::window_layout_with("question-shortcuts", |r| r[2])
+        .is_some_and(|width| rune::text::measure(&shortcuts, &[], k.ty.small, None).0 > width)
+    {
+        shortcuts = ui::shortcut("⌘↵ Submit");
+    }
     ui::composer_dock(
         col()
             .key("question-composer")
@@ -283,11 +279,8 @@ pub fn view(s: &Workspace, k: &Kit, index: usize, prompt: &QuestionPrompt, paddi
             .tab_index(-1)
             .role("form")
             .label("Answer agent question")
-            .focus_return(if l.commands.side_owner == Some(index) {
-                "side-question-input".into()
-            } else {
-                format!("live-draft-{index}")
-            })
+            .focus_return(l.composer_key(index))
+            .children(crate::split::composer_target_bar(s, k))
             .children((count > 1).then(|| {
                 col()
                     .w_full()
@@ -337,7 +330,8 @@ pub fn view(s: &Workspace, k: &Kit, index: usize, prompt: &QuestionPrompt, paddi
                     .gap(8.0)
                     .min_h(32.0)
                     .child(
-                        ui::caption(ui::shortcut("⌘ Enter Submit · Esc Dismiss"), k)
+                        ui::caption(shortcuts, k)
+                            .key("question-shortcuts")
                             .truncate()
                             .grow(1.0)
                             .min_w(0.0),

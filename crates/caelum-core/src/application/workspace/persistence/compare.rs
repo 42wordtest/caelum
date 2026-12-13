@@ -16,6 +16,7 @@ impl Workspace {
             projects,
             sessions,
             selected,
+            open_tabs,
             preferences,
             remembered,
             remembered_checkouts,
@@ -68,7 +69,12 @@ impl Workspace {
             && retained()
                 .zip(sessions)
                 .all(|(s, saved)| s.matches_saved(saved))
-            && self.selected.and_then(saved_index) == *selected
+            && self
+                .selected
+                .and_then(|i| self.tab_owner(i))
+                .and_then(saved_index)
+                == *selected
+            && self.saved_tabs(saved_index).eq(open_tabs.iter().cloned())
             && self.managed_worktrees == *managed_worktrees
             && self.project_roots == *project_roots
             && remembered_matches(&self.remembered, remembered)
@@ -81,10 +87,19 @@ impl Workspace {
             files,
             theme,
             theme_family,
+            mode_themes,
             accent_color,
+            density,
+            contrast,
+            translucent_sidebar,
+            ui_font,
+            code_font,
             home_background,
+            group_tool_calls,
             peaceful_mode,
+            dim_inactive_split,
             session_scope,
+            project_order,
             default_provider,
             worktree_directory,
             worktree_expanded,
@@ -104,10 +119,19 @@ impl Workspace {
         } = &self.preferences;
         if *theme != saved.theme
             || *theme_family != saved.theme_family
+            || *mode_themes != saved.mode_themes
             || *accent_color != saved.accent_color
+            || *density != saved.density
+            || *contrast != saved.contrast
+            || *translucent_sidebar != saved.translucent_sidebar
+            || *ui_font != saved.ui_font
+            || *code_font != saved.code_font
             || *home_background != saved.home_background
+            || *group_tool_calls != saved.group_tool_calls
             || *peaceful_mode != saved.peaceful_mode
+            || *dim_inactive_split != saved.dim_inactive_split
             || *session_scope != saved.session_scope
+            || *project_order != saved.project_order
             || *default_provider != saved.default_provider
             || *worktree_directory != saved.worktree_directory
             || *worktree_expanded != saved.worktree_expanded
@@ -211,7 +235,7 @@ impl Session {
             && self.failed_prompt == *failed_prompt
             && self.restorable_prompt() == pending_submission.as_ref()
             && self.queue == *queue
-            && self.auto_resume == *auto_resume
+            && self.auto_resume() == *auto_resume
             && self.inbox.matches_saved(inbox)
             && self.archived() == *archived
             && self.reading == *reading

@@ -22,7 +22,9 @@ mod remote;
 mod review;
 mod scratch;
 mod sessions;
+mod shells;
 mod side_question;
+mod skills;
 mod subagents;
 mod submission;
 mod tasks;
@@ -35,6 +37,7 @@ mod worktree_lifecycle_tests;
 pub use auto_resume::AutoResume;
 pub use auto_resume::AutoResumePoll;
 pub use auto_resume::AutoResumeReason;
+pub use auto_resume::QueueState;
 pub use auto_resume::WaitingResume;
 pub use fork::FilePreview;
 pub use fork::ForkBoundary;
@@ -93,9 +96,7 @@ pub struct Session {
     pub completion_generation: u64,
     pub queue: Vec<QueuedPrompt>,
     pub inbox: super::Inbox,
-    pub queue_paused: bool,
-    pub auto_resume: AutoResume,
-    pub(super) pending_auto_retry: u8,
+    pub queue_state: QueueState,
     archive_status: archive::Status,
     pub reading: f32,
     pub unread: bool,
@@ -106,6 +107,7 @@ pub struct Session {
     pub checkpoints: Vec<crate::checkpoints::TurnCheckpoint>,
     pub shells: Vec<caelum_protocol::OpenCodeBackgroundShell>,
     shell_revision: u64,
+    shell_poll_failed: bool,
     pub details: Option<caelum_protocol::SessionDetails>,
     side_question: side_question::State,
     pub side_draft: String,
@@ -175,9 +177,7 @@ impl Session {
             completion_generation: 0,
             queue: Vec::new(),
             inbox: Default::default(),
-            queue_paused: false,
-            auto_resume: AutoResume::Idle,
-            pending_auto_retry: 0,
+            queue_state: QueueState::Active,
             archive_status: Default::default(),
             reading: -1.0,
             unread: false,
@@ -188,6 +188,7 @@ impl Session {
             checkpoints: Vec::new(),
             shells: Vec::new(),
             shell_revision: 0,
+            shell_poll_failed: false,
             details: None,
             side_question: Default::default(),
             side_draft: String::new(),
@@ -199,6 +200,22 @@ impl Session {
             seen_events: Default::default(),
             usage: Default::default(),
         }
+    }
+
+    pub fn queue_paused(&self) -> bool {
+        self.queue_state.is_paused()
+    }
+
+    pub fn pause_queue(&mut self) {
+        self.queue_state = QueueState::Paused;
+    }
+
+    pub fn waiting_resume(&self) -> Option<&WaitingResume> {
+        self.queue_state.waiting()
+    }
+
+    pub fn auto_resume(&self) -> AutoResume {
+        self.queue_state.auto_resume()
     }
 
     pub fn key(&self) -> Option<SessionKey> {
@@ -272,6 +289,24 @@ impl Session {
             && self.attaching == 0
             && !self.commanding()
     }
+
+    /// Whether a pending provider question or approval can still be answered here.
+    /// The session may be mid-turn, but it must be connected and not busy with a
+    /// lifecycle operation that would discard the reply.
+    pub fn can_answer_request(&self) -> bool {
+        self.scope.provider_available()
+            && self.remote_id.is_some()
+            && !self.rewinding()
+            && !self.relocation.pending()
+            && self.loaded()
+            && !self.loading()
+            && !self.disconnected
+            && !self.stopping()
+            && !self.archived()
+            && !self.forgotten()
+            && !self.archiving()
+            && !self.deleting()
+    }
 }
 
 enum Pending {
@@ -293,7 +328,9 @@ enum Pending {
     Save,
     Task(Task),
     Commands(Scope),
-    Shells(usize, u64),
+    Skills(Scope),
+    Shells(usize, shells::Read),
+    ShellHistory(usize, SessionKey),
     ListArchived(Scope),
     Archive(usize),
     DeleteSession(usize),
@@ -311,7 +348,10 @@ enum Pending {
     Details(usize),
     Open(Option<Provider>, u64),
     List(Scope),
-    Choices(Scope),
+    Choices {
+        scope: Scope,
+        stale: bool,
+    },
     Resume(usize),
     VerifyOpenCodeMove(usize),
     History(usize),
@@ -320,6 +360,7 @@ enum Pending {
     Send(usize),
     Cancel(usize),
     Request {
+        approval_attempt: Option<String>,
         provider: String,
         project: String,
         session: Option<String>,
@@ -342,8 +383,10 @@ pub struct Workspace {
     pub project_roots: std::collections::BTreeMap<String, String>,
     pub sessions: Vec<Session>,
     pub selected: Option<usize>,
+    pub open_tabs: Vec<super::FeedSession>,
     pub active_project: Option<String>,
     pub choices: HashMap<Scope, ProviderChoices>,
+    pub skills: HashMap<Scope, Result<Vec<crate::opencode::Skill>, String>>,
     pub notices: HashMap<Scope, String>,
     dirty_checkouts: std::collections::HashSet<String>,
     refresh_after: HashMap<String, Task>,
@@ -374,6 +417,7 @@ pub struct Workspace {
     remembered_checkouts: HashMap<String, usize>,
     managed_worktrees: BTreeSet<String>,
     worktree_lifecycle: worktree_lifecycle::State,
+    worktree_discards: std::collections::VecDeque<(u64, String, crate::worktrees::WorktreeChanges)>,
     deferred_lists: HashMap<Scope, (u64, Vec<Summary>)>,
     /// Closing only removes open navigation. Reject earlier discovery/open replies
     /// without invalidating the stable sessions or their in-flight work.
@@ -382,6 +426,9 @@ pub struct Workspace {
 
 impl Workspace {
     pub fn run_checkout_command(&mut self, project: String, command: String) -> Option<u64> {
+        if self.native_checkout(&project).is_some() {
+            return None;
+        }
         if let Some(blocker) = self.worktree_prune_blocker(&project) {
             self.services.checkouts.entry(project).or_default().error = Some(blocker.into());
             return None;
@@ -401,6 +448,9 @@ impl Workspace {
     }
 
     pub fn stop_checkout_command(&mut self, project: &str) -> bool {
+        if self.native_checkout(project).is_some() {
+            return false;
+        }
         let Some(run_id) = self.runner.running_id(project) else {
             return false;
         };
@@ -483,10 +533,7 @@ impl Workspace {
 
 fn update_summary(session: &mut Session, summary: Summary, request: u64) {
     if let Some(parent_remote_id) = summary.parent_id {
-        if !matches!(
-            session.origin,
-            Some(caelum_protocol::SessionOrigin::Subagent { .. })
-        ) {
+        if session.origin.is_none() {
             session.origin = Some(caelum_protocol::SessionOrigin::Subagent {
                 parent_remote_id,
                 entry_id: String::new(),
@@ -515,15 +562,4 @@ fn update_summary(session: &mut Session, summary: Summary, request: u64) {
     if summary.options.agent.is_some() && !session.options_dirty {
         session.options.agent = summary.options.agent;
     }
-}
-
-fn is_image(path: &str) -> bool {
-    matches!(
-        std::path::Path::new(path)
-            .extension()
-            .and_then(|e| e.to_str())
-            .map(str::to_ascii_lowercase)
-            .as_deref(),
-        Some("png" | "jpg" | "jpeg" | "gif" | "webp" | "avif" | "bmp" | "ico")
-    )
 }

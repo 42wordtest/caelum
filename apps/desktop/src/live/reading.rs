@@ -1,17 +1,98 @@
 use super::Live;
-use rune::{ScrollPos, Tx};
+use crate::Workspace;
+use caelum_core::application::FeedSession;
+use rune::{El, ScrollPos, Tx, col, icon, row, text};
+use rune_kit::{Kit, glyphs};
 use std::{cell::Cell, rc::Rc};
 
+pub(super) fn set_far_from_bottom(s: &mut Workspace, index: usize, far: bool) -> bool {
+    let Some(place) = s.live.as_mut().and_then(|l| l.reading.get_mut(index)) else {
+        return false;
+    };
+    if place.far_from_bottom == far {
+        return false;
+    }
+    place.far_from_bottom = far;
+    true
+}
+
+#[allow(clippy::too_many_arguments)]
+pub(crate) fn wrap_with_jump(
+    body: El,
+    live: &Live,
+    prefix: &'static str,
+    owner: FeedSession,
+    far_from_bottom: bool,
+    working: bool,
+    bottom: f32,
+    k: &Kit,
+) -> El {
+    let pill = far_from_bottom.then(|| {
+        let index = match &owner {
+            FeedSession::Local(i) => i.to_string(),
+            FeedSession::Vm(link) => link.thread.clone(),
+        };
+        let transcript_key = format!("{prefix}-transcript-{index}");
+        let marker = live.catchup.get(&owner);
+        let activity = marker.map_or(working, |m| !m.reached);
+        let label = if activity { "New activity" } else { "Latest" };
+        let pill_w = if activity { 116.0 } else { 82.0 };
+        let left =
+            rune::memo::window_layout(&transcript_key).map(|r| ((r[2] - pill_w) / 2.0).max(12.0));
+        k.interactive(
+            row()
+                .w(pill_w)
+                .h(30.0)
+                .center()
+                .gap(5.0)
+                .radius(999.0)
+                .fill(k.c.layer_02)
+                .border(1.0, k.c.border_base)
+                .child(icon(&glyphs::CHEVRON_DOWN, 12.0).color(k.c.icon_muted))
+                .child(text(label).font(k.ty.small_medium).color(k.c.text_base)),
+        )
+        .key(format!("{prefix}-jump-latest-{index}"))
+        .role("button")
+        .label(format!("Jump to {label}"))
+        .focusable(true)
+        .focus_ring(1.5, 0.0, k.c.border_focus)
+        .on_press_tx(move |s: &mut Workspace, tx| {
+            let catchup = &mut super::live_mut(s).catchup;
+            if let Some(mark) = catchup.get(&owner).filter(|m| !m.reached) {
+                mark.jump(prefix, &owner, tx);
+            } else {
+                catchup.clear(&owner);
+                tx.scroll_to_bottom(transcript_key.clone());
+            }
+        })
+        .transition(rune::Transition::offset(0.0, 6.0).combined(rune::Transition::opacity()))
+        .transition_motion(
+            rune::Curve::tween(0.14, rune::Easing::EASE_OUT),
+            rune::Curve::tween(0.10, rune::Easing::EASE_IN),
+        )
+        .pin(left, left.is_none().then_some(20.0), None, Some(bottom))
+    });
+    col()
+        .w_full()
+        .grow(1.0)
+        .min_h(0.0)
+        .child(body)
+        .children(pill)
+}
+
+#[derive(Clone)]
 pub(crate) struct Bookmark {
-    owner: usize,
-    entry: String,
-    inset: f32,
-    settled: bool,
+    pub(super) prefix: &'static str,
+    pub(super) owner: usize,
+    pub(super) entry: String,
+    pub(super) inset: f32,
+    pub(super) settled: bool,
 }
 
 pub(super) struct Place {
     pub(super) position: Rc<Cell<ScrollPos>>,
-    bookmark: Option<Bookmark>,
+    pub(super) far_from_bottom: bool,
+    pub(super) bookmark: Option<Bookmark>,
 }
 
 impl Place {
@@ -23,6 +104,7 @@ impl Place {
         }
         Self {
             position: Rc::new(Cell::new(position)),
+            far_from_bottom: false,
             bookmark: None,
         }
     }
@@ -54,22 +136,27 @@ impl Live {
         self.reading[index].position.get()
     }
 
-    pub(crate) fn reading_bookmark_for(&self, owner: usize) -> Option<Bookmark> {
+    pub(crate) fn reading_bookmark_for(
+        &self,
+        prefix: &'static str,
+        owner: usize,
+    ) -> Option<Bookmark> {
         let position = self.reading.get(owner)?.position.get();
         if position.offset[1] >= position.max[1] - 1.0 {
             return None;
         }
-        let viewport = rune::memo::window_layout(&format!("live-transcript-{owner}"));
-        self.visible_entries
+        let viewport = rune::memo::window_layout(&format!("{prefix}-transcript-{owner}"));
+        self.visible_entries_for(prefix)
             .iter()
             .filter(|(i, _)| *i == owner)
             .filter_map(|(_, id)| {
-                let rect = rune::memo::window_layout(&format!("live-entry-{owner}-{id}"))?;
+                let rect = rune::memo::window_layout(&format!("{prefix}-entry-{owner}-{id}"))?;
                 let viewport = viewport?;
                 let inset = rect[1] - viewport[1];
                 (inset < viewport[3] && inset + rect[3] > 0.0).then_some((
                     inset.abs(),
                     Bookmark {
+                        prefix,
                         owner,
                         entry: id.clone(),
                         inset,
@@ -81,6 +168,17 @@ impl Live {
             .map(|(_, mark)| mark)
     }
 
+    fn visible_entries_for(
+        &self,
+        prefix: &'static str,
+    ) -> &std::collections::HashSet<(usize, String)> {
+        if prefix == "split" {
+            &self.secondary_visible_entries
+        } else {
+            &self.visible_entries
+        }
+    }
+
     pub(crate) fn park_reading(&mut self, mark: Bookmark) {
         let owner = mark.owner;
         if let Some(place) = self.reading.get_mut(owner) {
@@ -88,12 +186,31 @@ impl Live {
         }
     }
 
+    pub(crate) fn park_visible_reading(&mut self) {
+        for mark in self.reading_anchor.take() {
+            self.park_reading(mark);
+        }
+    }
+
     pub(crate) fn clear_visible_entries(&mut self) {
         self.visible_entries.clear();
+        self.secondary_visible_entries.clear();
     }
 
     pub(crate) fn restore_reading(&self, index: usize, tx: &mut Tx) {
-        if let Some(mark) = &self.reading[index].bookmark
+        let prefix = if self.secondary_session() == Some(index) {
+            "split"
+        } else {
+            "live"
+        };
+        self.restore_reading_for(prefix, index, tx);
+    }
+
+    fn restore_reading_for(&self, prefix: &'static str, index: usize, tx: &mut Tx) {
+        if let Some(mark) = self.reading[index]
+            .bookmark
+            .as_ref()
+            .filter(|mark| mark.prefix == prefix)
             && self.app.sessions[index]
                 .conversation
                 .entries
@@ -101,41 +218,54 @@ impl Live {
                 .find(|e| e.id == mark.entry)
                 .is_some_and(caelum_core::application::presentation::entry_visible)
         {
-            let row = format!("live-entry-{index}-{}", mark.entry);
-            tx.scroll_center_in_instant(format!("live-transcript-{index}"), &row);
+            let row = format!("{}-entry-{index}-{}", mark.prefix, mark.entry);
+            tx.scroll_center_in_instant(format!("{}-transcript-{index}", mark.prefix), &row);
             tx.scroll_key_to(row, mark.inset);
         } else {
             let position = self.reading_position(index);
-            let key = format!("live-transcript-{index}");
-            if position.offset[1] >= position.max[1] - 1.0 {
-                tx.scroll_to_bottom_instant(key);
-            } else {
+            let key = format!("{prefix}-transcript-{index}");
+            if position.offset[1] < position.max[1] - 1.0 {
                 tx.scroll_to_y(key, position.offset[1]);
+            } else if self.catchup.local(index).is_none_or(|mark| mark.reached) {
+                tx.scroll_to_bottom_instant(key);
             }
         }
     }
 
-    pub(super) fn enter_transcript(&mut self, index: usize, tx: &mut Tx) {
-        self.restore_reading(index, tx);
+    pub(crate) fn enter_transcript(&mut self, prefix: &'static str, index: usize, tx: &mut Tx) {
+        if let Some(mark) = &mut self.reading[index].bookmark {
+            mark.prefix = prefix;
+        }
+        self.restore_reading_for(prefix, index, tx);
         if let Some(mark) = &mut self.reading[index].bookmark {
             mark.settled = true;
         }
     }
 
     pub(super) fn settle_reading(&mut self, tx: &mut Tx) -> bool {
-        if self.panels.screen != crate::panels::Screen::Conversation {
-            return false;
+        let mut settled = false;
+        if self.panels.screen == crate::panels::Screen::Conversation
+            && let Some(index) = self.app.selected
+        {
+            settled |= self.settle_place("live", index, tx);
         }
-        let Some(index) = self.app.selected else {
-            return false;
-        };
+        if let Some(index) = self.secondary_session() {
+            settled |= self.settle_place("split", index, tx);
+        }
+        settled
+    }
+
+    fn settle_place(&mut self, prefix: &'static str, index: usize, tx: &mut Tx) -> bool {
         let Some(mark) = self.reading.get(index).and_then(|p| p.bookmark.as_ref()) else {
             return false;
         };
-        if !mark.settled {
+        if !mark.settled || mark.prefix != prefix {
             return false;
         }
-        if !self.visible_entries.contains(&(index, mark.entry.clone())) {
+        if !self
+            .visible_entries_for(prefix)
+            .contains(&(index, mark.entry.clone()))
+        {
             return false;
         }
         if let Some(mark) = self.reading[index].bookmark.take()
@@ -146,7 +276,7 @@ impl Live {
                 .find(|e| e.id == mark.entry)
                 .is_some_and(caelum_core::application::presentation::entry_visible)
         {
-            let row = format!("live-entry-{index}-{}", mark.entry);
+            let row = format!("{prefix}-entry-{index}-{}", mark.entry);
             tx.scroll_key_to(row, mark.inset);
             return true;
         }

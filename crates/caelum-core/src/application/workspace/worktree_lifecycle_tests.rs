@@ -110,6 +110,10 @@ fn refresh_carries_live_activity_and_accepts_the_current_generation() {
         TaskReply::WorktreeLifecycle(snapshot.clone()),
     );
     assert_eq!(app.worktree_lifecycle("/linked"), Some(&snapshot));
+    assert_eq!(
+        app.session_merged_pull_request_number(&app.sessions[index]),
+        Some(42)
+    );
 }
 
 #[test]
@@ -317,6 +321,7 @@ fn queued_work_and_checkout_commands_block_pruning_and_new_turns() {
     app.managed_worktrees.insert("/linked".into());
     let index = app.new_session(scope("/linked"));
     app.sessions[index].queue.push(QueuedPrompt {
+        skills: Vec::new(),
         text: "next".into(),
         options: Default::default(),
         provider_command: false,
@@ -460,4 +465,32 @@ fn worktree_cleanup_settings_are_clamped_and_persisted() {
     assert_eq!(restored.preferences.worktree_idle_days, 14);
     assert!(restored.preferences.weekly_worktree_cleanup);
     assert_eq!(restored.preferences.worktree_cleanup_last_run_ms, Some(123));
+}
+
+#[test]
+fn side_question_is_blocked_while_worktree_prune_is_reserved() {
+    let mut app = Workspace::default();
+    app.projects.push(ProjectInfo {
+        path: "/main".into(),
+        name: "Main".into(),
+    });
+    app.project_roots.insert("/linked".into(), "/main".into());
+    app.managed_worktrees.insert("/linked".into());
+    let index = app.new_session(scope("/linked"));
+    app.sessions[index].remote_id = Some("sess-1".into());
+    app.commands();
+
+    app.prune_merged_worktrees(
+        "/main",
+        vec![lifecycle("/linked", vec![WorktreeLifecycleFlag::Merged])],
+    );
+    assert!(
+        !app.ask(index, "Explain this diff".into()),
+        "side question must be blocked while /linked is reserved for pruning"
+    );
+    assert!(!app.sessions[index].generating_side_answer());
+    assert!(app.sessions[index]
+        .error
+        .as_deref()
+        .is_some_and(|e| e.contains("being cleaned up")));
 }

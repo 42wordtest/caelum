@@ -2,7 +2,7 @@ use caelum_core::application::{
     ContextBreakdown, ContextCategory, ContextCategoryShare, ContextItem, ContextLevel, EntryKind,
     TokenUsage,
 };
-use rune::{Color, El, TextStyle, Tx, col, row, text};
+use rune::{Color, El, Tx, col, row, text};
 use rune_kit::{ButtonVariant, Kit, ProgressCircle, ScrollBar};
 
 use crate::live::{live, live_mut};
@@ -101,7 +101,7 @@ pub fn context_pill(s: &Workspace, k: &Kit, index: usize, wide: bool) -> Option<
     if !state.reported && state.empty && state.level == ContextLevel::Normal && !open {
         return None;
     }
-    let (fill, border, fg) = pill_colors(state.level, open, k);
+    let (fill, border, fg) = meter_colors(state.level, open, k);
     let show_label = wide && (state.reported || state.level != ContextLevel::Normal);
     let ring = ProgressCircle::new(state.percent.unwrap_or(0.0).min(100.0) as f32 / 100.0)
         .label("Context usage")
@@ -182,7 +182,7 @@ pub fn context_meter(s: &Workspace, k: &Kit, index: usize, wide: bool, interacti
         meter
             .h(24.0)
             .px(pad_x)
-            .radius(6.0)
+            .radius(12.0)
             .fill(fill)
             .border(border_w, border),
     )
@@ -422,15 +422,18 @@ fn category_row(share: &ContextCategoryShare, k: &Kit) -> El {
                 .min_w(0.0),
         )
         .child(
-            text(format!("~{}", compact_tokens(share.estimated_tokens)))
-                .font(k.ty.mono)
-                .color(k.c.text_muted),
+            row().w(52.0).justify_end().child(
+                text(format!("~{}", compact_tokens(share.estimated_tokens)))
+                    .font(k.ty.mono)
+                    .color(k.c.text_muted),
+            ),
         )
         .child(
-            text(format!("{pct}%"))
-                .font(k.ty.mono)
-                .color(k.c.text_faint)
-                .w(32.0),
+            row().w(32.0).justify_end().child(
+                text(format!("{pct}%"))
+                    .font(k.ty.mono)
+                    .color(k.c.text_faint),
+            ),
         )
 }
 
@@ -479,15 +482,17 @@ fn largest_items_section(index: usize, items: &[ContextItem], k: &Kit) -> El {
                             )
                             .child(
                                 text(subtitle)
-                                    .font(TextStyle::new(11.0, 400.0).lh(14.0))
+                                    .font(k.ty.small)
                                     .color(k.c.text_muted)
                                     .truncate(),
                             ),
                     )
                     .child(
-                        text(format!("~{}", compact_tokens(item.estimated_tokens)))
-                            .font(k.ty.mono)
-                            .color(k.c.text_muted),
+                        row().w(52.0).justify_end().child(
+                            text(format!("~{}", compact_tokens(item.estimated_tokens)))
+                                .font(k.ty.mono)
+                                .color(k.c.text_muted),
+                        ),
                     ),
             )
             .key(format!("context-item-{index}-{}", item.entry_id))
@@ -634,23 +639,6 @@ fn resolved_limit(s: &Workspace, index: usize) -> Option<u64> {
         .context_window
         .or_else(|| resolved_model(s, index).and_then(|m| m.context_window))
         .filter(|&n| n > 0)
-}
-
-fn pill_colors(level: ContextLevel, open: bool, k: &Kit) -> (Color, Color, Color) {
-    match level {
-        ContextLevel::Critical => (
-            k.alpha(k.c.danger.fg, 0.12),
-            k.alpha(k.c.danger.fg, 0.28),
-            k.c.danger.fg,
-        ),
-        ContextLevel::Warning => (
-            k.alpha(k.c.warning.fg, 0.12),
-            k.alpha(k.c.warning.fg, 0.28),
-            k.c.warning.fg,
-        ),
-        ContextLevel::Normal if open => (ui::tonal_fill(k), Color::TRANSPARENT, k.c.text_base),
-        ContextLevel::Normal => (k.c.layer_01, k.c.border_base, k.c.text_base),
-    }
 }
 
 fn meter_colors(level: ContextLevel, open: bool, k: &Kit) -> (Color, Color, Color) {

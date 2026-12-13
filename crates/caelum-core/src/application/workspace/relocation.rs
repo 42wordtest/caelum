@@ -207,8 +207,9 @@ impl Workspace {
             session.error = Some("Provider returned a different session location".into());
             return;
         }
-        session.queue_paused = true;
+        session.pause_queue();
         if !change.linked_worktree && !open {
+            session.detach_shells(&mut self.services);
             session.error = Some(format!(
                 "This OpenCode session is now in '{}'. Open that directory and refresh sessions to reconnect.",
                 change.project.path
@@ -260,16 +261,15 @@ impl Workspace {
         self.pending
             .retain(|_, pending| !pending.location_read(index));
         let session = &mut self.sessions[index];
+        session.detach_shells(&mut self.services);
         session.scope.project.clone_from(&change.project.path);
         session.observe_archive(change.archived, request);
         session.cancel_history_read();
         session.error = None;
         session.details = None;
-        session.shells.clear();
-        session.shell_revision += 1;
         session.inbox.revision += 1;
         session.completion_generation += 1;
-        session.queue_paused = true;
+        session.pause_queue();
         let scope = session.scope.clone();
         self.remembered.retain(|_, remembered| *remembered != index);
         self.remembered_checkouts
@@ -309,7 +309,7 @@ impl Pending {
     fn location_read(&self, index: usize) -> bool {
         matches!(self,
             Self::Resume(i) | Self::History(i) | Self::Details(i)
-            | Self::Shells(i, _) | Self::Inbox(i, _) if *i == index)
+            | Self::Shells(i, _) | Self::ShellHistory(i, _) | Self::Inbox(i, _) if *i == index)
             || matches!(self, Self::VerifyOpenCodeMove(i) if *i == index)
     }
 
@@ -338,6 +338,7 @@ impl Pending {
                 provider,
                 project,
                 session,
+                ..
             } => {
                 provider == key.scope.provider.as_str()
                     && project == &key.scope.project

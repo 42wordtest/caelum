@@ -6,6 +6,7 @@ mod commands;
 mod completion;
 mod composer;
 mod context;
+mod copy_feedback;
 mod diagrams;
 mod evaluation;
 mod home;
@@ -28,8 +29,10 @@ mod select;
 mod settings;
 mod shells;
 mod split;
+mod starters;
 mod state;
 mod subagents;
+mod terminal;
 mod theme;
 mod ui;
 mod updates;
@@ -38,9 +41,9 @@ mod worktree;
 #[cfg(test)]
 mod tests;
 
+use app::spec;
 use rune::{
-    Cx, El, Icon, Key, KeyEvent, ScrollSpec, Spring, TextStyle, Tx, col, icon, row, text,
-    text_input,
+    Cx, El, Icon, Key, KeyEvent, ScrollSpec, TextStyle, Tx, col, icon, row, text, text_input,
 };
 use rune_kit::diff::{DiffMode, DiffView};
 use rune_kit::shell::{
@@ -85,9 +88,9 @@ fn quiet_button(glyph: &'static Icon, label: &str) -> IconButton {
         .control_size(ControlSize::Regular)
 }
 
-fn sidebar(s: &Workspace, k: &Kit) -> El {
+fn sidebar(s: &Workspace, k: &Kit, translucent: bool) -> El {
     if s.live.is_some() {
-        return live::sidebar(s, k);
+        return live::sidebar(s, k, translucent);
     }
     let mut sidebar = Sidebar::new()
         .label("Sessions")
@@ -183,7 +186,7 @@ fn transcript(
     }
     let mut content = col()
         .w_full()
-        .max_w(840.0)
+        .max_w(theme::READING_WIDTH)
         .px(padding)
         .pt(28.0)
         .pb(28.0 + composer::clearance())
@@ -211,7 +214,15 @@ fn transcript(
         );
     }
     for (i, turn) in s.active().turns.iter().enumerate() {
-        let user = ui::user_message(&turn.prompt, k);
+        let user = ui::prompt(
+            s,
+            k,
+            theme::density(Default::default()),
+            &format!("sample-{i}"),
+            turn.prompt.clone(),
+            |text| rune_kit::Markdown::new(text),
+            None,
+        );
         let mut entry = col()
             .key(format!("turn-{i}"))
             .w_full()
@@ -248,6 +259,8 @@ fn transcript(
             entry = entry.child(tool);
         }
         let working = turn.working();
+        let copy_key = format!("copy-{i}");
+        let feedback_key = copy_key.clone();
         let answer = col()
             .w_full()
             .gap(10.0)
@@ -268,12 +281,13 @@ fn transcript(
                         .color(k.c.text_muted),
                     )
                     .child(
-                        quiet_button(&glyphs::COPY, "Copy response")
+                        crate::copy_feedback::button(s, &copy_key, "Copy response")
                             .on_press_tx(move |s: &mut Workspace, tx| {
-                                tx.copy(s.active().turns[i].response().to_owned());
+                                let text = s.active().turns[i].response().to_owned();
+                                crate::copy_feedback::text(s, tx, feedback_key.clone(), text);
                             })
                             .build(k)
-                            .key(format!("copy-{i}")),
+                            .key(copy_key),
                     ),
             )
             .child(
@@ -414,39 +428,23 @@ fn peaceful_toggle(s: &Workspace, k: &Kit) -> Option<El> {
     }
     let active = l.app.preferences.peaceful_mode;
     let button = if active {
-        k.interactive(
-            row()
-                .h(28.0)
-                .px(8.0)
-                .gap(5.0)
-                .center_y()
-                .radius(6.0)
-                .fill(k.alpha(k.c.bg_accent, 0.14))
-                .border(1.0, k.alpha(k.c.text_accent, 0.25))
-                .child(icon(&ui::PEACEFUL, 13.0).color(k.c.text_accent))
-                .child(
-                    text("Peaceful")
-                        .font(k.ty.small_medium)
-                        .color(k.c.text_accent),
-                ),
-        )
-        .role("button")
-        .label("Disable peaceful mode")
-        .help("Show tool calls and reasoning")
-        .focusable(true)
-        .focus_ring(1.5, 0.0, k.c.border_focus)
-        .on_press(|s: &mut Workspace| {
-            live::live_mut(s).app.preferences.peaceful_mode = false;
-        })
+        quiet_button(&ui::PEACEFUL_FILLED, "Peaceful mode")
+            .variant(IconButtonVariant::Ghost)
+            .help("Peaceful mode · Show tools and reasoning")
     } else {
-        quiet_button(&ui::PEACEFUL, "Enable peaceful mode")
+        quiet_button(&ui::PEACEFUL, "Peaceful mode")
+            .help("Peaceful mode · Hide tools and reasoning")
+    };
+    Some(
+        button
             .on_press(|s: &mut Workspace| {
-                live::live_mut(s).app.preferences.peaceful_mode = true;
+                let p = &mut live::live_mut(s).app.preferences;
+                p.peaceful_mode = !p.peaceful_mode;
             })
             .build(k)
-            .help("Hide tool calls and reasoning")
-    };
-    Some(button.key("peaceful-mode-toggle"))
+            .checked(active)
+            .key("peaceful-mode-toggle"),
+    )
 }
 
 fn view(s: &Workspace, cx: &mut Cx<Workspace>) -> El {
@@ -457,67 +455,42 @@ fn view(s: &Workspace, cx: &mut Cx<Workspace>) -> El {
     };
     let k = s.live.as_ref().map_or_else(
         || theme::kit(dark),
-        |live| {
-            theme::appearance(
-                dark,
-                &live.app.preferences.theme_family,
-                &live.app.preferences.accent_color,
-            )
-        },
+        |live| theme::active(&live.app.preferences, dark),
     );
+    cx.help_look(theme::help_look(&k));
     let vercel = s
         .live
         .as_ref()
-        .is_some_and(|l| l.app.preferences.theme_family == "vercel");
+        .is_some_and(|l| l.app.preferences.theme_family_for(dark) == "vercel");
     let pane_border = if vercel {
         k.alpha(k.c.text_base, 0.12)
     } else {
         k.c.border_base
     };
     let mut layers = Vec::new();
-    let window_width = cx.layout("shell").map_or(1280.0, |r| r[2]);
-
-    let mut sidebar_pane = s.sidebar;
-    let mut inspector_pane = s.inspector;
+    if settings::is_open(s) {
+        return settings::window(s, &k, cx.titlebar_inset(), &mut layers);
+    }
+    // Pane placement uses the outer window, independent of the current dock widths.
+    let window_width = cx
+        .layout_size("workspace-root")
+        .map_or(1280.0, |size| size[0]);
+    if let Some(live) = s.live.as_ref() {
+        live.window_width.set(window_width);
+    }
     let route = s
         .live
         .as_ref()
         .and_then(|l| l.panels.placement(window_width));
-    if let Some(place) = route {
-        inspector_pane = s.detail_inspector;
-        inspector_pane.set_open(place == panels::Placement::Detail);
-        if place == panels::Placement::Page && window_width - sidebar_pane.shown_width() < 320.0 {
-            sidebar_pane.set_open(false);
-        }
-    }
-    inspector_pane.set_width(
-        inspector_pane
-            .width()
-            .min(window_width - s.sidebar.shown_width() - 280.0),
-    );
-    if inspector_pane.is_open() {
-        sidebar_pane.set_width(
-            s.sidebar
-                .width()
-                .min(window_width - inspector_pane.width() - 280.0),
-        );
-    }
-    if let Some(live) = s.live.as_ref() {
-        live.window_width.set(window_width);
-    }
+    let layout = ui::workspace::Layout::new(s, window_width, route);
+    let sidebar_pane = layout.sidebar;
+    let inspector_pane = layout.inspector;
     let main_rect = cx.layout("main-pane");
     let width = main_rect.map_or(840.0, |r| r[2]);
     let height = main_rect.map_or(720.0, |r| r[3]);
-    let split_visible = s
-        .live
-        .as_ref()
-        .is_some_and(|l| l.split.is_visible(window_width));
+    let split_visible = s.live.as_ref().is_some_and(|l| l.shows_split(window_width));
     let padding = if width < 540.0 { 16.0 } else { 32.0 };
-    let transcript_padding = if split_visible
-        && s.live
-            .as_ref()
-            .is_some_and(|l| l.split.orientation == split::SplitOrientation::Vertical)
-    {
+    let transcript_padding = if s.live.as_ref().is_some_and(|l| l.shows_columns()) {
         20.0
     } else {
         padding
@@ -528,8 +501,13 @@ fn view(s: &Workspace, cx: &mut Cx<Workspace>) -> El {
         .as_ref()
         .is_some_and(|l| l.panels.screen == panels::Screen::Remote);
     let page = route == Some(panels::Placement::Page);
+    let mut page_header = None;
     let main = if page {
-        panels::route_view(s, &k, &mut layers, pane_border)
+        let (view, header) = panels::route_view(s, &k, &mut layers, pane_border);
+        page_header = header;
+        view
+    } else if layout.inspector_in_main {
+        inspector(s, &k)
     } else if remote {
         remote::screen(s, &k, padding, cx.is_reduced_motion(), &mut layers)
     } else if home::is_home(s) {
@@ -549,13 +527,9 @@ fn view(s: &Workspace, cx: &mut Cx<Workspace>) -> El {
                     transcript_padding,
                     &mut layers,
                 ))
-                .child(composer::overlay(composer(
-                    s,
-                    &k,
-                    padding,
-                    width > 760.0,
-                    &mut layers,
-                )))
+                .children((!split_visible).then(|| {
+                    composer::overlay(composer(s, &k, padding, width > 760.0, &mut layers))
+                }))
                 .child(
                     col()
                         .pin(Some(0.0), Some(1.0), Some(0.0), Some(0.0))
@@ -594,7 +568,7 @@ fn view(s: &Workspace, cx: &mut Cx<Workspace>) -> El {
             )
         }
     });
-    let main = if page {
+    let main = if page || layout.inspector_in_main {
         main
     } else if split_visible {
         let panes = split::wrap_main(
@@ -608,7 +582,7 @@ fn view(s: &Workspace, cx: &mut Cx<Workspace>) -> El {
             pane_border,
             &mut layers,
         );
-        if has_composer {
+        if has_composer && split::composer_column(live::live(s)).is_none() {
             split::dock_composer(
                 live::live(s),
                 panes,
@@ -628,11 +602,11 @@ fn view(s: &Workspace, cx: &mut Cx<Workspace>) -> El {
     } else {
         main
     };
-    let main = main.children((vercel && sidebar_pane.is_open()).then(|| {
+    let sidebar_divider = |left, right| {
         rune::el()
             .key("sidebar-divider")
             .w(1.0)
-            .pin(Some(0.0), Some(8.0), None, Some(12.0))
+            .pin(left, Some(8.0), right, Some(12.0))
             .linear_gradient(
                 std::f32::consts::PI,
                 [
@@ -643,36 +617,49 @@ fn view(s: &Workspace, cx: &mut Cx<Workspace>) -> El {
                 ],
             )
             .a11y_hidden()
-    }));
-    let toolbar = Toolbar::new()
-        .leading(
-            panels::route_toolbar(s, &k)
-                .unwrap_or_else(|| split::toolbar_heading(s, &k, cx, window_width, pane_border)),
-        )
-        .trailing(if s.live.is_some() {
-            row()
-                .center_y()
-                .gap(4.0)
-                .children(peaceful_toggle(s, &k))
-                .child(context::workspace_button(s, &k))
-        } else {
-            quiet_button(
-                &shell::INSPECTOR,
-                if s.inspector.is_open() {
-                    "Hide changes"
-                } else {
-                    "Show changes"
-                },
+    };
+    let main =
+        main.children((vercel && sidebar_pane.is_open()).then(|| sidebar_divider(Some(0.0), None)));
+    // In the live workspace the single global titlebar above covers this band; the shell
+    // keeps it only as the reserved drag/traffic-light height. Fixture views keep the
+    // standalone header.
+    let toolbar = if s.live.is_some() {
+        Toolbar::new()
+    } else {
+        Toolbar::new()
+            .leading(split::toolbar_heading(s, &k, cx, window_width, pane_border))
+            .trailing(
+                quiet_button(
+                    &shell::INSPECTOR,
+                    if s.inspector.is_open() {
+                        "Hide changes"
+                    } else {
+                        "Show changes"
+                    },
+                )
+                .expanded(s.inspector.is_open())
+                .on_press(|s: &mut Workspace| s.inspector.toggle())
+                .build(&k)
+                .key("inspector-toggle"),
             )
-            .expanded(s.inspector.is_open())
-            .on_press(|s: &mut Workspace| s.inspector.toggle())
-            .build(&k)
-            .key("inspector-toggle")
-        });
+    };
 
     let mut shell_kit = k.clone();
     shell_kit.radius.lg = 0.0;
     shell_kit.c.border_muted = k.c.bg_base;
+    if vercel && layout.peek_sidebar {
+        // Rune's peek surface already paints the same bg_deep as the dock.
+        shell_kit.elevation.floating.clear();
+    }
+    let translucent = cfg!(target_os = "macos")
+        && sidebar_pane.is_open()
+        && s.live
+            .as_ref()
+            .is_some_and(|l| l.app.preferences.translucent_sidebar);
+    if translucent {
+        // The material is behind the Metal layer; an opaque SplitView would hide it.
+        shell_kit.c.bg_deep = rune::Color::TRANSPARENT;
+    }
     let main = if let Some(bar) = s.live.as_ref().and_then(|_| remote::native::banner(s, &k)) {
         col()
             .w_full()
@@ -683,12 +670,25 @@ fn view(s: &Workspace, cx: &mut Cx<Workspace>) -> El {
     } else {
         main
     };
+    let inset = if s.live.is_some() { 0.0 } else { 12.0 };
     let shell = SplitView::new(main)
         .sidebar(
             &sidebar_pane,
-            |s: &mut Workspace| &mut s.sidebar,
-            if sidebar_pane.is_open() {
-                sidebar(s, &k)
+            move |s: &mut Workspace| {
+                if layout.peek_sidebar {
+                    &mut s.compact_sidebar
+                } else {
+                    &mut s.sidebar
+                }
+            },
+            if vercel && sidebar_pane.is_peeking() {
+                sidebar(s, &k, false).child(sidebar_divider(None, Some(0.0)))
+            } else if sidebar_pane.is_peeking() {
+                sidebar(s, &k, false)
+                    .fill(k.c.layer_01)
+                    .border_sides([0.0, 1.0, 0.0, 0.0], k.c.border_base)
+            } else if sidebar_pane.is_open() {
+                sidebar(s, &k, translucent)
             } else {
                 rune::el()
             },
@@ -703,7 +703,7 @@ fn view(s: &Workspace, cx: &mut Cx<Workspace>) -> El {
                 }
             },
             if route == Some(panels::Placement::Detail) {
-                panels::route_view(s, &k, &mut layers, pane_border)
+                panels::route_view(s, &k, &mut layers, pane_border).0
             } else if inspector_pane.is_open() {
                 inspector(s, &k)
             } else {
@@ -713,11 +713,16 @@ fn view(s: &Workspace, cx: &mut Cx<Workspace>) -> El {
         .toolbar(toolbar)
         .titlebar_inset(cx.titlebar_inset())
         .frame_inset(0.0)
-        .sidebar_padding(12.0, 12.0)
+        .sidebar_padding(inset, inset)
         .sidebar_toggle(SidebarToggle::new())
-        .pane_motion(PaneMotion::new().spring(Spring::new(0.22, 0.0)))
+        .pane_motion(PaneMotion::new().spring(k.motion.disclosure))
         .reduced_motion(cx.is_reduced_motion());
-    let shell = if s.sidebar.is_open() {
+    let shell = if layout.peek_sidebar {
+        shell.sidebar_peek(shell::SidebarPeek::new().edge(0.0, std::time::Duration::ZERO))
+    } else {
+        shell
+    };
+    let shell = if s.live.is_some() || s.sidebar.is_open() {
         shell.hide_sidebar_toggle()
     } else {
         shell
@@ -730,17 +735,45 @@ fn view(s: &Workspace, cx: &mut Cx<Workspace>) -> El {
         context::overlay(s, &k, &mut layers);
         live::delete_confirmation(s, &k, &mut layers);
     }
+    let titlebar = ui::titlebar::view(
+        s,
+        &k,
+        cx,
+        window_width,
+        sidebar_pane,
+        pane_border,
+        page_header,
+    );
+    let body = layout.columns(s, &k, shell, pane_border, cx.env().scale);
     col()
+        .key("workspace-root")
         .w_full()
         .h_full()
+        .on_key_preview(keys::preview)
         .on_key(on_key)
+        .on_paste(|s: &mut Workspace, text, tx| {
+            if tx.focus_within("terminal-screen") {
+                panels::terminal_paste(s, text);
+            }
+        })
         .on_secondary_press(context::workspace)
-        .child(shell)
+        .children(translucent.then(|| {
+            rune::el()
+                .absolute(0.0, 0.0)
+                .w_full()
+                .h(shell::TOOLBAR_HEIGHT)
+                .fill(k.c.bg_deep)
+                .a11y_hidden()
+        }))
+        .child(body)
+        .children(
+            s.live
+                .as_ref()
+                .filter(|_| !s.sidebar_visible())
+                .and_then(|_| live::background_approval(s, &k, false)),
+        )
+        .children(titlebar)
         .children(layers)
-}
-
-fn spec() -> rune::AppSpec<Workspace> {
-    app::spec()
 }
 
 fn main() {

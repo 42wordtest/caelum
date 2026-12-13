@@ -8,6 +8,7 @@ mod view;
 pub(crate) use attachments::choose_file;
 pub(crate) use scenes::scene;
 pub use view::view;
+pub(crate) use view::wordmark;
 
 use crate::{
     Workspace,
@@ -59,12 +60,12 @@ pub fn workspace(project: Option<String>) -> Workspace {
 }
 
 pub fn open(s: &mut Workspace) {
+    crate::context::close(s);
     let l = live_mut(s);
     l.panels.remember(&mut l.app);
     l.app.leave_conversation();
     l.panels.screen = Screen::Home;
     l.panels.set_overlay(None);
-    l.session_menu = None;
     l.models = Default::default();
     l.completion = Default::default();
     for draft in &mut l.drafts {
@@ -72,6 +73,10 @@ pub fn open(s: &mut Workspace) {
     }
     l.home.editor.focused = true;
     s.inspector.set_open(false);
+}
+
+fn destination_picker(s: &mut Workspace) {
+    crate::palette::destinations::toggle_projects(s, "home-destination-trigger");
 }
 
 pub(crate) fn select_destination(l: &mut Live, path: Option<&str>) {
@@ -106,7 +111,7 @@ pub fn send(s: &mut Workspace, tx: &mut Tx) {
     let trace = l.latency.begin("send_home");
     l.app.home.draft.text.clone_from(&l.home.editor.text);
     if !l.app.home_project_available() {
-        crate::panels::open_launcher(s);
+        destination_picker(s);
         return;
     }
     if let Some(index) = l.app.send_home() {
@@ -117,37 +122,33 @@ pub fn send(s: &mut Workspace, tx: &mut Tx) {
         l.sync_editors();
         l.panels.screen = Screen::Conversation;
         l.app.conversation_hidden = false;
-        l.focus();
+        l.focus_session(index);
         tx.scroll_to_bottom_instant(format!("live-transcript-{index}"));
     }
 }
 
+fn sync_background(l: &mut Live) -> bool {
+    let desired = backgrounds::normalized(&l.app.preferences.home_background);
+    if l.home.background.as_ref().is_some_and(|b| b.id == desired) {
+        return false;
+    }
+    let dark = l.media.home_background(desired, true);
+    let light = if desired == backgrounds::DEFAULT {
+        l.media.home_background(desired, false)
+    } else {
+        dark.clone()
+    };
+    l.home.background = Some(Background {
+        id: desired,
+        dark,
+        light,
+    });
+    true
+}
+
 pub fn sync(l: &mut Live, tx: &mut Tx) -> bool {
     let shown = l.panels.screen == Screen::Home;
-    let mut changed = false;
-    let desired = backgrounds::normalized(&l.app.preferences.home_background);
-    if shown && l.home.background.as_ref().is_none_or(|b| b.id != desired) {
-        let background = if desired == backgrounds::DEFAULT {
-            Background {
-                id: desired,
-                dark: l.media.home_background(desired, true),
-                light: l.media.home_background(desired, false),
-            }
-        } else {
-            let image = l.media.home_background(desired, true);
-            Background {
-                id: desired,
-                dark: image.clone(),
-                light: image,
-            }
-        };
-        if l.fixture {
-            let _ = background.dark.wait();
-            let _ = background.light.wait();
-        }
-        l.home.background = Some(background);
-        changed = true;
-    }
+    let mut changed = shown && sync_background(l);
     let scope = shown.then(|| l.app.home_scope()).flatten();
     if scope != l.home.catalogue {
         if let Some(scope) = &scope

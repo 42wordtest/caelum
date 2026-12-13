@@ -9,7 +9,7 @@ use caelum_core::{
 };
 use caelum_protocol::{ApprovalDecision, ApprovalPrompt, GitHubPullRequest};
 use rune::{Color, El, Icon, col, el, icon, row, text};
-use rune_kit::{Kit, glyphs};
+use rune_kit::Kit;
 
 use super::{PULL_REQUEST, SETTLED, WAITING, choose, row_key, running_spinner};
 use crate::{
@@ -29,6 +29,7 @@ enum ListRow {
     Header {
         bucket: SessionBucket,
         count: usize,
+        collapsed: bool,
     },
     Session {
         id: FeedSession,
@@ -36,17 +37,37 @@ enum ListRow {
     },
 }
 
-pub(super) fn ordered_sessions(l: &Live) -> Vec<FeedSession> {
-    let filter = l.overview.bucket_filter;
-    let all = l
-        .app
-        .dashboard_sessions(&l.overview.search.text, l.overview.archived);
+fn waiting_priority(l: &Live, id: &FeedSession) -> u8 {
+    let FeedSession::Local(index) = id else {
+        return 2;
+    };
+    l.app
+        .sessions
+        .get(*index)
+        .and_then(|session| l.app.overview_activity(session))
+        .map_or(2, |activity| match activity {
+            OverviewActivity::Question => 0,
+            OverviewActivity::Approval(_) => 1,
+            _ => 2,
+        })
+}
+
+struct Group {
+    bucket: SessionBucket,
+    rows: Vec<FeedSession>,
+    collapsed: bool,
+}
+
+fn session_groups(l: &Live) -> [Group; 3] {
     let mut waiting = Vec::new();
     let mut running = Vec::new();
     let mut settled = Vec::new();
-    for id in all {
+    for id in l
+        .app
+        .dashboard_sessions(&l.overview.search.text, l.overview.archived)
+    {
         let bucket = l.app.session_bucket(&id);
-        if filter.is_some_and(|only| only != bucket) {
+        if l.overview.bucket_filter.is_some_and(|only| only != bucket) {
             continue;
         }
         match bucket {
@@ -55,54 +76,47 @@ pub(super) fn ordered_sessions(l: &Live) -> Vec<FeedSession> {
             SessionBucket::Settled => settled.push(id),
         }
     }
-    let mut ordered = Vec::with_capacity(waiting.len() + running.len() + settled.len());
-    if !l.overview.is_collapsed(SessionBucket::Waiting) {
-        ordered.extend(waiting);
-    }
-    if !l.overview.is_collapsed(SessionBucket::Running) {
-        ordered.extend(running);
-    }
-    if !l.overview.is_collapsed(SessionBucket::Settled) {
-        ordered.extend(settled);
-    }
-    ordered
+    waiting.sort_by_key(|id| waiting_priority(l, id));
+    let fold_history = settled.len() >= 3 && (!waiting.is_empty() || !running.is_empty());
+    [
+        (SessionBucket::Waiting, waiting),
+        (SessionBucket::Running, running),
+        (SessionBucket::Settled, settled),
+    ]
+    .map(|(bucket, rows)| Group {
+        bucket,
+        rows,
+        collapsed: if l.overview.filtering() {
+            l.overview.filtered_collapsed[super::State::bucket_index(bucket)]
+        } else {
+            l.overview.collapsed[super::State::bucket_index(bucket)]
+                .unwrap_or(bucket == SessionBucket::Settled && fold_history)
+        },
+    })
+}
+
+pub(super) fn ordered_sessions(l: &Live) -> Vec<FeedSession> {
+    session_groups(l)
+        .into_iter()
+        .filter(|group| !group.collapsed)
+        .flat_map(|group| group.rows)
+        .collect()
 }
 
 pub(super) fn view(s: &Workspace, compact: bool, k: &Kit) -> El {
     let l = live(s);
-    let filter = l.overview.bucket_filter;
-    let all: Vec<_> = l
-        .app
-        .dashboard_sessions(&l.overview.search.text, l.overview.archived)
-        .into_iter()
-        .filter(|id| filter.is_none_or(|only| l.app.session_bucket(id) == only))
-        .collect();
-    if all.is_empty() {
-        let (title, detail) = if let Some(bucket) = filter {
+    let groups = session_groups(l);
+    if groups.iter().all(|group| group.rows.is_empty()) {
+        let (title, detail) = if !l.overview.search.text.trim().is_empty() {
+            ("No matching sessions", "")
+        } else if let Some(bucket) = l.overview.bucket_filter {
             match bucket {
-                SessionBucket::Running => (
-                    "No running sessions",
-                    "Click the Running filter again to show all sessions.",
-                ),
-                SessionBucket::Settled => (
-                    "No settled sessions",
-                    "Click the Settled filter again to show all sessions.",
-                ),
-                SessionBucket::Waiting => (
-                    "No waiting sessions",
-                    "Click the Waiting filter again to show all sessions.",
-                ),
+                SessionBucket::Running => ("No running sessions", ""),
+                SessionBucket::Settled => ("No settled sessions", ""),
+                SessionBucket::Waiting => ("No waiting sessions", ""),
             }
-        } else if !l.overview.search.text.trim().is_empty() {
-            (
-                "No matching sessions",
-                "Try a different title, project, provider, or branch.",
-            )
         } else if l.overview.archived {
-            (
-                "No archived sessions",
-                "Archived conversations across open projects appear here.",
-            )
+            ("No archived sessions", "")
         } else if l.app.projects.is_empty() {
             (
                 "No open projects",
@@ -116,50 +130,36 @@ pub(super) fn view(s: &Workspace, compact: bool, k: &Kit) -> El {
         };
         return ui::empty(title, detail, k);
     }
-    let (mut waiting, mut running, mut settled) = (Vec::new(), Vec::new(), Vec::new());
-    for id in all {
-        match l.app.session_bucket(&id) {
-            SessionBucket::Waiting => waiting.push(id),
-            SessionBucket::Running => running.push(id),
-            SessionBucket::Settled => settled.push(id),
-        }
-    }
     let mut flat = Vec::new();
     let mut estimated_height = 0.0;
-    for (bucket, group) in [
-        (SessionBucket::Waiting, waiting),
-        (SessionBucket::Running, running),
-        (SessionBucket::Settled, settled),
-    ] {
-        if group.is_empty() {
+    for Group {
+        bucket,
+        rows,
+        collapsed,
+    } in groups
+    {
+        if rows.is_empty() {
             continue;
         }
         flat.push(ListRow::Header {
             bucket,
-            count: group.len(),
+            count: rows.len(),
+            collapsed,
         });
         estimated_height += HEADER_HEIGHT + 12.0;
-        if !l.overview.is_collapsed(bucket) {
+        if !collapsed {
             // Rune accepts one estimate for unvisited rows and measures mounted rows by key.
             let mut height = CONTROL_HEIGHT + 2.0 * ROW_PADDING_Y + ROW_SPACING;
             if bucket != SessionBucket::Settled {
                 height += EXCERPT_GAP + k.ty.small.line_height;
             }
-            estimated_height += group.len() as f32 * height;
-            for id in group {
+            estimated_height += rows.len() as f32 * height;
+            for id in rows {
                 flat.push(ListRow::Session { id, bucket });
             }
         }
     }
-    let selected = l
-        .overview
-        .cursor
-        .as_ref()
-        .filter(|id| {
-            flat.iter()
-                .any(|r| matches!(r, ListRow::Session { id: row, .. } if row == *id))
-        })
-        .cloned();
+    let selected = l.overview.session_cursor().cloned();
     let flat = Rc::new(flat);
     let keys = flat.clone();
     let rows = flat.clone();
@@ -178,7 +178,11 @@ pub(super) fn view(s: &Workspace, compact: bool, k: &Kit) -> El {
                 ListRow::Session { id, .. } => row_key(id).into(),
             },
             move |s: &Workspace, i| match &rows[i] {
-                ListRow::Header { bucket, count } => group_header(s, *bucket, *count, &kit),
+                ListRow::Header {
+                    bucket,
+                    count,
+                    collapsed,
+                } => group_header(*bucket, *count, *collapsed, &kit),
                 ListRow::Session { id, bucket } => {
                     session_row(s, id, *bucket, selected.as_ref() == Some(id), compact, &kit)
                 }
@@ -203,21 +207,15 @@ fn bucket_icon(bucket: SessionBucket, size: f32, tone: Color) -> El {
     }
 }
 
-fn group_header(s: &Workspace, bucket: SessionBucket, count: usize, k: &Kit) -> El {
-    let collapsed = live(s).overview.is_collapsed(bucket);
+fn group_header(bucket: SessionBucket, count: usize, collapsed: bool, k: &Kit) -> El {
     let (title, tone) = group_meta(bucket, k);
-    let chevron = if collapsed {
-        &glyphs::CARET_RIGHT
-    } else {
-        &glyphs::CHEVRON_DOWN
-    };
     col()
         .w_full()
         .pt(8.0)
         .pb(4.0)
         .gap(4.0)
         .child(
-            k.interactive(
+            ui::inline_action(
                 row()
                     .w_full()
                     .h(HEADER_HEIGHT)
@@ -225,21 +223,21 @@ fn group_header(s: &Workspace, bucket: SessionBucket, count: usize, k: &Kit) -> 
                     .gap(8.0)
                     .center_y()
                     .radius(6.0)
-                    .child(icon(chevron, 11.0).color(k.c.icon_muted).a11y_hidden())
+                    .child(ui::disclosure(!collapsed, k))
                     .child(bucket_icon(bucket, 13.0, tone))
-                    .child(text(title).font(k.ty.ui_medium).color(k.c.text_base))
                     .child(
-                        text(count.to_string())
-                            .font(k.ty.small)
-                            .color(k.c.text_muted),
-                    ),
+                        text(title)
+                            .font(crate::theme::section_title())
+                            .color(k.c.text_base),
+                    )
+                    .child(ui::metadata(count.to_string(), k).group_color(k.c.text_base)),
+                k,
             )
-            .role("button")
             .label(format!("{title} {count}"))
             .expanded(!collapsed)
-            .focusable(true)
-            .focus_ring(1.5, 0.0, k.c.border_focus)
-            .on_press(move |s: &mut Workspace| live_mut(s).overview.toggle_bucket(bucket)),
+            .on_press(move |s: &mut Workspace| {
+                live_mut(s).overview.set_collapsed(bucket, !collapsed)
+            }),
         )
         .child(ui::divider(k))
 }
@@ -254,10 +252,17 @@ fn local_excerpt(s: &Workspace, index: usize, k: &Kit) -> Option<(String, Color)
                     .unwrap_or_else(|| "Question waiting for your answer".into());
                 Some((format!("Needs input · {text}"), k.c.warning.fg))
             }
-            OverviewActivity::Approval(summary) => Some((
-                format!("Approval needed · {}", excerpt(summary)),
-                k.c.warning.fg,
-            )),
+            OverviewActivity::Approval(summary) => {
+                let detail = l
+                    .app
+                    .pending_approval_for(index)
+                    .map(crate::live::approval_detail)
+                    .unwrap_or_else(|| summary.to_owned());
+                Some((
+                    format!("Approval needed · {}", excerpt(&detail)),
+                    k.c.warning.fg,
+                ))
+            }
             OverviewActivity::Agent => {
                 l.overview.watch_turn(index);
                 let preview = l.app.turn_preview(session);
@@ -288,7 +293,7 @@ fn local_excerpt(s: &Workspace, index: usize, k: &Kit) -> Option<(String, Color)
             k.c.warning.fg,
         ));
     }
-    if session.queue_paused && !session.queue.is_empty() {
+    if session.queue_paused() && !session.queue.is_empty() {
         return Some((
             format!("{} queued (paused)", session.queue.len()),
             k.c.warning.fg,
@@ -318,6 +323,23 @@ fn format_turn_preview(l: &Live, preview: &TurnPreview) -> String {
         Some(snippet) => format!("{head} · {snippet}"),
         None => head,
     }
+}
+
+fn approval_blocker(l: &Live, index: usize, prompt: &ApprovalPrompt) -> Option<&'static str> {
+    if l.app.pending_approval_for(index) != Some(prompt) {
+        return Some("This request is no longer pending.");
+    }
+    let session = l.app.sessions.get(index)?;
+    if !session.can_answer_request() {
+        return Some("Reconnect the session before answering this request.");
+    }
+    if l.app.scoped_approval_pending(prompt) {
+        return Some("Waiting for the current decision.");
+    }
+    if !crate::remote::native::project_ready(l, &prompt.project_path) {
+        return Some("The remote checkout is not ready to answer this request.");
+    }
+    None
 }
 
 fn format_age(at: Option<u64>, now: u64) -> String {
@@ -391,37 +413,52 @@ fn action_pill(
         .on_press(on_press)
 }
 
-fn approval_actions(index: usize, prompt: ApprovalPrompt, k: &Kit) -> El {
-    let summary = excerpt(&prompt.summary);
-    let allow = prompt.clone();
-    let deny = prompt;
+fn approval_actions(l: &Live, index: usize, prompt: ApprovalPrompt, k: &Kit) -> El {
+    let detail = excerpt(&crate::live::approval_detail(&prompt));
+    let blocker = approval_blocker(l, index, &prompt);
+    let help = blocker.map_or_else(
+        || format!("Allow once: {detail}"),
+        |reason| format!("Cannot allow once: {reason}"),
+    );
+    let deny_help = blocker.map_or_else(
+        || format!("Deny: {detail}"),
+        |reason| format!("Cannot deny: {reason}"),
+    );
+    let answer = move |prompt: ApprovalPrompt, decision| {
+        move |s: &mut Workspace| {
+            let l = live_mut(s);
+            let Some(session) = l.app.sessions.get(index) else {
+                return;
+            };
+            if !session.can_answer_request()
+                || !crate::remote::native::project_ready(l, &prompt.project_path)
+            {
+                return;
+            }
+            if l.app.respond_to_approval(index, prompt.clone(), decision) {
+                l.overview.hold_approval_position.set(true);
+            }
+        }
+    };
     row()
         .center_y()
         .gap(5.0)
         .child(action_pill(
             "Allow once",
-            format!("Allow once: {summary}"),
+            help,
             k.c.success.fg,
             format!("overview-approve-{index}"),
-            false,
-            move |s: &mut Workspace| {
-                live_mut(s)
-                    .app
-                    .approve(allow.clone(), ApprovalDecision::AllowOnce);
-            },
+            blocker.is_some(),
+            answer(prompt.clone(), ApprovalDecision::AllowOnce),
             k,
         ))
         .child(action_pill(
             "Deny",
-            format!("Deny: {summary}"),
+            deny_help,
             k.c.danger.fg,
             format!("overview-deny-{index}"),
-            false,
-            move |s: &mut Workspace| {
-                live_mut(s)
-                    .app
-                    .approve(deny.clone(), ApprovalDecision::Deny);
-            },
+            blocker.is_some(),
+            answer(prompt, ApprovalDecision::Deny),
             k,
         ))
 }
@@ -436,7 +473,6 @@ fn session_row(
 ) -> El {
     let l = live(s);
     let app = &l.app;
-    let (_, tone) = group_meta(bucket, k);
     let (
         title,
         meta,
@@ -459,15 +495,7 @@ fn session_row(
             ) {
                 return editor.pb(ROW_SPACING);
             }
-            let project = checkouts::project_name(app, app.group_path(&session.scope.project));
-            let branch = app.session_branch(session);
-            let worktree = app.session_worktree(session);
-            let meta = match (worktree, branch) {
-                (Some(tree), Some(b)) => format!("{project} · {tree} · {b}"),
-                (Some(tree), None) => format!("{project} · {tree}"),
-                (None, Some(b)) => format!("{project} · {b}"),
-                (None, None) => project.to_owned(),
-            };
+            let meta = checkouts::session_context(l, session);
             let pr = app
                 .session_pull_request(session)
                 .map(|pr| (session.scope.project.clone(), pr));
@@ -476,9 +504,7 @@ fn session_row(
             } else {
                 None
             };
-            let quick = if let Some(prompt) = app.pending_approval_for(*index) {
-                Some(approval_actions(*index, prompt.clone(), k))
-            } else if app.has_question(session) {
+            let quick = if app.has_question(session) {
                 let target = id.clone();
                 Some(
                     inline_control("Answer", None, k.c.warning.fg, k)
@@ -487,6 +513,8 @@ fn session_row(
                         .help("Open session to answer the pending question")
                         .on_press_tx(move |s: &mut Workspace, tx| choose(s, &target, tx)),
                 )
+            } else if let Some(prompt) = app.pending_approval_for(*index) {
+                Some(approval_actions(l, *index, prompt.clone(), k))
             } else if session.working() && !session.stopping() {
                 let idx = *index;
                 Some(action_pill(
@@ -502,7 +530,7 @@ fn session_row(
                 None
             };
             (
-                session.title.clone(),
+                session.display_title().to_owned(),
                 meta,
                 ui::provider_name(session.scope.provider),
                 format_age(session.last_activity, l.feed.displayed_at()),
@@ -518,11 +546,7 @@ fn session_row(
             let Some((checkout, thread)) = link.resolve(&app.remote.saved) else {
                 return el();
             };
-            let project = checkouts::project_name(app, app.group_path(&checkout.source.project));
-            let meta = match checkout.branch() {
-                Some(b) => format!("{project} · VM {} · {b}", checkout.title()),
-                None => format!("{project} · VM {}", checkout.title()),
-            };
+            let meta = checkouts::vm_context(app, checkout);
             let detail = if thread.turn() != &Turn::Idle {
                 TurnPreview::managed(thread).map(|p| {
                     let tone = if matches!(thread.turn(), Turn::Queued(_)) {
@@ -590,7 +614,6 @@ fn session_row(
         .min_h(CONTROL_HEIGHT)
         .center_y()
         .gap(8.0)
-        .child(bucket_icon(bucket, 13.0, tone))
         .children(pinned.then(|| icon(&ui::PIN, 11.0).color(k.c.text_accent).a11y_hidden()))
         .child(
             row()
@@ -599,58 +622,55 @@ fn session_row(
                 .center_y()
                 .gap(8.0)
                 .child(
-                    text(&title)
-                        .font(k.ty.ui_medium)
+                    text(ui::tabs::title_line(&title))
+                        .font(crate::theme::row_title(k))
                         .color(k.c.text_base)
+                        .help_when_truncated(&title)
                         .truncate()
                         .shrink()
                         .min_w(0.0),
                 )
                 .child(
-                    text(&meta)
-                        .font(k.ty.small)
-                        .color(k.c.text_muted)
+                    ui::metadata(&meta, k)
                         .truncate()
-                        .shrink()
+                        .grow(1.0)
+                        .help_when_truncated(&meta)
                         .min_w(0.0),
                 ),
         )
         .children(inline_action)
+        .children(
+            (bucket == SessionBucket::Running).then(|| running_spinner(12., k.c.text_muted, true)),
+        )
         .children(pr_badge.map(|(project, pr)| pr_pill(project, pr, k)))
-        .children((!compact).then(|| text(provider).font(k.ty.small).color(k.c.text_muted)))
-        .children((!age.is_empty()).then(|| {
-            text(&age)
+        .children((!compact).then(|| {
+            text(provider)
                 .font(k.ty.small)
-                .color(k.c.text_faint)
-                .min_w(26.0)
-        }));
+                .color(k.c.text_muted)
+                .w(78.)
+                .truncate()
+        }))
+        .children(
+            (!age.is_empty()).then(|| ui::metadata(&age, k).color(k.c.text_faint).min_w(30.0)),
+        );
 
     let mut content = col()
         .w_full()
-        .px(12.0)
+        .px(10.0)
         .py(ROW_PADDING_Y)
         .gap(EXCERPT_GAP)
-        .radius(8.0)
+        .radius(k.radius.md)
         .fill(if highlighted {
             k.c.hover
         } else {
             Color::TRANSPARENT
         })
-        .border(
-            1.0,
-            if highlighted {
-                k.c.border_focus
-            } else {
-                Color::TRANSPARENT
-            },
-        )
         .child(primary);
     if let Some((snippet, snippet_tone)) = excerpt_line {
         content = content.child(
             text(snippet)
                 .font(k.ty.small)
                 .color(snippet_tone)
-                .pl(21.0)
                 .wrap()
                 .w_full(),
         );
@@ -659,15 +679,15 @@ fn session_row(
     let owner = id.clone();
     let item = k
         .interactive(content)
-        .key(row_key(id))
+        .mb(ROW_SPACING)
         .role("button")
         .label(&title)
         .description(format!("{title}, {meta}, {provider}, {age}"))
+        .focus_selected(highlighted)
         .disabled(!available)
         .focusable(available)
         .focus_ring(1.5, 0.0, k.c.border_focus)
         .on_press_tx(move |s: &mut Workspace, tx| choose(s, &owner, tx));
-    let item = col().w_full().pb(ROW_SPACING).child(item);
     match local_index {
         Some(index) => {
             crate::context::session(item, index, crate::commands::rename::Place::Overview)

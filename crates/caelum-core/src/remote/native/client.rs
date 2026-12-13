@@ -1,5 +1,8 @@
 use super::{commands, ssh, NativeTarget};
-use crate::application::{Command, Event, ProviderRuntime, Runtime};
+use crate::{
+    application::{Command, Event, ProviderRuntime, Runtime},
+    remote::{Host, SshMachine},
+};
 use std::{collections::BTreeSet, path::PathBuf, sync::Arc, time::Duration};
 use tokio::sync::{mpsc, watch, Notify};
 
@@ -18,7 +21,7 @@ pub enum Notice {
 type Link = mpsc::Sender<(u64, Command)>;
 enum Message {
     Connecting,
-    Connected(Link),
+    Connected(Link, Option<crate::remote::native::terminal::Launch>),
     Disconnected(String),
     Event(Box<Event>),
 }
@@ -84,9 +87,11 @@ impl Output {
 /// survives a tunnel loss. An uncertain mutation is reconciled from native history, never retried.
 pub struct Client {
     runner: bool,
+    host: Host,
     root: String,
     /// Only the connection whose Connected notice the desktop has observed can accept commands.
     link: Option<Link>,
+    terminal: Option<crate::remote::native::terminal::Launch>,
     rx: mpsc::Receiver<Message>,
     retry: mpsc::Sender<()>,
     stop: watch::Sender<bool>,
@@ -101,10 +106,35 @@ impl Client {
         parent_store: PathBuf,
         wake: impl Fn() + Send + Sync + 'static,
     ) -> Result<Self, String> {
+        if target.machine.host != Host::Boat {
+            return Err("Use the personal SSH connection for this machine.".into());
+        }
         let root = target.root()?;
         Self::with_tunnel(root, runner, wake, async move || {
             ssh::open(&target, &parent_store).await
         })
+    }
+
+    /// Attach to a personal machine through the user's own OpenSSH config,
+    /// agent and known_hosts. Boat credentials and runner setup are never used.
+    pub fn start_ssh(
+        target: NativeTarget,
+        runner: bool,
+        parent_store: PathBuf,
+        machine: SshMachine,
+        source: Option<ssh::SshCheckoutSource>,
+        wake: impl Fn() + Send + Sync + 'static,
+    ) -> Result<Self, String> {
+        if target.machine.host != Host::Ssh {
+            return Err("Use Boat to connect to this machine.".into());
+        }
+        let root = target.root()?;
+        machine.validate()?;
+        let mut client = Self::with_tunnel(root, runner, wake, async move || {
+            ssh::personal(&target, &machine, &parent_store, source.as_ref()).await
+        })?;
+        client.host = Host::Ssh;
+        Ok(client)
     }
 
     pub(super) fn with_tunnel(
@@ -122,7 +152,7 @@ impl Client {
                 .expect("new VM attachment")
                 .runner = runner;
             tokio::select! {
-                _=tunnel.child.wait()=>"SSH disconnected. Reconnect to verify the VM’s address and host key.".to_owned(),
+                _=tunnel.child.wait()=>"SSH disconnected. Reconnect to verify the machine’s address and host key.".to_owned(),
                 e=session(tunnel.access.clone(),attempt,out)=>e,
             }
         })?;
@@ -165,8 +195,10 @@ impl Client {
             .map_err(|e| e.to_string())?;
         Ok(Self {
             runner: false,
+            host: Host::Boat,
             root,
             link: None,
+            terminal: None,
             rx,
             retry,
             stop,
@@ -175,15 +207,26 @@ impl Client {
         })
     }
 
-    pub fn submit(&self, id: u64, command: Command) -> Result<(), String> {
-        if !commands::admitted(&command, &self.root, self.runner) {
-            return Err("This action is not available in a native VM workspace.".into());
+    /// Return the PTY launch spec for the live, verified checkout. The spec reuses
+    /// this connection's SSH master; close the terminal when the tab closes.
+    pub fn terminal(&self) -> Result<crate::remote::native::terminal::Launch, String> {
+        if self.link.is_none() {
+            return Err("SSH is disconnected. Reconnect before opening a terminal.".into());
         }
-        let offline = "The VM is disconnected. Reconnect before trying again.";
+        self.terminal
+            .clone()
+            .ok_or_else(|| "The SSH terminal is unavailable. Reconnect and try again.".into())
+    }
+
+    pub fn submit(&self, id: u64, command: Command) -> Result<(), String> {
+        if !commands::admitted(&command, &self.root, self.runner, self.host) {
+            return Err("This action is not available on this remote checkout.".into());
+        }
+        let offline = "SSH is disconnected. Reconnect before trying again.";
         let writer = self.link.as_ref().ok_or(offline)?;
         writer
             .try_send((id, command))
-            .map_err(|_| "The VM connection is busy or closed. Try again.".into())
+            .map_err(|_| "The SSH connection is busy or closed. Try again.".into())
     }
     pub fn reconnect(&self) {
         let _ = self.retry.try_send(());
@@ -192,16 +235,19 @@ impl Client {
         let notices: Vec<_> = std::iter::from_fn(|| self.rx.try_recv().ok())
             .take(256)
             .map(|m| match m {
-                Message::Connected(link) => {
+                Message::Connected(link, terminal) => {
                     self.link = Some(link);
+                    self.terminal = terminal;
                     Notice::Status(Status::Connected)
                 }
                 Message::Connecting => {
                     self.link = None;
+                    self.terminal = None;
                     Notice::Status(Status::Connecting)
                 }
                 Message::Disconnected(error) => {
                     self.link = None;
+                    self.terminal = None;
                     Notice::Status(Status::Disconnected(error))
                 }
                 Message::Event(event) => Notice::Event(event),
@@ -236,7 +282,7 @@ async fn supervise(
         out.publish(Message::Disconnected(problem)).await;
         if let Some(pending) = retired {
             for id in pending {
-                let error = "VM connection lost. Delivery is unconfirmed; check the session history before retrying.";
+                let error = "SSH connection lost. Delivery is unconfirmed; check the session history before retrying.";
                 out.event(Event::Completed(id, Err(error.into()))).await;
             }
             // Try a fresh, independently authenticated connection once; a stopped VM or revoked
@@ -285,8 +331,9 @@ async fn session(access: Arc<super::Access>, attempt: &mut Attempt, out: &Output
     );
     let rt = workers.0.as_mut().unwrap();
     let mut brokers = BrokerSync::Pending;
+    let terminal = access.terminal_launch().ok();
     let (active, writer) = attempt.activate();
-    out.publish(Message::Connected(writer)).await;
+    out.publish(Message::Connected(writer, terminal)).await;
     loop {
         tokio::select! {
             _ = wake.notified() => for event in rt.drain() {

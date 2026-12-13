@@ -23,6 +23,10 @@ fn composer_strip_text(rt: &Runtime<Workspace>) -> String {
         .join(" ")
 }
 
+fn sidebar_counts(rt: &Runtime<Workspace>) -> String {
+    element(rt, "session-waiting-0").text.unwrap()
+}
+
 #[test]
 fn grouped_calls_take_one_transcript_row_above_the_expanded_composer() {
     let mut rt = fixture((800.0, 620.0), "mixed");
@@ -40,6 +44,93 @@ fn grouped_calls_take_one_transcript_row_above_the_expanded_composer() {
     let row = element(&rt, batch).visible;
     assert!(row[3] > 0.0);
     assert!(row[1] + row[3] <= element(&rt, "message-composer").rect[1]);
+    advance(&mut rt, 0.3);
+    let header = element(&rt, "subagents-composer-toggle").rect;
+    let editor = element(&rt, "composer-editor").rect;
+    let last = "subagent-task-0-opencode-tool-review-0";
+    assert_eq!(element(&rt, last).visible[3], 0.);
+    let (x, y) = rt.find("subagents-composer-list-0").unwrap();
+    rt.wheel(x, y, -500.);
+    advance(&mut rt, 0.3);
+    assert_eq!(element(&rt, "subagents-composer-toggle").rect, header);
+    assert_eq!(element(&rt, "composer-editor").rect, editor);
+    let task = element(&rt, last);
+    assert!(task.visible[3] >= task.rect[3] - 1.);
+    assert!(task.rect[1] + task.rect[3] < editor[1]);
+    click(&mut rt, last);
+    let app = &live::live(&rt.state).app;
+    assert_eq!(app.selected, app.subagent_session(0, "ses_review_0"));
+    assert_eq!(app.open_tabs, [FeedSession::Local(0)]);
+    click(&mut rt, "subagent-parent");
+    assert_eq!(live::live(&rt.state).app.selected, Some(0));
+}
+
+#[test]
+fn composer_keeps_live_counts_and_waiting_children_ahead_of_history() {
+    let families = spec().families;
+    let _fonts = rune::text::with_families(families.0, families.1);
+    let mut rt = design_runtime("thread-subagents", (1512., 982.));
+    let toggle = "subagents-composer-toggle";
+    let counts = "subagents-composer-counts";
+    let full = element(&rt, toggle).label.unwrap();
+    assert!(
+        full.contains("1 waiting · 6 running · 1 completed"),
+        "{full}"
+    );
+    let sidebar = element(&rt, "session-waiting-0");
+    assert_eq!(sidebar.text.as_deref(), Some("1 waiting · 6 running"));
+    assert!(!sidebar.text_cut);
+    for (size, expected) in [
+        ((704., 620.), "1 waiting · 6 running"),
+        ((800., 620.), "1 waiting · 6 running · 1 completed"),
+        ((1512., 982.), "1 waiting · 6 running · 1 completed"),
+    ] {
+        rt.set_viewport(size, 1.);
+        advance(&mut rt, 0.4);
+        let status = element(&rt, counts);
+        assert_eq!(status.text.as_deref(), Some(expected));
+        assert!(!status.text_cut, "{status:?}");
+        let (x, y) = rt.find(counts).unwrap();
+        rt.pointer_move(x, y);
+        advance(&mut rt, 1.);
+        assert_eq!(
+            rt.help_tooltip().map(|(text, _)| text),
+            (size.0 == 704.).then_some(full.as_str())
+        );
+    }
+    click(&mut rt, "toggle-queued-messages");
+    click(&mut rt, toggle);
+    advance(&mut rt, 0.3);
+    let first = element(&rt, "subagent-task-0-opencode-tool-review-0");
+    assert_eq!(first.description.as_deref(), Some("Waiting"));
+    assert!(first.rect[1] < element(&rt, "subagent-task-0-opencode-tool-review-6").rect[1]);
+    assert!(first.visible[3] >= first.rect[3] - 1.);
+    rt.update(|_, tx| tx.focus("subagent-task-0-opencode-tool-review-0", true));
+    key(&mut rt, Key::Escape, Mods::default());
+    advance(&mut rt, 0.3);
+    assert_eq!(element(&rt, toggle).expanded, Some(false));
+    assert!(element(&rt, toggle).focus_visible);
+    assert_eq!(element(&rt, "toggle-queued-messages").expanded, Some(true));
+    let parent = &live::live(&rt.state).app.sessions[0];
+    assert!(parent.working() && !parent.stopping());
+
+    click(&mut rt, "subagents-composer-inspect");
+    assert_drawer_counts(&rt, 1, 6, 1);
+    let waiting = "subagent-drawer-row-0-opencode-tool-review-0";
+    assert_eq!(
+        element(&rt, "subagent-drawer-stop-all").label.as_deref(),
+        Some("Stop all (7)")
+    );
+    click(&mut rt, "subagent-filter-running");
+    assert!(rt.find(waiting).is_none());
+    click(&mut rt, "subagent-filter-waiting");
+    assert!(rt.find(waiting).is_some());
+    assert!(rt.find("subagent-detail-respond").is_some());
+    assert!(rt.find("subagent-detail-open").is_none());
+    rt.update(|s, _| live::live_mut(s).apply(Event::Questions(vec![])));
+    advance(&mut rt, 0.3);
+    assert_drawer_counts(&rt, 0, 7, 1);
+    assert_eq!(sidebar_counts(&rt), "7 subagents running");
 }
 
 fn provider_event(
@@ -109,9 +200,15 @@ fn assert_parent_composer(rt: &Runtime<Workspace>, running: usize) {
     assert!(toggle.visible[3] > 0.0);
 }
 
-fn assert_drawer_counts(rt: &Runtime<Workspace>, running: usize, completed: usize) {
+fn assert_drawer_counts(rt: &Runtime<Workspace>, waiting: usize, running: usize, completed: usize) {
+    if waiting > 0 {
+        assert_eq!(
+            element(rt, "subagent-filter-waiting").label,
+            Some(format!("Waiting ({waiting})"))
+        );
+    }
     for (key, label) in [
-        ("all", "All (2)".to_owned()),
+        ("all", format!("All ({})", waiting + running + completed)),
         ("running", format!("Running ({running})")),
         ("completed", format!("Completed ({completed})")),
     ] {
@@ -130,6 +227,17 @@ fn single_active_subagent_uses_flat_row_with_singular_stop_and_inspect() {
     assert!(strip.contains("Map request flow"), "{strip}");
     assert!(strip.contains("Running"), "{strip}");
     assert!(!strip.to_lowercase().contains("1 subagent"), "{strip}");
+
+    fill(&mut rt, "live-draft-0", "Keep the parent draft");
+    click(&mut rt, "subagents-composer-task");
+    let app = &live::live(&rt.state).app;
+    assert_eq!(app.selected, app.subagent_session(0, "ses_explore"));
+    assert_eq!(app.open_tabs, [FeedSession::Local(0)]);
+    click(&mut rt, "subagent-parent");
+    assert_eq!(
+        live::live(&rt.state).drafts[0].text,
+        "Keep the parent draft"
+    );
 
     click(&mut rt, "subagents-composer-stop");
     let commands = rt.state.live.as_mut().unwrap().app.commands();
@@ -190,7 +298,7 @@ fn idle_parent_shows_running_sibling_until_its_own_terminal_report() {
     report(&mut rt, "ses_a", "completed", 1400);
     assert_parent_composer(&rt, 1);
     click(&mut rt, "subagents-composer-inspect");
-    assert_drawer_counts(&rt, 1, 1);
+    assert_drawer_counts(&rt, 0, 1, 1);
     assert!(rt.find("subagent-drawer-stop-0-opencode-tool-a").is_none());
     assert!(rt.find("subagent-drawer-stop-0-opencode-tool-b").is_some());
     key(&mut rt, Key::Escape, Mods::default());
@@ -235,12 +343,25 @@ fn idle_parent_shows_running_sibling_until_its_own_terminal_report() {
     report(&mut rt, "ses_b", "running", 61500);
     assert_parent_composer(&rt, 1);
     click(&mut rt, "subagents-composer-inspect");
-    assert_drawer_counts(&rt, 1, 1);
-    report(&mut rt, "ses_b", "completed", 61600);
-    assert_drawer_counts(&rt, 0, 2);
+    assert_drawer_counts(&rt, 0, 1, 1);
+    provider_event(
+        &mut rt,
+        "ses_parent",
+        "session.inbox.enqueued",
+        61600,
+        json!({"inboxID":"msg_b_done", "item":{"type":"synthetic","payload":{
+            "description":"Task b", "metadata":{"source":"subagent","childID":"ses_b","state":"completed"},
+            "text":"<background-result kind=\"subagent\" sessionID=\"ses_b\" state=\"completed\" description=\"Task b\">\nDone.\n</background-result>"
+        }}}),
+    );
+    assert_drawer_counts(&rt, 0, 0, 2);
+    assert!(rt.find("subagent-drawer-stop-all").is_none());
+    assert!(rt.find("subagent-drawer-stop-0-opencode-tool-b").is_none());
     key(&mut rt, Key::Escape, Mods::default());
     advance(&mut rt, 0.3);
     assert_parent_composer(&rt, 0);
+    assert!(rt.find("session-waiting-0").is_none());
+    assert!(live::live(&rt.state).app.overview_sessions("").is_empty());
 }
 
 #[test]
@@ -444,6 +565,8 @@ fn peeking_loads_the_child_without_navigating_and_shows_its_own_question() {
     assert_eq!(live::live(&rt.state).app.selected, Some(0));
     assert!(shows(&rt, "Should a manual disconnect stop retries?"));
     assert!(!shows(&rt, progress));
+    assert_eq!(element(&rt, header).description.as_deref(), Some("Waiting"));
+    assert_eq!(sidebar_counts(&rt), "1 subagent waiting");
     assert!(rt.find("subagents-composer-toggle").is_none());
     let strip = composer_strip_text(&rt);
     assert!(strip.contains("Map request flow"), "{strip}");
@@ -522,10 +645,14 @@ fn finished_launch_only_surfaces_live_input_from_a_resumed_child() {
     assert!(rt.find("subagents-composer-toggle").is_none());
     let strip = composer_strip_text(&rt);
     assert_eq!(strip.matches("Map request flow").count(), 1, "{strip}");
+    assert_eq!(sidebar_counts(&rt), "1 subagent waiting");
     assert!(strip.contains("Waiting"), "{strip}");
     assert!(!strip.to_lowercase().contains("1 subagent"), "{strip}");
     assert!(rt.find("subagents-composer-stop-all").is_none());
     assert!(rt.find("subagents-composer-inspect").is_some());
+    click(&mut rt, "subagents-composer-inspect");
+    assert_drawer_counts(&rt, 1, 0, 0);
+    key(&mut rt, Key::Escape, Mods::default());
     rt.update(|s, _| {
         let l = live::live_mut(s);
         l.apply(Event::Approvals(vec![approval]));
@@ -557,12 +684,21 @@ fn opening_and_returning_to_a_child_preserves_both_native_editors() {
     });
     click(&mut rt, "subagent-open-0-opencode-tool-explore");
     assert_eq!(rt.state.live.as_ref().unwrap().app.selected, Some(1));
+    let app = &live::live(&rt.state).app;
+    assert_eq!(app.open_tabs, [FeedSession::Local(0)]);
+    assert_eq!(app.snapshot().selected, Some(0));
+    assert!(rt.find("t-local-1").is_none());
+    click(&mut rt, "rail-back");
+    assert_eq!(live::live(&rt.state).app.selected, Some(0));
+    click(&mut rt, "rail-forward");
+    assert_eq!(live::live(&rt.state).app.selected, Some(1));
     assert_eq!(
         rt.state.live.as_ref().unwrap().drafts[1].text,
         "Child draft"
     );
     click(&mut rt, "subagent-parent");
     assert_eq!(rt.state.live.as_ref().unwrap().app.selected, Some(0));
+    assert_eq!(live::live(&rt.state).app.open_tabs, [FeedSession::Local(0)]);
     assert_eq!(
         rt.state.live.as_ref().unwrap().drafts[0].text,
         "Parent café draft"
@@ -663,6 +799,7 @@ fn inspecting_secondary_children_survives_focus_change_and_returns_in_the_same_p
     advance(&mut rt, 0.2);
     fill(&mut rt, "live-draft-0", "Keep secondary draft");
     click(&mut rt, "subagents-composer-inspect");
+    advance(&mut rt, 0.2);
     assert!(live::live(&rt.state).panels.modal().is_none());
     rt.update(|s, _| split::focus_pane(s, ActivePane::Primary));
     click(&mut rt, "subagent-drawer-peek-0-opencode-tool-explore");
@@ -695,6 +832,12 @@ fn inspecting_secondary_children_survives_focus_change_and_returns_in_the_same_p
     assert_eq!(
         live::live(&rt.state).split.visible_secondary(),
         Some(&SecondaryPane::Session(child))
+    );
+    assert!(
+        !live::live(&rt.state)
+            .app
+            .open_tabs
+            .contains(&FeedSession::Local(child))
     );
     click(&mut rt, "subagent-parent");
     let l = live::live(&rt.state);
@@ -782,8 +925,9 @@ fn nested_orchestrator_workers_appear_in_composer_strip_and_drawer() {
     assert!(rt.find("subagents-composer-stop-all").is_some());
     assert!(rt.find("subagents-composer-inspect").is_some());
     let strip = composer_strip_text(&rt);
-    assert!(strip.contains("1 orchestrator"), "{strip}");
+    assert!(strip.contains("1 Orchestrator"), "{strip}");
     assert!(strip.contains("1 worker"), "{strip}");
+    assert_eq!(sidebar_counts(&rt), "2 subagents running");
     assert!(strip.contains("Coordinate calculator build"), "{strip}");
     assert!(strip.contains("Build engine.js"), "{strip}");
 
@@ -808,6 +952,7 @@ fn nested_orchestrator_workers_appear_in_composer_strip_and_drawer() {
     assert!(!strip.contains("Coordinate calculator build"), "{strip}");
     assert!(strip.contains("Build engine.js"), "{strip}");
     assert!(strip.to_lowercase().contains("1 completed"), "{strip}");
+    assert_eq!(sidebar_counts(&rt), "1 subagent running");
     click(&mut rt, "subagents-composer-inspect");
     click(&mut rt, "subagent-filter-completed");
     assert!(
@@ -844,4 +989,8 @@ fn nested_orchestrator_workers_appear_in_composer_strip_and_drawer() {
             .as_deref(),
         Some("ses_w1")
     );
+    assert_eq!(live::live(&rt.state).app.open_tabs, [FeedSession::Local(0)]);
+    assert_eq!(live::live(&rt.state).app.snapshot().selected, Some(0));
+    click(&mut rt, "subagent-parent");
+    assert_eq!(live::live(&rt.state).app.selected, Some(0));
 }

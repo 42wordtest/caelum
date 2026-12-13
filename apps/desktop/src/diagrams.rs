@@ -11,7 +11,7 @@ mod tests;
 use crate::{Workspace, live::live, media};
 use cache::Cache;
 use render::Palette;
-use rune::{El, Waker};
+use rune::Waker;
 use rune_kit::{Kit, Markdown};
 use std::{
     collections::VecDeque,
@@ -141,7 +141,7 @@ impl Preview {
         }
     }
 
-    pub(crate) fn view(&self, s: &Workspace, k: &Kit) -> El {
+    pub(crate) fn view(&self, s: &Workspace, k: &Kit) -> crate::panels::Content {
         if let Some(rendered) = live(s)
             .diagrams
             .cache
@@ -154,9 +154,9 @@ impl Preview {
                 rendered.scale,
                 Some(self.source.clone()),
             )
-            .view(k, false)
+            .view(s, k, false)
         } else {
-            crate::ui::skeleton("Rendering diagram", 3, k)
+            crate::ui::skeleton("Rendering diagram", 3, k).into()
         }
     }
 }

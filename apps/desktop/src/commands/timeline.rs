@@ -1,6 +1,5 @@
 use crate::{
     Workspace,
-    context::EditMenu,
     live::{Live, live, live_mut},
     panels::{self, Screen},
     ui::{self, Button},
@@ -8,12 +7,12 @@ use crate::{
 use caelum_core::application::{
     EntryKind, Event, ForkBoundary, HistoryAction, Reply, Scope, SessionKey, presentation,
 };
-use rune::{El, Key, KeyEvent, ScrollSpec, TextEdit, Tx, col, icon, row, text};
-use rune_kit::{ButtonVariant, Kit, ScrollBar};
-use std::rc::Rc;
+use rune::{El, Key, KeyEvent, ScrollSpec, TextEdit, Tx, col};
+use rune_kit::{ButtonVariant, Kit, ScrollBar, glyphs};
 
 mod entries;
-use entries::{DAY_MS, day_bucket, matching_turns};
+mod view;
+use entries::matching_turns;
 
 pub(crate) struct Browser {
     pub(crate) index: usize,
@@ -32,14 +31,16 @@ impl Browser {
         l.app.fork_picker().filter(|p| p.token() == token)
     }
 
-    fn rows(&self, l: &Live) -> Vec<Turn> {
-        let query = self.search.text.to_lowercase();
+    fn rows(&self, l: &Live, query: Option<&regex::Regex>) -> Vec<Turn> {
+        if query.is_none() && !self.search.text.trim().is_empty() {
+            return Vec::new();
+        }
         if self.action.is_some() {
             return self
                 .picker(l)
                 .into_iter()
                 .flat_map(|p| &p.points)
-                .filter(|p| p.label.to_lowercase().contains(&query))
+                .filter(|p| query.is_none_or(|pattern| pattern.is_match(&p.label)))
                 .map(|p| Turn {
                     key: match &p.boundary {
                         ForkBoundary::CodexTurn(id) => format!("fork-turn-{id}"),
@@ -47,83 +48,99 @@ impl Browser {
                         ForkBoundary::OpenCodeBefore(id) => format!("fork-before-{id}"),
                         ForkBoundary::OpenCodeTip(id) => format!("fork-tip-{id}"),
                     },
-                    label: p.label.clone(),
-                    detail: match p.newer_turns {
-                        0 => "Latest turn".into(),
-                        1 => "1 turn earlier".into(),
-                        n => format!("{n} turns earlier"),
-                    },
-                    group: None,
+                    status: None,
+                    at: None,
                     bookmarked: false,
                     current: false,
-                    destination: Destination::Boundary(p.boundary.clone()),
+                    destination: Destination::Boundary {
+                        boundary: p.boundary.clone(),
+                        label: p.label.clone(),
+                        newer_turns: p.newer_turns,
+                    },
                 })
                 .collect();
         }
         let session = &l.app.sessions[self.index];
-        matching_turns(session, &query, self.bookmarks)
+        matching_turns(session, query, self.bookmarks)
             .into_iter()
             .map(|t| {
-                let entry = &session.conversation.entries[t.target_position];
-                let id = session.transcript_id(entry).into_owned();
-                let shown = presentation::entry_text(entry);
-                let mut lines = shown.lines().map(str::trim).filter(|s| !s.is_empty());
-                let label = lines.next().unwrap_or("Attached context").to_owned();
-                let second = lines.next().unwrap_or("");
-                let mut meta = vec![if entry.kind() == EntryKind::Assistant {
-                    format!("Reply · {}", t.ordinal)
+                let target = &session.conversation.entries[t.target_position];
+                let anchor = &session.conversation.entries[t.position];
+                let id = session.transcript_id(target).into_owned();
+                let context = if target.kind() == EntryKind::Assistant {
+                    (anchor.kind() == EntryKind::User).then_some(t.position)
                 } else {
-                    format!("Turn {}", t.ordinal)
-                }];
-                if t.tools > 0 {
-                    meta.push(format!(
-                        "{} tool{}",
-                        t.tools,
-                        if t.tools == 1 { "" } else { "s" }
-                    ));
-                }
-                if t.attachments > 0 {
-                    meta.push(format!(
-                        "{} attachment{}",
-                        t.attachments,
-                        if t.attachments == 1 { "" } else { "s" }
-                    ));
-                }
-                if t.failed {
-                    meta.push("Error".into());
+                    t.reply
+                };
+                let status = if t.failed {
+                    Some(TurnStatus::Failed)
                 } else if t.running {
-                    meta.push("Running".into());
-                }
-                if t.compacted {
-                    meta.push("Compacted".into());
-                }
-                if !second.is_empty() {
-                    meta.push(second.to_owned());
-                }
+                    Some(TurnStatus::Running)
+                } else if t.compacted {
+                    Some(TurnStatus::Compacted)
+                } else {
+                    None
+                };
                 Turn {
                     key: format!("timeline-{id}"),
-                    current: self.current.as_deref() == Some(&id),
-                    group: Some(day_bucket(entry)),
-                    bookmarked: session.is_bookmarked(&entry.id),
-                    label,
-                    detail: meta.join(" · "),
-                    destination: Destination::Entry(id),
+                    current: self.current.as_deref()
+                        == Some(session.transcript_id(anchor).as_ref()),
+                    at: t.at,
+                    bookmarked: t.bookmarked,
+                    status,
+                    destination: Destination::Entry {
+                        id,
+                        position: t.target_position,
+                        context,
+                    },
                 }
             })
             .collect()
     }
 }
 
+#[derive(Clone, Copy)]
+enum TurnStatus {
+    Failed,
+    Running,
+    Compacted,
+}
+
+impl TurnStatus {
+    fn label(self) -> &'static str {
+        match self {
+            Self::Failed => "Error",
+            Self::Running => "Running",
+            Self::Compacted => "Compacted",
+        }
+    }
+
+    fn color(self, k: &Kit) -> rune::Color {
+        match self {
+            Self::Failed => k.c.danger.fg,
+            Self::Running => k.c.text_accent,
+            Self::Compacted => k.c.text_muted,
+        }
+    }
+}
+
 enum Destination {
-    Entry(String),
-    Boundary(ForkBoundary),
+    Entry {
+        id: String,
+        position: usize,
+        context: Option<usize>,
+    },
+    Boundary {
+        boundary: ForkBoundary,
+        label: String,
+        newer_turns: usize,
+    },
 }
 
 struct Turn {
     key: String,
-    label: String,
-    detail: String,
-    group: Option<Option<u64>>,
+    status: Option<TurnStatus>,
+    at: Option<u64>,
     bookmarked: bool,
     current: bool,
     destination: Destination,
@@ -239,7 +256,7 @@ fn select(s: &mut Workspace, turn: &Turn, route: Option<u64>, tx: &mut Tx) {
     }
     let Some(b) = &l.commands.turns else { return };
     match &turn.destination {
-        Destination::Entry(id) => {
+        Destination::Entry { id, .. } => {
             let session = &l.app.sessions[b.index];
             if session.scope == b.scope
                 && !session.forgotten()
@@ -252,7 +269,7 @@ fn select(s: &mut Workspace, turn: &Turn, route: Option<u64>, tx: &mut Tx) {
                 l.reveal_entry(b.index, id, tx);
             }
         }
-        Destination::Boundary(boundary) if b.picker(l).is_some() => {
+        Destination::Boundary { boundary, .. } if b.picker(l).is_some() => {
             l.app.fork_at(boundary);
             if l.app
                 .fork_picker()
@@ -289,223 +306,87 @@ pub(super) fn timeline(s: &Workspace, k: &Kit) -> El {
     }
     let index = b.index;
     let route = l.panels.route_id();
-    let rows = Rc::new(b.rows(l));
+    let query = presentation::search_pattern(b.search.text.trim());
+    let rows = b.rows(l, query.as_ref());
     let count = rows.len();
-    let active = rows
-        .iter()
-        .position(|t| Some(&t.key) == b.selected.as_ref());
-    let field = ui::search_field(&b.search, "Find a turn", "Find a turn…", k)
-        .w_full()
-        .single_line()
-        .edit_menu_changed(
-            "timeline-search",
-            |s| Some(&mut live_mut(s).commands.turns.as_mut()?.search),
-            |s, tx| {
-                if let Some(b) = &mut live_mut(s).commands.turns {
-                    b.selected = None;
-                }
-                tx.scroll_to_y("timeline-scroll", 0.0);
-            },
-        )
-        .on_input_key(timeline_key);
-    let mut body = col().w_full().h_full().min_h(0.0).gap(8.0).child(field);
-    if b.action.is_none() {
-        let mut filters = ui::segmented_track().label("Prompt filter");
-        for (on, label, key) in [
-            (false, "All prompts", "timeline-filter-all"),
-            (true, "Bookmarked", "timeline-filter-bookmarked"),
-        ] {
-            filters = filters.child(
-                ui::segment(label, b.bookmarks == on, k)
-                    .key(key)
-                    .on_press_tx(move |s: &mut Workspace, tx| {
-                        if let Some(b) = &mut live_mut(s).commands.turns {
-                            b.bookmarks = on;
-                            b.selected = None;
-                        }
-                        tx.scroll_to_y("timeline-scroll", 0.);
-                    }),
-            );
-        }
-        body = body.child(filters);
-    }
     let picker = b.picker(l);
     let loading = picker.map_or(session.loading(), |p| p.loading());
     let creating = picker.is_some_and(|p| p.creating());
-    if count == 0 && !loading {
-        body = body.child(ui::caption(
-            if b.bookmarks {
-                "No matching bookmarks"
-            } else {
-                "No matching turns"
-            },
-            k,
-        ));
-    }
-    let keys = rows.clone();
-    let kit = k.clone();
-    let query = b.search.text.clone();
-    let today = presentation::now() / DAY_MS;
-    let list = col()
+    let list = view::list(l, b, rows, query, loading || creating, k);
+    let mut scroll = col()
         .w_full()
-        .growth(rune::GrowthSpec::default())
-        .role("list")
-        .label("Conversation turns")
-        .virtual_rows(
-            count,
-            58.,
-            move |_: &Workspace, i| keys[i].key.clone().into(),
-            move |_: &Workspace, i| {
-                let turn = &rows[i];
-                let mut item = col().w_full();
-                if let Some(day) = turn.group
-                    && (i == 0 || rows[i - 1].group != turn.group)
-                {
-                    let heading = day.map_or_else(
-                        || "This session".into(),
-                        |d| match today.saturating_sub(d) {
-                            0 => "Today".into(),
-                            1 => "Yesterday".into(),
-                            n => format!("{n} days ago"),
-                        },
-                    );
-                    item = item.child(ui::caption(heading, &kit).px(6.).py(5.));
-                }
-                let spans = |label: &str| {
-                    presentation::search_ranges(label, &query)
-                        .into_iter()
-                        .map(|r| {
-                            rune::Span::new(r.start, r.end)
-                                .color(kit.c.text_accent)
-                                .weight(600.)
-                        })
-                        .collect::<Vec<_>>()
-                };
-                let target = rows.clone();
-                item.child(
-                    kit.interactive(
-                        col()
-                            .w_full()
-                            .px(8.)
-                            .py(8.)
-                            .gap(4.)
-                            .radius(6.)
-                            .fill(if Some(i) == active {
-                                kit.c.pressed
-                            } else {
-                                rune::Color::TRANSPARENT
-                            })
-                            .child(
-                                row()
-                                    .w_full()
-                                    .center_y()
-                                    .gap(5.)
-                                    .children(turn.current.then(|| {
-                                        rune::el()
-                                            .size(6., 6.)
-                                            .radius(3.)
-                                            .fill(kit.c.text_accent)
-                                            .role("img")
-                                            .label("Current prompt")
-                                    }))
-                                    .child(
-                                        text(&turn.label)
-                                            .spans(spans(&turn.label))
-                                            .font(kit.ty.ui_medium)
-                                            .color(kit.c.text_base)
-                                            .truncate()
-                                            .grow(1.)
-                                            .min_w(0.),
-                                    )
-                                    .children(turn.bookmarked.then(|| {
-                                        icon(&ui::BOOKMARK, 12.)
-                                            .color(kit.c.text_accent)
-                                            .label("Bookmarked")
-                                    })),
-                            )
-                            .child(
-                                ui::caption(&turn.detail, &kit)
-                                    .spans(spans(&turn.detail))
-                                    .truncate(),
-                            ),
-                    )
-                    .key(format!("choose-{}", turn.key))
-                    .role("button")
-                    .label(&turn.label)
-                    .focusable(true)
-                    .focus_ring(1.5, 0., kit.c.border_focus)
-                    .disabled(loading || creating)
-                    .on_press_tx(move |s: &mut Workspace, tx| select(s, &target[i], route, tx)),
-                )
-            },
-        );
-    body = body.child(
-        col()
-            .w_full()
-            .grow(1.)
-            .min_h(0.)
-            .key("timeline-scroll")
-            .scroll(ScrollSpec {
-                stick_bottom: false,
-            })
-            .child(list)
-            .scroll_bar(k)
-            .on_mount(reveal_current),
-    );
+        .grow(1.)
+        .min_h(0.)
+        .key("timeline-scroll")
+        .scroll(ScrollSpec {
+            stick_bottom: false,
+        });
     if let Some(error) = picker
         .and_then(|p| p.error.as_ref())
         .or(session.error.as_ref())
     {
-        body = body.child(ui::caption(error, k).color(k.c.danger.fg).wrap());
+        scroll = scroll.child(ui::caption(error, k).color(k.c.danger.fg).wrap());
+    } else if count == 0 && !loading && !creating {
+        let empty = match (b.bookmarks, b.search.text.trim().is_empty()) {
+            (true, true) => "No bookmarks yet",
+            (true, false) => "No matching bookmarks",
+            (false, true) => "No turns yet",
+            (false, false) => "No matching turns",
+        };
+        scroll = scroll.child(ui::caption(empty, k).padding(8.));
     }
-    let status = if creating {
-        if picker.is_some_and(|p| p.action == HistoryAction::Rewind) {
-            "Rewinding…".into()
-        } else {
-            "Creating branch…".into()
-        }
-    } else if loading {
-        "Loading turns…".into()
-    } else {
-        format!("{count} turn{}", if count == 1 { "" } else { "s" })
-    };
-    let mut footer = row()
-        .w_full()
-        .center_y()
-        .gap(4.)
-        .child(ui::caption(status, k).grow(1.));
     let older = picker.map_or(session.next_cursor().is_some(), |p| p.has_older());
-    if older || picker.is_some_and(|p| p.error.is_some()) {
-        let history = b.action.is_some();
-        footer = footer.child(
-            Button::new(if older {
-                "Earlier turns"
+    let history = b.action.is_some();
+    let page = (older || picker.is_some_and(|p| p.error.is_some())).then(|| {
+        Button::new(if older {
+            "Earlier turns"
+        } else {
+            "Reload turns"
+        })
+        .icon(if !older {
+            &ui::REFRESH
+        } else if history {
+            &glyphs::CHEVRON_DOWN
+        } else {
+            &glyphs::CHEVRON_UP
+        })
+        .variant(ButtonVariant::GhostMuted)
+        .disabled(loading || creating)
+        .on_press_tx(move |s: &mut Workspace, tx| {
+            let l = live_mut(s);
+            if l.panels.route_id() != route {
+                return;
+            }
+            tx.focus_when_shown("timeline-search", true);
+            if !history {
+                l.app.older(index);
+            } else if older {
+                l.app.older_fork_points();
             } else {
-                "Reload turns"
-            })
-            .variant(ButtonVariant::GhostMuted)
-            .disabled(loading || creating)
-            .on_press(move |s: &mut Workspace| {
-                let l = live_mut(s);
-                if l.panels.route_id() != route {
-                    return;
+                l.app.reload_history_action(index);
+                if let Some(p) = l.app.fork_picker() {
+                    l.commands.turns.as_mut().unwrap().action = Some((p.action, p.token()));
                 }
-                if !history {
-                    l.app.older(index);
-                } else if older {
-                    l.app.older_fork_points();
-                } else {
-                    l.app.reload_history_action(index);
-                    if let Some(p) = l.app.fork_picker() {
-                        l.commands.turns.as_mut().unwrap().action = Some((p.action, p.token()));
-                    }
-                }
-            })
-            .build(k)
-            .key("timeline-earlier"),
-        );
-    }
-    body.child(ui::divider(k)).child(footer)
+            }
+        })
+        .build(k)
+        .h(26.)
+        .px(6.)
+        .key("timeline-earlier")
+    });
+    // History pickers list newest first. Keep pagination at the oldest end.
+    let scroll = if history {
+        scroll.child(list).children(page)
+    } else {
+        scroll.children(page).child(list)
+    };
+    col()
+        .w_full()
+        .h_full()
+        .min_h(0.)
+        .gap(8.)
+        .child(view::search(b, count, loading, creating, k))
+        .child(scroll.scroll_bar(k).on_mount(reveal_current))
 }
 
 pub fn timeline_key(s: &mut Workspace, ev: &KeyEvent, tx: &mut Tx) -> bool {
@@ -519,7 +400,11 @@ pub fn timeline_key(s: &mut Workspace, ev: &KeyEvent, tx: &mut Tx) -> bool {
     if l.panels.overlay() != Some(Screen::Timeline) {
         return false;
     }
-    let rows = b.rows(l);
+    if !matches!(ev.key, Key::Up | Key::Down | Key::Enter) {
+        return false;
+    }
+    let query = presentation::search_pattern(b.search.text.trim());
+    let rows = b.rows(l, query.as_ref());
     let focused = tx.focused().and_then(|key| key.strip_prefix("choose-"));
     let at = rows
         .iter()

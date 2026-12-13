@@ -4,8 +4,22 @@ use base64::{engine::general_purpose::STANDARD, Engine};
 
 pub(crate) const MAX_IMAGE_BYTES: u64 = 10 * 1024 * 1024;
 
-/// Bound both local files and authenticated provider media before crossing IPC.
-pub(crate) fn data_url(reader: impl Read) -> Result<String, String> {
+pub(crate) fn is_raster_path(path: &str) -> bool {
+    // Task::Image also accepts media sources. A file name must never select those readers.
+    if path.contains("://") || path.starts_with("data:") || path.starts_with("opencode-media:") {
+        return false;
+    }
+    matches!(
+        std::path::Path::new(path)
+            .extension()
+            .and_then(|e| e.to_str())
+            .map(str::to_ascii_lowercase)
+            .as_deref(),
+        Some("png" | "jpg" | "jpeg" | "gif" | "webp" | "avif" | "bmp" | "ico")
+    )
+}
+
+pub(crate) fn read(reader: impl Read) -> Result<Vec<u8>, String> {
     let mut bytes = Vec::new();
     reader
         .take(MAX_IMAGE_BYTES + 1)
@@ -14,7 +28,11 @@ pub(crate) fn data_url(reader: impl Read) -> Result<String, String> {
     if bytes.len() as u64 > MAX_IMAGE_BYTES {
         return Err("Image is larger than 10 MB".into());
     }
-    let mime = if bytes.starts_with(b"\x89PNG\r\n\x1a\n") {
+    Ok(bytes)
+}
+
+pub(crate) fn raster_mime(bytes: &[u8]) -> Option<&'static str> {
+    Some(if bytes.starts_with(b"\x89PNG\r\n\x1a\n") {
         "image/png"
     } else if bytes.starts_with(b"\xff\xd8\xff") {
         "image/jpeg"
@@ -30,6 +48,16 @@ pub(crate) fn data_url(reader: impl Read) -> Result<String, String> {
         "image/bmp"
     } else if bytes.starts_with(b"\0\0\x01\0") {
         "image/x-icon"
+    } else {
+        return None;
+    })
+}
+
+/// Bound both local files and authenticated provider media before crossing IPC.
+pub(crate) fn data_url(reader: impl Read) -> Result<String, String> {
+    let bytes = read(reader)?;
+    let mime = if let Some(mime) = raster_mime(&bytes) {
+        mime
     } else if std::str::from_utf8(&bytes).is_ok_and(|text| {
         let text = text.trim_start_matches('\u{feff}').trim_start();
         text.starts_with("<svg") || (text.starts_with("<?xml") && text.contains("<svg"))

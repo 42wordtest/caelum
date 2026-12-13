@@ -49,12 +49,9 @@ fn runner_chatgpt_login_shows_a_device_code_and_refreshes_models_on_success() {
     rt.update(|s, _| {
         let l = live_mut(s);
         crate::remote::login::observe_command(l, request, &command);
-        assert!(crate::remote::login::events(
-            l,
-            &[Event::Completed(
-                request,
-                Ok(Reply::Task(TaskReply::VmChatGptLogin(attempt()))),
-            )],
+        l.apply(Event::Completed(
+            request,
+            Ok(Reply::Task(TaskReply::VmChatGptLogin(attempt()))),
         ));
     });
     advance(&mut rt, 0.2);

@@ -8,99 +8,146 @@ use rune_kit::{
 };
 
 use crate::code_view::{self, FileView};
+use crate::composer::chrome::Draft;
 use crate::context::EditMenu;
 use crate::live::{live, live_mut};
 use crate::ui::Button;
-use crate::{Workspace, quiet_button, ui};
+use crate::{Workspace, media, quiet_button, ui};
 
 use super::super::links::open_file_link;
-use super::super::{Find, Selection, label};
+use super::super::{Find, Selection};
 
-pub(super) fn file(
+pub(super) fn selected(s: &Workspace, k: &Kit, project: &str, path: &str) -> El {
+    let l = live(s);
+    let services = &l.app.services;
+    let owner = (project.into(), path.into());
+    let task = Task::file_preview(project, path);
+    if let Some(error) = services.error(&task) {
+        return unavailable(s, k, project, path, error);
+    }
+    let body = if matches!(task, Task::Image { .. }) {
+        if let Some(data) = services.images.get(&owner) {
+            return image(s, k, project, path, media::Source::Data(data));
+        }
+        // A restored tab or an entry evicted by other previews may need a fresh read.
+        loading_image(k)
+            .key(code_view::source_key(project, path))
+            .on_mount(move |s: &mut Workspace, tx| {
+                let app = &mut live_mut(s).app;
+                if !app.services.images.contains_key(&owner)
+                    && !app.services.busy(&task)
+                    && app.services.error(&task).is_none()
+                {
+                    app.task(task.clone());
+                    tx.wake_after(std::time::Duration::ZERO);
+                }
+            })
+    } else if let Some(file) = services.checkouts[project].files.get(path) {
+        if let Some(doc) = l.panels.documents.get(&owner) {
+            return document(s, k, project, path, file, doc);
+        }
+        super::super::label("Preparing file…", k)
+    } else {
+        ui::skeleton("Loading preview", 4, k)
+    };
+    pending(s, k, project, body)
+}
+
+// A single file lends its tab to the toolbar. Keep it closable during slow
+// remote reads and after a failed read or decode, before any actions exist.
+fn pending(s: &Workspace, k: &Kit, project: &str, body: El) -> El {
+    let checkout = &live(s).app.services.checkouts[project];
+    col()
+        .w_full()
+        .grow(1.)
+        .min_h(0.)
+        .gap(4.)
+        .children((checkout.tabs.len() == 1).then(|| super::tabs(s, k, project, checkout)))
+        .child(body)
+}
+
+fn loading_image(k: &Kit) -> El {
+    col()
+        .w_full()
+        .grow(1.)
+        .center()
+        .child(ui::caption("Loading image…", k).role("status"))
+}
+
+fn unavailable(s: &Workspace, k: &Kit, project: &str, path: &str, error: &str) -> El {
+    let task = Task::file_preview(project, path);
+    let body = col()
+        .w_full()
+        .grow(1.)
+        .min_h(0.)
+        .center()
+        .gap(8.)
+        .child(
+            ui::caption(error, k)
+                .color(k.c.danger.fg)
+                .wrap_anywhere()
+                .max_lines(3)
+                .help(error)
+                .selectable(true),
+        )
+        .child(
+            Button::new("Retry")
+                .variant(ButtonVariant::GhostMuted)
+                .icon(&ui::REFRESH)
+                .disabled(live(s).app.services.busy(&task))
+                .on_press(move |s: &mut Workspace| live_mut(s).app.task(task.clone()))
+                .build(k)
+                .key("retry-file-preview"),
+        );
+    pending(s, k, project, body)
+}
+
+fn image(s: &Workspace, k: &Kit, project: &str, path: &str, source: media::Source<'_>) -> El {
+    let name = path.rsplit('/').next().unwrap_or(path);
+    let viewport = &live(s).panels.browser.viewport;
+    let picture = match media::Picture::load(s, name, source, viewport) {
+        Ok(Some(picture)) => picture,
+        Ok(None) => return pending(s, k, project, loading_image(k)),
+        Err(error) => return unavailable(s, k, project, path, &error),
+    };
+    let content = picture.view(s, k, false);
+    col()
+        .w_full()
+        .grow(1.)
+        .min_h(0.)
+        .child(actions(s, k, project, path, content.media_actions))
+        .child(content.body.grow(1.).min_h(0.).focus_ring_for(
+            "image-canvas",
+            1.5,
+            -1.5,
+            k.c.border_focus,
+        ))
+}
+
+fn document(
     s: &Workspace,
     k: &Kit,
     project: &str,
     path: &str,
     file: &ProjectFileContent,
+    document: &code_view::Document,
 ) -> El {
-    let owner = (project.to_owned(), path.to_owned());
-    let view = live(s)
-        .panels
-        .documents
-        .get(&owner)
-        .map(|document| document.view())
-        .unwrap_or_default();
-    let has_selection = live(s)
-        .panels
-        .selection
-        .as_ref()
-        .is_some_and(|selection| selection.project == project && selection.path == path);
-    let project_attach = project.to_owned();
-    let path_attach = path.to_owned();
-    let mut actions = row().w_full().gap(4.0).center_y().child(
-        Button::new(if has_selection {
-            "Add selection"
-        } else {
-            "Add to prompt"
-        })
-        .variant(ButtonVariant::GhostMuted)
-        .icon(&crate::PLUS)
-        .disabled(live(s).app.selected.is_none_or(|i| {
-            live(s).app.sessions[i].scope.project != project
-                || live(s).app.sessions[i].archived()
-                || live(s).app.sessions[i].forgotten()
-        }))
-        .on_press(move |s: &mut Workspace| {
-            let live = live_mut(s);
-            let Some(index) = live
-                .app
-                .selected
-                .filter(|i| live.app.sessions[*i].scope.project == project_attach)
-            else {
-                return;
-            };
-            let Some(file) = live
-                .app
-                .services
-                .checkouts
-                .get(&project_attach)
-                .and_then(|c| c.files.get(&path_attach))
-            else {
-                return;
-            };
-            let selected = live.panels.selection.as_ref().filter(|selection| {
-                selection.project == project_attach && selection.path == path_attach
-            });
-            let range = selected.and_then(|selection| selection.lines);
-            let attachment = Attachment::new(
-                file.path.clone(),
-                selected
-                    .map(|selection| selection.text.clone())
-                    .unwrap_or_else(|| file.content.clone()),
-                range,
-                file.truncated,
-            );
-            live.app.attach(index, attachment);
-        })
-        .build(k)
-        .h(28.0)
-        .px(6.0)
-        .key("attach-preview"),
-    );
+    let view = document.view();
     let mut mode = None;
-    if code_view::markdown_path(path) {
+    let svg = code_view::svg_path(path) && !file.truncated;
+    if svg || code_view::markdown_path(path) {
+        let kind = if svg { "SVG" } else { "Markdown" };
         let rendered = view == FileView::Rendered;
-        let rendered_owner = owner.clone();
-        let source_owner = owner.clone();
+        let rendered_owner = (project.to_owned(), path.to_owned());
+        let source_owner = rendered_owner.clone();
         mode = Some(
             row().w_full().child(
                 ui::segmented_track()
                     .label("File view")
                     .child(
                         ui::segment("Rendered", rendered, k)
-                            .h(22.0)
                             .key("file-view-rendered")
-                            .label("Rendered Markdown")
+                            .label(format!("Rendered {kind}"))
                             .on_press(move |s: &mut Workspace| {
                                 live_mut(s)
                                     .panels
@@ -109,9 +156,8 @@ pub(super) fn file(
                     )
                     .child(
                         ui::segment("Source", !rendered, k)
-                            .h(22.0)
                             .key("file-view-source")
-                            .label("Markdown source")
+                            .label(format!("{kind} source"))
                             .on_press(move |s: &mut Workspace| {
                                 live_mut(s)
                                     .panels
@@ -121,29 +167,6 @@ pub(super) fn file(
             ),
         );
     }
-    let refresh = Task::File {
-        project: project.to_owned(),
-        path: path.to_owned(),
-    };
-    actions = actions.child(rune::el().grow(1.0)).child(
-        quiet_button(&ui::REFRESH, "Refresh preview")
-            .disabled(live(s).app.services.busy(&refresh))
-            .on_press(move |s: &mut Workspace| live_mut(s).app.task(refresh.clone()))
-            .build(k)
-            .key("refresh-file-preview"),
-    );
-    if !live(s).panels.documents.contains_key(&owner) {
-        return col().w_full().child(label("Preparing file…", k)).grow(1.0);
-    }
-    actions = actions.child(
-        quiet_button(&glyphs::SEARCH, "Find in file · ⌘F")
-            .on_press(|s: &mut Workspace| {
-                let p = &mut live_mut(s).panels;
-                p.open_find();
-            })
-            .build(k)
-            .key("find-in-file"),
-    );
     let mut browser = col().w_full().gap(4.0);
     if file.truncated {
         browser = browser.child(ui::caption("Partial file · preview size limit reached", k));
@@ -151,11 +174,26 @@ pub(super) fn file(
     if let Some(mode) = mode {
         browser = browser.child(mode);
     }
-    browser = browser.child(actions);
+    if view == FileView::Rendered {
+        if svg {
+            return browser
+                .child(image(
+                    s,
+                    k,
+                    project,
+                    path,
+                    media::Source::Svg(&file.content),
+                ))
+                .grow(1.)
+                .min_h(0.);
+        }
+        browser = browser.child(actions(s, k, project, path, None));
+    }
     if matches!(live(s).panels.finding, Find::Open { .. }) {
         browser = browser.child(
             row()
                 .w_full()
+                .center_y()
                 .gap(4.0)
                 .child(
                     ui::field(&live(s).panels.find, "Find in file", "Find in file…", k)
@@ -199,13 +237,109 @@ pub(super) fn file(
         _ => source(s, k, project, path, file, &key),
     };
     if view == FileView::Source {
-        live(s).panels.documents[&owner].position.capture(&key);
+        document.position.capture(&key);
     } else {
-        live(s).panels.documents[&owner]
+        document
             .rendered_position
             .capture(&format!("{key}/rendered"));
     }
     browser.child(viewer).grow(1.0).min_h(0.0)
+}
+
+fn actions(s: &Workspace, k: &Kit, project: &str, path: &str, media_actions: Option<El>) -> El {
+    let draft = Draft::for_file(live(s), project);
+    let has_selection = live(s)
+        .panels
+        .selection
+        .as_ref()
+        .is_some_and(|selection| selection.project == project && selection.path == path);
+    let owner = (project.to_owned(), path.to_owned());
+    let refresh = Task::file_preview(project, path);
+    let raster = matches!(refresh, Task::Image { .. });
+    let checkout = &live(s).app.services.checkouts[project];
+    let single = checkout.tabs.len() == 1;
+    let label = if has_selection {
+        "Add selection"
+    } else {
+        "Add to prompt"
+    };
+    let disabled = draft.is_none();
+    let attach = move |s: &mut Workspace| {
+        let live = live_mut(s);
+        let Some(draft) = &draft else {
+            return;
+        };
+        if raster {
+            if let Some(data) = live.app.services.images.get(&owner) {
+                let attachment = Attachment::image_data(owner.1.clone(), data.clone());
+                draft.attach_snapshot(live, &owner.0, attachment);
+            }
+            return;
+        }
+        let Some(file) = live
+            .app
+            .services
+            .checkouts
+            .get(&owner.0)
+            .and_then(|c| c.files.get(&owner.1))
+        else {
+            return;
+        };
+        let selected = live
+            .panels
+            .selection
+            .as_ref()
+            .filter(|selection| selection.project == owner.0 && selection.path == owner.1);
+        let range = selected.and_then(|selection| selection.lines);
+        let attachment = Attachment::new(
+            file.path.clone(),
+            selected
+                .map(|selection| selection.text.clone())
+                .unwrap_or_else(|| file.content.clone()),
+            range,
+            file.truncated,
+        );
+        draft.attach_snapshot(live, &owner.0, attachment);
+    };
+    let compact = single
+        && rune::memo::window_layout("file-search-bar")
+            .is_some_and(|r| r[2] < if media_actions.is_some() { 350. } else { 310. });
+    let add = if compact {
+        quiet_button(&crate::PLUS, label)
+            .disabled(disabled)
+            .on_press(attach)
+            .build(k)
+    } else {
+        Button::new(label)
+            .variant(ButtonVariant::GhostMuted)
+            .icon(&crate::PLUS)
+            .disabled(disabled)
+            .on_press(attach)
+            .build(k)
+            .self_center()
+            .h(28.)
+            .px(6.)
+    };
+    row()
+        .w_full()
+        .gap(4.0)
+        .center_y()
+        .children(single.then(|| super::tabs(s, k, project, checkout).grow(1.)))
+        .child(add.key("attach-preview"))
+        .children((!single).then(|| rune::el().grow(1.0)))
+        .child(
+            quiet_button(&ui::REFRESH, "Refresh preview")
+                .disabled(live(s).app.services.busy(&refresh))
+                .on_press(move |s: &mut Workspace| live_mut(s).app.task(refresh.clone()))
+                .build(k)
+                .key("refresh-file-preview"),
+        )
+        .child(media_actions.unwrap_or_else(|| {
+            quiet_button(&glyphs::SEARCH, "Find in file · ⌘F")
+                .on_press(|s: &mut Workspace| live_mut(s).panels.open_find())
+                .build(k)
+                .key("find-in-file")
+        }))
 }
 
 fn source(
@@ -221,12 +355,12 @@ fn source(
     let keyboard = get.clone();
     let selected = get.clone();
     let owner = get.clone();
-    let key_owned = key.to_owned();
     let viewer = DiffView::new(
         move |s: &Workspace| &live(s).panels.documents[&get].diff,
         move |s: &mut Workspace| &mut live_mut(s).panels.documents.get_mut(&edit).unwrap().diff,
     )
-    .key(key_owned)
+    .key(key)
+    .file_header(|_, _, _| rune::el())
     .on_select(move |s: &mut Workspace, range, _| {
         let l = live_mut(s);
         l.panels.selection = range.map(|r| {
@@ -246,6 +380,15 @@ fn source(
         });
     })
     .build(s, k)
+    // DiffView reserves 44pt for a virtual header and mounts a sticky copy
+    // once it leaves the viewport. Keep one toolbar in that space throughout.
+    .child(
+        actions(s, k, project, path, None)
+            .absolute(0., 0.)
+            .h(44.)
+            .fill(k.c.layer_01)
+            .border_sides([0., 0., 1., 0.], k.c.border_weak),
+    )
     .focusable(true)
     .on_key(move |s: &mut Workspace, ev, tx| {
         let p = &mut live_mut(s).panels;

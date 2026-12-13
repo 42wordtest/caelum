@@ -49,7 +49,7 @@ pub fn on_key(s: &mut Workspace, ev: &KeyEvent, tx: &mut Tx) -> bool {
         live_mut(s).panels.searching_sessions = false;
     } else if ev.key == Key::Escape && live(s).panels.screen == Screen::Review {
         if !review::close_editor(s, tx) {
-            live_mut(s).panels.screen = Screen::Conversation;
+            review::return_to_workspace(s, tx);
         }
     } else {
         return false;
@@ -62,6 +62,7 @@ pub(crate) fn route_key(s: &mut Workspace, ev: &KeyEvent, tx: &mut Tx) -> bool {
         Some(Screen::Timeline) if matches!(ev.key, Key::Up | Key::Down) => {
             crate::commands::timeline_key(s, ev, tx)
         }
+        Some(Screen::Settings) if crate::settings::key(s, ev, tx) => true,
         _ if ev.is_command('k') && live(s).panels.modal().is_none() => {
             crate::palette::open(s);
             true

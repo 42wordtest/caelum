@@ -58,6 +58,42 @@ fn home_submission_owns_a_fresh_session_with_exact_scope_and_options() {
 }
 
 #[test]
+fn first_prompt_resolves_only_skills_from_the_selected_checkout() {
+    let mut app = workspace();
+    let current = app.home_scope().unwrap();
+    let other = Scope {
+        project: "/project".into(),
+        ..current.clone()
+    };
+    let skill = |id: &str| crate::opencode::Skill {
+        id: id.into(),
+        name: id.into(),
+        description: String::new(),
+    };
+    app.load_skills(other.clone());
+    app.home.draft.text = "Use $other $review".into();
+    assert!(app.send_home().is_none());
+    assert_eq!(app.home.draft.text, "Use $other $review");
+    let mut reads = app.commands();
+    reads.reverse();
+    for (request, command) in reads {
+        let Command::Skills(owner) = command else {
+            continue;
+        };
+        let id = if owner == current { "review" } else { "other" };
+        app.apply(Event::Completed(
+            request,
+            Ok(Reply::Skills(vec![skill(id)])),
+        ));
+    }
+    let index = app.send_home().unwrap();
+    assert_eq!(
+        app.sessions[index].pending_prompt().unwrap().skills,
+        ["review"]
+    );
+}
+
+#[test]
 fn missing_target_or_invalid_submission_keeps_home_and_existing_session() {
     let mut app = workspace();
     let draft = app.home.draft.clone();
@@ -113,6 +149,30 @@ fn project_opening_is_scoped_and_never_creates_or_selects_a_session() {
     assert_eq!(app.sessions.len(), 1);
     assert_eq!(app.home.draft.text, "Start something new");
     assert!(!app.home.opening());
+}
+
+#[test]
+fn preview_selections_keep_their_ranges_and_respect_pending_attachment_slots() {
+    let mut app = workspace();
+    let selection = |line| {
+        Attachment::new(
+            "src/lib.rs".into(),
+            "return;".into(),
+            Some((line, line)),
+            false,
+        )
+    };
+    app.home_attach_file("pending.rs".into());
+    for line in 1..=14 {
+        app.home.attach(selection(line));
+    }
+    app.home.attach(selection(3));
+    assert_eq!(app.home.draft.attachments.len(), 15);
+    assert!(app.home.error.is_none());
+    app.home.attach(selection(20));
+    assert!(app.home.error.is_some());
+    assert_eq!(app.home.draft.attachments.len(), 15);
+    assert_eq!(app.home.attaching, 1);
 }
 
 #[test]
@@ -254,7 +314,7 @@ fn home_defaults_to_general_chat_and_attaches_to_project_later() {
     let send_id = app
         .commands()
         .into_iter()
-        .find(|(_, c)| matches!(c, Command::Send(_, _, _)))
+        .find(|(_, c)| matches!(c, Command::Send(..)))
         .expect("expected Send command")
         .0;
     app.apply(Event::Completed(send_id, Ok(Reply::Done)));

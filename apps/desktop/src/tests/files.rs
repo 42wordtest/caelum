@@ -1,6 +1,141 @@
 use super::*;
 
+mod images;
 mod markdown;
+mod tree;
+
+#[test]
+fn file_tree_uses_the_inspector_height_without_pinching_the_source_view() {
+    let tall = design_runtime("files-tree", (1280.0, 1000.0));
+    let short = design_runtime("files-tree", (800.0, 620.0));
+    let tall_tree = element(&tall, "file-list");
+    let short_tree = element(&short, "file-list");
+    assert!(
+        tall_tree.rect[3] > 150.0,
+        "a tall inspector should browse more than the old 140pt strip: {tall_tree:?}"
+    );
+    assert!(
+        tall_tree.rect[3] > short_tree.rect[3] + 32.0,
+        "the tree should follow the available height: {:?} vs {:?}",
+        tall_tree.rect,
+        short_tree.rect
+    );
+    for (name, rt) in [("tall", &tall), ("short", &short)] {
+        let tree = element(rt, "file-list");
+        assert!(
+            tree.visible[3] >= tree.rect[3] - 1.0,
+            "{name} tree is clipped: {tree:?}"
+        );
+        let viewer = crate::code_view::source_key("/projects/caelum", "src/main.rs");
+        let source = rt
+            .elements()
+            .into_iter()
+            .find(|e| e.path.contains(&viewer) && e.path.ends_with("/scroll") && !e.exiting)
+            .unwrap_or_else(|| panic!("{name} source viewport missing"));
+        assert!(
+            source.visible[3] >= 180.0,
+            "{name} source should stay usable below the tree: {source:?}"
+        );
+    }
+}
+
+#[test]
+fn changes_status_badges_are_semantic_and_long_paths_truncate() {
+    let rt = design_runtime("changes-statuses", (800.0, 620.0));
+    let k = crate::theme::kit(true);
+    for (path, badge, ink) in [
+        (
+            "crates/caelum-core/src/application/presentation/a_deeply_nested_module_that_needs_truncation.rs",
+            "A",
+            k.c.success.fg,
+        ),
+        ("apps/desktop/src/panels/changes.rs", "M", k.c.warning.fg),
+        (
+            "apps/desktop/src/panels/legacy_changes_surface.rs",
+            "D",
+            k.c.danger.fg,
+        ),
+        (
+            "docs/design/notes/fresh-untracked-review-notes-with-a-long-name.md",
+            "??",
+            k.c.text_muted,
+        ),
+    ] {
+        let status = element(&rt, &format!("change-status-{path}"));
+        assert_eq!(status.text.as_deref(), Some(badge), "{path}");
+        assert_eq!(status.text_color, Some(ink), "{path} colour");
+        assert!(
+            status.visible[2] >= status.rect[2] - 1.0,
+            "{path} badge is clipped: {status:?}"
+        );
+        let label = element(&rt, &format!("change-path-{path}"));
+        let text = rt
+            .elements()
+            .into_iter()
+            .find(|e| {
+                !e.exiting
+                    && e.path.starts_with(&label.path)
+                    && e.text.as_deref() == path.rsplit('/').next()
+            })
+            .expect("filename leads the row");
+        assert!(text.truncate, "{path} should truncate");
+        assert!((label.rect[0] - text.rect[0]).abs() < 1.0);
+        assert!(
+            text.visible[2] >= 1.0 && text.rect[0] + text.rect[2] <= 800.0,
+            "{path} escape the inspector: {text:?}"
+        );
+    }
+}
+
+#[test]
+fn narrow_file_switcher_distinguishes_same_named_files_and_returns_focus() {
+    let mut rt = design_runtime("files-tabs", (800.0, 620.0));
+    let project = "/projects/caelum";
+    rt.update(|s, _| {
+        let c = s
+            .live
+            .as_mut()
+            .unwrap()
+            .app
+            .services
+            .checkouts
+            .get_mut(project)
+            .unwrap();
+        c.tabs
+            .extend(["client/main.rs".to_owned(), "server/main.rs".to_owned()]);
+    });
+    advance(&mut rt, 0.3);
+    click(&mut rt, "file-switcher-trigger");
+    let entry = element(&rt, "file-switcher-4");
+    assert_eq!(entry.label.as_deref(), Some("main.rs"));
+    assert_eq!(entry.description.as_deref(), Some("server"));
+    key(&mut rt, Key::Escape, Mods::default());
+    advance(&mut rt, 0.2);
+    assert!(element(&rt, "file-switcher-trigger").focused);
+    click(&mut rt, "file-switcher-trigger");
+    click(&mut rt, "file-switcher-4");
+    advance(&mut rt, 0.3);
+    let c = &rt.state.live.as_ref().unwrap().app.services.checkouts[project];
+    assert_eq!(c.selected_file.as_deref(), Some("server/main.rs"));
+    let tab = element(
+        &rt,
+        &format!(
+            "file-tab-{}",
+            crate::code_view::source_key(project, "server/main.rs")
+        ),
+    );
+    assert!(tab.visible[2] >= tab.rect[2] - 1.0);
+    click(&mut rt, "file-tree-Cargo.toml");
+    advance(&mut rt, 0.3);
+    let first = element(
+        &rt,
+        &format!(
+            "file-tab-{}",
+            crate::code_view::source_key(project, "Cargo.toml")
+        ),
+    );
+    assert!(first.item_selected && first.visible[2] >= first.rect[2] - 1.0);
+}
 
 #[test]
 fn file_tabs_reveal_keyboard_selection_and_restore_focus_after_closing() {
@@ -13,6 +148,15 @@ fn file_tabs_reveal_keyboard_selection_and_restore_focus_after_closing() {
     ];
     let tabs =
         paths.map(|path| format!("file-tab-{}", crate::code_view::source_key(project, path)));
+    for tab in &tabs {
+        let e = element(&rt, tab);
+        assert!(
+            (e.visible[2] - e.rect[2]).abs() < 1.0,
+            "{tab} clipped: {e:?}"
+        );
+    }
+    rt.update(|s, _| s.inspector.set_width(s.inspector.min_width()));
+    advance(&mut rt, 0.4);
     click(&mut rt, &tabs[0]);
     for i in [1, 2] {
         key(&mut rt, Key::Right, Mods::default());
@@ -62,7 +206,7 @@ fn file_tabs_reveal_keyboard_selection_and_restore_focus_after_closing() {
         click(&mut rt, &close);
         advance(&mut rt, 0.3);
     }
-    assert!(element(&rt, "find-files").focused);
+    assert!(element(&rt, "file-search").focused);
     assert!(
         rt.state.live.as_ref().unwrap().app.services.checkouts[project]
             .selected_file
@@ -147,7 +291,7 @@ fn source_search_navigation_and_refresh_preserve_the_reading_position() {
         "file switching must preserve its pixel offset: {saved:?}, {restored:?}"
     );
     rt.update(|s, _| {
-        crate::panels::open_detail(crate::live::live_mut(s), crate::panels::Screen::Shells);
+        crate::panels::open_detail(crate::live::live_mut(s), crate::panels::Screen::Worktrees);
     });
     advance(&mut rt, 0.3);
     assert!(rt.find("find-in-file").is_none());
@@ -249,7 +393,7 @@ fn native_file_preview_attaches_an_immutable_snapshot_to_the_originating_draft()
     let gutter = rt
         .elements()
         .into_iter()
-        .find(|e| e.path.contains("source-") && e.path.ends_with("/df0.c1/gutter/nn"))
+        .find(|e| e.path.contains("source-") && e.path.ends_with("/df0.c1/new/n"))
         .unwrap();
     let [x, y, w, h] = gutter.rect;
     rt.pointer_down(x + w / 2.0, y + h / 2.0);

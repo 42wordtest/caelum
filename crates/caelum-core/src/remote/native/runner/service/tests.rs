@@ -8,7 +8,7 @@ use wiremock::{
 #[tokio::test]
 async fn runner_readiness_requires_same_process_and_child_session_contract() {
     let server = MockServer::start().await;
-    let reg = Registration {
+    let mut reg = Registration {
         pid: 123,
         password: "fixture".into(),
         version: VERSION.into(),
@@ -27,45 +27,78 @@ async fn runner_readiness_requires_same_process_and_child_session_contract() {
         )
         .mount_as_scoped(&server)
         .await;
-    assert!(verify(&client, port, &reg)
+    assert!(verify(&client, port, &reg, Host::Boat)
         .await
         .unwrap_err()
         .contains("registration and live service"));
     drop(info);
-    get("/api/info")
+    let live = get("/api/info")
         .respond_with(
             ResponseTemplate::new(200).set_body_json(json!({"version":VERSION,"pid":123})),
         )
-        .mount(&server)
+        .mount_as_scoped(&server)
         .await;
     let mut doc = json!({"paths": {
         "/api/session":{"get":{},"post":{"requestBody":{"content":{"application/json":{"schema":{"properties":{
             "id":{},"location":{},"parentID":{},"model":{},"agent":{},"permissions":{}
         }}}}}}}, "/api/session/{sessionID}":{"get":{}}, "/api/session/{sessionID}/message":{"get":{}},
-        "/api/session/{sessionID}/prompt":{"post":{}}, "/api/event":{"get":{}},
-        "/api/integration":{"get":{}},
-        "/api/integration/{integrationID}/connect/oauth":{"post":{}},
-        "/api/integration/{integrationID}/connect/oauth/{attemptID}":{"get":{}}
+        "/api/session/{sessionID}/prompt":{"post":{}}, "/api/event":{"get":{}}
     }});
     let schema = get("/openapi.json")
         .respond_with(ResponseTemplate::new(200).set_body_json(&doc))
         .mount_as_scoped(&server)
         .await;
-    assert!(verify(&client, port, &reg)
-        .await
-        .unwrap_err()
-        .contains("lacks the required"));
+    for host in [Host::Boat, Host::Ssh] {
+        assert!(verify(&client, port, &reg, host)
+            .await
+            .unwrap_err()
+            .contains("lacks the required"));
+    }
     drop(schema);
     doc["paths"]["/api/session/{sessionID}/move"] = json!({"post":{}});
-    get("/openapi.json")
-        .respond_with(ResponseTemplate::new(200).set_body_json(doc))
-        .mount(&server)
-        .await;
     get("/api/session")
         .respond_with(ResponseTemplate::new(200).set_body_json(json!({"data":[]})))
         .mount(&server)
         .await;
-    verify(&client, port, &reg).await.unwrap();
+    let schema = get("/openapi.json")
+        .respond_with(ResponseTemplate::new(200).set_body_json(&doc))
+        .mount_as_scoped(&server)
+        .await;
+    verify(&client, port, &reg, Host::Ssh).await.unwrap();
+    assert!(verify(&client, port, &reg, Host::Boat)
+        .await
+        .unwrap_err()
+        .contains("login API"));
+    drop(schema);
+    doc["paths"]["/api/integration"] = json!({"get":{}});
+    doc["paths"]["/api/integration/{integrationID}/connect/oauth"] = json!({"post":{}});
+    doc["paths"]["/api/integration/{integrationID}/connect/oauth/{attemptID}"] = json!({"get":{}});
+    get("/openapi.json")
+        .respond_with(ResponseTemplate::new(200).set_body_json(doc))
+        .mount(&server)
+        .await;
+    verify(&client, port, &reg, Host::Boat).await.unwrap();
+    reg.version = "2.5.1".into();
+    assert!(verify(&client, port, &reg, Host::Ssh)
+        .await
+        .unwrap_err()
+        .contains("version"));
+    drop(live);
+    for (version, compatible) in [("2.5.1", true), ("1.18.21", false), ("3.0.0", false)] {
+        reg.version = version.into();
+        let _live = get("/api/info")
+            .respond_with(
+                ResponseTemplate::new(200).set_body_json(json!({"version":version,"pid":reg.pid})),
+            )
+            .mount_as_scoped(&server)
+            .await;
+        assert!(verify(&client, port, &reg, Host::Boat).await.is_err());
+        assert_eq!(
+            verify(&client, port, &reg, Host::Ssh).await.is_ok(),
+            compatible,
+            "{version}"
+        );
+    }
 }
 
 #[test]

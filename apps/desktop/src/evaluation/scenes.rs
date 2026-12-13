@@ -1,23 +1,17 @@
 //! Native preview registrations, shared by the app and interaction harness.
-use super::scene;
-use crate::{Workspace, panels};
+use super::{scene, turns};
+use crate::{Workspace, panels, remote, subagents};
+use caelum_core::application::TranscriptDensity;
 
 type Scene = (&'static str, fn(&mut Workspace));
 
 pub(crate) const SCENES: &[Scene] = &[
-    ("native-connected", |s| {
-        crate::remote::scene(s, "native-connected")
-    }),
-    ("native-offline", |s| {
-        crate::remote::scene(s, "native-offline")
-    }),
-    ("remote-creating", |s| {
-        crate::remote::scene(s, "remote-creating")
-    }),
-    ("remote-working", |s| {
-        crate::remote::scene(s, "remote-working")
-    }),
+    ("native-connected", |s| remote::scene(s, "native-connected")),
+    ("native-offline", |s| remote::scene(s, "native-offline")),
+    ("remote-creating", |s| remote::scene(s, "remote-creating")),
+    ("remote-working", |s| remote::scene(s, "remote-working")),
     ("remote-trace", |s| crate::remote::scene(s, "remote-trace")),
+    ("remote-work", |s| remote::scene(s, "remote-work")),
     ("remote-setup-failed", |s| {
         crate::remote::scene(s, "remote-setup-failed")
     }),
@@ -30,15 +24,11 @@ pub(crate) const SCENES: &[Scene] = &[
     ("remote-handoff", |s| {
         crate::remote::scene(s, "remote-handoff")
     }),
-    ("remote-machine", |s| {
-        crate::remote::scene(s, "remote-machine")
-    }),
-    ("remote-runner", |s| {
-        crate::remote::scene(s, "remote-runner")
-    }),
-    ("remote-login", |s| crate::remote::scene(s, "remote-login")),
+    ("remote-machine", |s| remote::scene(s, "remote-machine")),
+    ("remote-runner", |s| remote::scene(s, "remote-runner")),
+    ("remote-login", |s| remote::scene(s, "remote-login")),
     ("remote-login-error", |s| {
-        crate::remote::scene(s, "remote-login-error")
+        remote::scene(s, "remote-login-error")
     }),
     ("remote-model-draft", |s| {
         crate::remote::scene(s, "remote-model-draft")
@@ -52,12 +42,29 @@ pub(crate) const SCENES: &[Scene] = &[
     ("remote-settings", |s| {
         crate::remote::scene(s, "remote-settings")
     }),
-    ("subagent-running", |s| {
-        crate::subagents::scene(s, "running")
+    ("ssh-machines", |s| remote::scene(s, "ssh-machines")),
+    ("ssh-overview", |s| remote::scene(s, "ssh-overview")),
+    ("ssh-project", |s| remote::scene(s, "ssh-project")),
+    ("ssh-worktree", |s| remote::scene(s, "ssh-worktree")),
+    ("ssh-branches", |s| remote::scene(s, "ssh-branches")),
+    ("ssh-folders", |s| remote::scene(s, "ssh-folders")),
+    ("ssh-archive", |s| remote::scene(s, "ssh-archive")),
+    ("ssh-delete", |s| remote::scene(s, "ssh-delete")),
+    ("ssh-opencode-v1", |s| remote::scene(s, "ssh-opencode-v1")),
+    ("ssh-checkout-picker", |s| {
+        remote::scene(s, "ssh-checkout-picker")
     }),
-    ("subagents-mixed", |s| crate::subagents::scene(s, "mixed")),
+    ("ssh-machine-form", |s| remote::scene(s, "ssh-machine-form")),
+    ("ssh-machine-detail", |s| {
+        remote::scene(s, "ssh-machine-detail")
+    }),
+    ("ssh-machine-forget", |s| {
+        remote::scene(s, "ssh-machine-forget")
+    }),
+    ("subagent-running", |s| subagents::scene(s, "running")),
+    ("subagents-mixed", |s| subagents::scene(s, "mixed")),
     ("subagent-peek", |s| {
-        crate::subagents::scene(s, "running");
+        subagents::scene(s, "running");
         let l = s.live.as_mut().unwrap();
         let child = l.app.peek_subagent(0, "opencode-tool-explore").unwrap();
         l.app.sessions[child].conversation.entries.push(caelum_core::application::Entry::new(
@@ -65,10 +72,8 @@ pub(crate) const SCENES: &[Scene] = &[
             "I found where the retry timer is armed. I’m checking what happens after a manual disconnect.".into(), true));
         l.sync_editors();
     }),
-    ("subagent-completed", |s| {
-        crate::subagents::scene(s, "completed")
-    }),
-    ("subagent-failed", |s| crate::subagents::scene(s, "error")),
+    ("subagent-completed", |s| subagents::scene(s, "completed")),
+    ("subagent-failed", |s| subagents::scene(s, "error")),
     ("update-downloading", |s| {
         crate::updates::scene(s, "downloading")
     }),
@@ -100,8 +105,12 @@ pub(crate) const SCENES: &[Scene] = &[
     ("composer-paste", pasted_context),
     ("composer-multiline", |s| scene(s, "composer-multiline")),
     ("composer-queued", |s| scene(s, "composer-queued")),
+    ("composer-inbox", |s| scene(s, "composer-inbox")),
     ("checkpoints", checkpoints),
     ("composer-queue-error", |s| scene(s, "composer-queue-error")),
+    ("composer-queue-waiting", |s| {
+        scene(s, "composer-queue-waiting")
+    }),
     ("composer-attachments", |s| scene(s, "composer-attachments")),
     ("composer-long", |s| scene(s, "composer-long")),
     ("composer-attachment-status", |s| {
@@ -114,9 +123,31 @@ pub(crate) const SCENES: &[Scene] = &[
         scene(s, "composer-image-preview")
     }),
     ("files-tabs", |s| scene(s, "files-tabs")),
+    ("files-tree", |s| scene(s, "files-tree")),
+    ("files-image", |s| scene(s, "files-image")),
+    ("files-browse", |s| scene(s, "files-browse")),
+    ("files-search", |s| scene(s, "files-search")),
+    ("terminal", crate::panels::terminal_scene),
     ("tools-collapsed", |s| scene(s, "tools-collapsed")),
     ("tool-running", |s| scene(s, "tool-running")),
     ("turn-timing", timed_turn),
+    ("turn-summary", |s| {
+        turns::turn_summary(s, "patch-multi", true)
+    }),
+    ("turn-summary-compact", |s| {
+        turns::turn_summary(s, "patch-short", false)
+    }),
+    ("message-actions", |s| turns::message_actions(s)),
+    ("steering", |s| turns::steering(s)),
+    ("work-fold", |s| super::work::fold(s, "work-fold")),
+    ("work-fold-expanded", |s| {
+        super::work::fold(s, "work-fold-expanded")
+    }),
+    ("work-fold-live", |s| super::work::fold(s, "work-fold-live")),
+    ("work-fold-failed", |s| {
+        super::work::fold(s, "work-fold-failed")
+    }),
+    ("work-fold-exit", |s| super::work::fold(s, "work-fold-exit")),
     ("tool-failure", |s| scene(s, "tool-failure")),
     ("tool-output-long", |s| scene(s, "tool-output-long")),
     ("vercel-tool-output-long", |s| {
@@ -150,10 +181,14 @@ pub(crate) const SCENES: &[Scene] = &[
     ("merge-auto-error", |s| scene(s, "merge-auto-error")),
     ("worktree-create", |s| scene(s, "worktree-create")),
     ("shell-output", |s| scene(s, "shell-output")),
+    ("shells-with-files", |s| {
+        scene(s, "shells");
+        scene(s, "files-tree");
+    }),
     ("checkout-output", |s| {
         crate::runner::open(s);
         let l = crate::live::live_mut(s);
-        let project = l.runner.project.clone().unwrap();
+        let project = l.runner.project().unwrap().to_owned();
         l.runner.command.replace_text("cargo test --workspace");
         let run_id = l
             .app
@@ -167,31 +202,46 @@ pub(crate) const SCENES: &[Scene] = &[
     }),
     ("shell-completed", |s| completed_shell(s, false)),
     ("shell-output-completed", |s| completed_shell(s, true)),
+    ("shell-output-expired", super::work::expired_shell),
     ("shells-many", |s| scene(s, "shells-many")),
     ("shells-collapsed", |s| scene(s, "shells-collapsed")),
     ("vercel", |s| scene(s, "vercel")),
+    ("vercel-solo", super::feed::solo),
+    ("vercel-workspace", |s| scene(s, "vercel-workspace")),
     ("vercel-settings", |s| scene(s, "vercel-settings")),
     ("sidebar-projects", |s| scene(s, "sidebar-projects")),
     ("session-feed", |s| scene(s, "session-feed")),
+    ("session-feed-details", |s| scene(s, "session-feed-details")),
+    ("session-feed-child", |s| scene(s, "session-feed-child")),
     ("conversation-overview", |s| {
         scene(s, "conversation-overview")
     }),
     ("session-review-feedback", |s| {
         scene(s, "session-review-feedback")
     }),
+    ("review-inbox", |s| {
+        scene(s, "session-feed");
+        scene(s, "session-review-feedback");
+    }),
     ("session-feed-colours", |s| scene(s, "session-feed-colours")),
     ("session-feed-current", |s| scene(s, "session-feed-current")),
     ("session-feed-empty", |s| scene(s, "session-feed-empty")),
     ("session-feed-many", |s| scene(s, "session-feed-many")),
+    ("thread-tabs", |s| scene(s, "thread-tabs")),
+    ("thread-subagents", |s| scene(s, "thread-subagents")),
+    ("thread-catchup", super::feed::catchup),
     ("messages", |s| scene(s, "messages")),
     ("archive", |s| scene(s, "archive")),
     ("overview", |s| scene(s, "overview")),
     ("overview-empty", |s| scene(s, "overview-empty")),
     ("overview-blocked", |s| scene(s, "overview-blocked")),
+    ("overview-image", |s| scene(s, "overview-image")),
     ("overview-long", |s| scene(s, "overview-long")),
     ("overview-stale", |s| scene(s, "overview-stale")),
     ("overview-cached", |s| scene(s, "overview-cached")),
     ("worktrees", |s| scene(s, "worktrees")),
+    ("worktree-manager", |s| scene(s, "worktree-manager")),
+    ("worktree-discard", |s| scene(s, "vercel-worktree-discard")),
     ("vercel-worktrees", |s| scene(s, "vercel-worktrees")),
     ("vercel-worktrees-empty", |s| {
         scene(s, "vercel-worktrees-empty")
@@ -206,6 +256,7 @@ pub(crate) const SCENES: &[Scene] = &[
     ("sidebar-worktrees-vercel", |s| {
         scene(s, "sidebar-worktrees-vercel")
     }),
+    ("project-destinations", |s| scene(s, "project-destinations")),
     ("worktrees-empty", |s| scene(s, "worktrees-empty")),
     ("worktrees-loading", |s| scene(s, "worktrees-loading")),
     ("worktrees-error", |s| scene(s, "worktrees-error")),
@@ -240,13 +291,17 @@ pub(crate) const SCENES: &[Scene] = &[
     }),
     ("files-loading", |s| scene(s, "files-loading")),
     ("changes-empty", |s| scene(s, "changes-empty")),
+    ("changes-statuses", |s| scene(s, "changes-statuses")),
     ("approval", |s| scene(s, "approval")),
     ("approval-rules", |s| scene(s, "approval-rules")),
+    ("approval-floating", |s| scene(s, "approval-floating")),
     ("prompt-templates", |s| scene(s, "prompt-templates")),
     ("questions", |s| scene(s, "questions")),
     ("image-preview", |s| scene(s, "image-preview")),
     ("review-error", |s| scene(s, "review-error")),
+    ("review-threads", |s| scene(s, "review-threads")),
     ("providers", |s| scene(s, "providers")),
+    ("provider-agents", |s| scene(s, "provider-agents")),
     ("notifications", |s| scene(s, "notifications")),
     ("storage", |s| scene(s, "storage")),
     ("about", |s| scene(s, "about")),
@@ -259,10 +314,66 @@ pub(crate) const SCENES: &[Scene] = &[
     ("vercel-about", |s| scene(s, "vercel-about")),
     ("vercel-about-update", |s| scene(s, "vercel-about-update")),
     ("models", |s| scene(s, "models")),
-    ("composer-split", |s| {
-        scene(s, "composer-multiline");
-        crate::split::open_session(s, 1, crate::split::SplitOrientation::Horizontal);
+    ("composer-skills", |s| {
+        scene(s, "composer-empty");
+        let l = crate::live::live_mut(s);
+        l.app.sessions[0].scope.provider = caelum_core::application::Provider::OpenCode;
+        let scope = l.app.sessions[0].scope.clone();
+        l.app.skills.insert(
+            scope,
+            Ok(vec![caelum_core::opencode::Skill {
+                id: "review".into(),
+                name: "Code Review".into(),
+                description: "Review a change for correctness and regressions".into(),
+            }]),
+        );
+        l.drafts[0].replace_text("Use $rev");
+        l.drafts[0].set_caret("Use $rev".len());
+        l.drafts[0].focused = true;
     }),
+    ("composer-commands", |s| {
+        use caelum_core::templates::{Catalog, Target, Template};
+        scene(s, "composer-empty");
+        let l = crate::live::live_mut(s);
+        let scope = l.app.sessions[0].scope.clone();
+        l.app.templates = Catalog::Ready {
+            target: Target::Checkout(scope.project.clone()),
+            items: vec![Template::parse(
+                "review".into(),
+                "---\ndescription: Review the current change\nargument_hint: <focus>\n---\nReview $ARGUMENTS".into(),
+            )
+            .unwrap()],
+        };
+        l.app.provider_commands.insert(
+            scope,
+            vec![caelum_protocol::OpenCodeCommandInfo {
+                name: "house-style".into(),
+                description: Some("Apply the project voice".into()),
+            }],
+        );
+        l.drafts[0].replace_text("/");
+        l.drafts[0].set_caret(1);
+        l.drafts[0].focused = true;
+    }),
+    ("composer-long-command", |s| {
+        scene(s, "composer-empty");
+        let l = crate::live::live_mut(s);
+        let scope = l.app.sessions[0].scope.clone();
+        let name = "long-command-name-without-breaks-".repeat(4);
+        l.app.provider_commands.insert(
+            scope,
+            vec![caelum_protocol::OpenCodeCommandInfo {
+                name: name.clone(),
+                description: Some("A long unbroken project command name".into()),
+            }],
+        );
+        let draft = format!("/{name}");
+        l.drafts[0].replace_text(&draft);
+        l.drafts[0].set_caret(draft.len());
+        l.drafts[0].focused = true;
+    }),
+    ("composer-split", turns::composer_split),
+    ("composer-split-many", turns::split_many),
     ("models-settings", |s| {
         super::models::scene(s, "models-settings")
     }),
@@ -313,10 +424,15 @@ pub(crate) const SCENES: &[Scene] = &[
         s.inspector.set_open(true);
         s.inspector.set_width(300.0);
     }),
-    ("settings", |s| {
-        if s.live.is_some() {
-            panels::show(s, panels::Screen::Settings);
-        }
+    ("settings", |s| super::scene(s, "settings")),
+    ("density-compact", |s| {
+        super::density_scene(s, TranscriptDensity::Compact)
+    }),
+    ("density-comfortable", |s| {
+        super::density_scene(s, TranscriptDensity::Comfortable)
+    }),
+    ("density-relaxed", |s| {
+        super::density_scene(s, TranscriptDensity::Relaxed)
     }),
 ];
 
@@ -480,8 +596,10 @@ fn completed_shell(state: &mut Workspace, output: bool) {
             "text": "<shell id=\"shell_fixture\" state=\"completed\" command=\"cargo test --workspace\">\nCompiling workspace…\nFinished test profile\ntest application::queue_recovery ... ok\ntest application::draft_café ... ok\n\ntest result: ok. 162 passed; 0 failed\n</shell>"
         }),
     }));
-    l.expanded
-        .insert((0, "opencode-shell-shell_fixture".into()));
+    if !output {
+        l.expanded
+            .insert((0, "opencode-shell-shell_fixture".into()));
+    }
 }
 
 fn provider_failure(s: &mut Workspace, rejected: bool) {
@@ -530,30 +648,19 @@ pub(super) fn apply_timeline(l: &mut crate::live::Live, name: &str) {
     use caelum_core::application::Provider;
     use serde_json::json;
 
-    if name == "timeline" || name == "vercel-timeline" {
-        if name == "vercel-timeline" {
-            l.app.preferences.theme_family = "vercel".into();
-            l.app.preferences.accent_color = "theme".into();
-        }
+    if name == "vercel-timeline" {
+        super::turns::timeline_page(l);
+    } else if name == "timeline" {
         let session = &mut l.app.sessions[0];
         session.conversation = Default::default();
-        let prompts = [
-            "Restore the continuous PR workspace",
-            "Keep drafts independent when switching sessions",
-            "Make the model picker open above the composer",
-            "Review the patch and explain the tradeoffs",
-            "Run the workspace checks and address the failures",
-            "Polish keyboard focus and compact layouts",
-        ];
+        let end = super::turns::timeline_clock();
         let turns: Vec<_> = (0..48)
             .map(|n| {
+                let (prompt, reply) = super::turns::timeline_exchange(n);
                 let mut items = vec![json!({
                     "id": format!("prompt-{n}"),
                     "type": "userMessage",
-                    "content": [{"text": format!(
-                        "{}\nPlease preserve reading position and check the populated, empty and loading states.",
-                        prompts[n as usize % prompts.len()]
-                    )}]
+                    "content": [{"text": prompt}]
                 })];
                 if n % 2 == 0 {
                     items.push(json!({
@@ -574,12 +681,11 @@ pub(super) fn apply_timeline(l: &mut crate::live::Live, name: &str) {
                 items.push(json!({
                     "id": format!("answer-{n}"),
                     "type": "agentMessage",
-                    "text": "The changes keep session ownership intact. Ready for review."
+                    "text": reply
                 }));
                 json!({
                     "id": format!("turn-{n}"),
-                    "createdAt": caelum_core::application::presentation::now()
-                        .saturating_sub((48 - n) * 3_600_000),
+                    "createdAt": end - (47 - n) * 660_000 - if n < 41 { 72_000_000 } else { 0 },
                     "status": "completed",
                     "items": items
                 })
@@ -594,36 +700,18 @@ pub(super) fn apply_timeline(l: &mut crate::live::Live, name: &str) {
     }
 }
 
-pub(super) fn composer_queue(session: &mut caelum_core::application::Session, name: &str) {
-    if matches!(name, "composer-queued" | "composer-queue-error") {
-        session.conversation.set_working(name == "composer-queued");
-        session.queue = [
-            "Review keyboard focus and session switching.",
-            "Check attachments and multiline drafts.",
-        ]
-        .map(|text| caelum_core::application::QueuedPrompt {
-            provider_command: false,
-            text: text.into(),
-            options: session.options.clone(),
-        })
-        .into();
-        if name == "composer-queue-error" {
-            session.queue_paused = true;
-            session.error = Some("The provider is unavailable. Resume when it reconnects.".into());
-        }
-    }
-}
-
 pub(super) fn apply_stats(l: &mut crate::live::Live, project: &str, name: &str) {
     use serde_json::json;
     let tokens = json!({"input":420000,"output":120000,"reasoning":80000,"cache":{"read":920000,"write":12000}});
     l.app.services.checkouts.get_mut(project).unwrap().stats = Some(serde_json::from_value(json!({
-        "range":{"from":0,"to":1800000000000_u64},"sessions":24,"subagents":8,"prompts":126,"steps":372,
+        "range":{"from":0,"to":1800000000000_u64},"sessions":24,"subagents":8,"prompts":126,"steps":393,
         "tokens":tokens,
-        "cost":14.28,"durationMs":7382000,"activeDays":12,"streak":4,
-        "activity":(1..=30).map(|i| json!({"date":format!("2026-10-{i:02}"),"steps":if i%6==0 {0} else {(i*17)%35+2}})).collect::<Vec<_>>(),
-        "models":[{"model":{"providerID":"openai","id":"gpt-5.3-codex"},"steps":242,"tokens":tokens,"cost":10.14},
-            {"model":{"providerID":"anthropic","id":"claude-sonnet-4-6"},"steps":130,"tokens":tokens,"cost":4.14}]
+        "cost":14.28,"durationMs":7382000,"activeDays":25,"streak":4,
+        "activity":(1..=30).map(|i| json!({"date":format!("2026-10-{i:02}"),"steps":if i%6==2 {0} else {(i*17)%27+2}})).collect::<Vec<_>>(),
+        "models":[{"model":{"providerID":"openai","id":"gpt-5.3-codex"},"steps":242,"cost":10.14,
+            "tokens":{"input":270000,"output":90000,"reasoning":60000,"cache":{"read":650000,"write":8000}}},
+            {"model":{"providerID":"anthropic","id":"claude-sonnet-4-6"},"steps":151,"cost":4.14,
+            "tokens":{"input":150000,"output":30000,"reasoning":20000,"cache":{"read":270000,"write":4000}}}]
     })).unwrap());
     let checkout = l.app.services.checkouts.get_mut(project).unwrap();
     checkout.stats_projects = vec![
@@ -680,7 +768,9 @@ pub(super) fn timed_turn(s: &mut Workspace) {
     use caelum_core::application::{Entry, EntryKind};
     use serde_json::json;
     scene(s, "composer-options");
-    let c = &mut s.live.as_mut().unwrap().app.sessions[0].conversation;
+    let l = crate::live::live_mut(s);
+    let start = l.feed.displayed_at().saturating_sub(134_000);
+    let c = &mut l.app.sessions[0].conversation;
     c.entries.clear();
     c.entries.push(Entry::new(
         "prompt".into(),
@@ -691,8 +781,8 @@ pub(super) fn timed_turn(s: &mut Workspace) {
     let mut tool = Entry::new("tool".into(), EntryKind::Tool, String::new(), true);
     tool.name = "cargo".into();
     tool.input = "cargo test".into();
-    tool.started_at = Some(2_000);
-    tool.metadata = json!({"ended":12_000});
+    tool.started_at = Some(start + 1_000);
+    tool.metadata = json!({"ended":start + 11_000});
     c.entries.push(tool);
     let mut response = Entry::new(
         "reply".into(),
@@ -700,7 +790,8 @@ pub(super) fn timed_turn(s: &mut Workspace) {
         "All checks passed.".into(),
         true,
     );
-    response.started_at = Some(12_000);
-    response.metadata = json!({"outputStartedAt":1_000,"outputDurationMs":14_000,"ended":15_000});
+    response.started_at = Some(start + 11_000);
+    response.metadata =
+        json!({"outputStartedAt":start,"outputDurationMs":14_000,"ended":start + 14_000});
     c.entries.push(response);
 }

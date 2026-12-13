@@ -30,6 +30,15 @@ impl Workspace {
     /// Open pull request on a branch attributed to this session, never borrowed
     /// from another session sharing the same checkout.
     pub fn session_pull_request(&self, session: &Session) -> Option<&GitHubPullRequest> {
+        self.session_pull_request_with_branch(session)
+            .map(|(pr, _)| pr)
+    }
+
+    /// Discovery can match a past branch after the checkout has switched.
+    pub fn session_pull_request_with_branch<'a, 's>(
+        &'a self,
+        session: &'s Session,
+    ) -> Option<(&'a GitHubPullRequest, &'s str)> {
         let details = session.details.as_ref()?;
         details
             .branch
@@ -38,7 +47,39 @@ impl Workspace {
             .find_map(|branch| {
                 self.services
                     .branch_pull_request(&session.scope.project, branch)
+                    .map(|pr| (pr, branch.as_str()))
             })
+    }
+
+    /// A merged pull request recorded for this session's exact worktree HEAD.
+    /// Unlike branch discovery this never borrows a merged PR from a reused
+    /// branch, and the open PR list remains open-only.
+    pub fn session_merged_pull_request_number(&self, session: &Session) -> Option<u64> {
+        let project = &session.scope.project;
+        self.worktree_lifecycle(project)?
+            .worktrees
+            .iter()
+            .find(|worktree| {
+                worktree.path == *project
+                    && worktree
+                        .flags
+                        .contains(&caelum_protocol::WorktreeLifecycleFlag::Merged)
+            })
+            .and_then(|worktree| worktree.pr_number)
+    }
+
+    /// Requested changes on the checkout's current branch, never a branch that
+    /// happens to be recorded on another session in the same project.
+    pub fn checkout_requested_changes(&self, project: &str) -> Option<&GitHubPullRequest> {
+        let branch = self
+            .services
+            .checkouts
+            .get(project)?
+            .git
+            .as_ref()?
+            .branch
+            .as_deref()?;
+        self.services.requested_changes(project, branch)
     }
 
     pub(super) fn discover_session_pull_requests(&mut self, index: usize) {

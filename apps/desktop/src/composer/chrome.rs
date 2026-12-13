@@ -1,5 +1,6 @@
 //! The floating dock measures the editor card and its branch and execution controls together.
 mod actions;
+mod menu;
 mod targets;
 
 use crate::{
@@ -9,19 +10,25 @@ use crate::{
     ui,
 };
 use caelum_core::{application::Provider, remote::Checkout, templates::Target};
-use rune::{El, Icon, ScrollSpec, Tx, col, el, icon, row, text};
-use rune_kit::{Kit, Placement, ScrollBar};
-use std::rc::Rc;
+use rune::{El, Icon, TextEdit, Tx, col, icon, row, text};
+use rune_kit::Kit;
+
+/// Local execution target: a computer, distinct from the terminal dock glyph.
+static COMPUTER: Icon = Icon {
+    name: "computer",
+    view: 16.0,
+    body: r#"<rect x="1.5" y="2" width="13" height="9" rx="1.5" fill="none" stroke="currentColor" stroke-width="1.2"/><path d="M5 14h6M8 11v3" fill="none" stroke="currentColor" stroke-width="1.2" stroke-linecap="round"/>"#,
+};
 
 #[derive(Clone, PartialEq, Eq)]
-enum Draft {
+pub(crate) enum Draft {
     Home(u64),
     Session(usize),
     Boat(String, String),
 }
 
 impl Draft {
-    fn current(l: &Live) -> Option<Self> {
+    pub(crate) fn current(l: &Live) -> Option<Self> {
         match l.panels.screen {
             Screen::Home => Some(Self::Home(l.app.home.generation())),
             Screen::Remote => {
@@ -42,7 +49,7 @@ impl Draft {
         }
     }
 
-    fn project<'a>(&self, l: &'a Live) -> Option<&'a str> {
+    pub(crate) fn project<'a>(&self, l: &'a Live) -> Option<&'a str> {
         match self {
             Self::Home(_) => l.app.home.draft.project.as_deref(),
             Self::Session(i) => {
@@ -59,7 +66,7 @@ impl Draft {
         }
     }
 
-    fn provider(&self, l: &Live) -> Provider {
+    pub(crate) fn provider(&self, l: &Live) -> Provider {
         match self {
             Self::Home(_) => l.app.home_provider(),
             Self::Session(i) => l.app.sessions[*i].scope.provider,
@@ -71,7 +78,6 @@ impl Draft {
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum Kind {
     Target,
-    Branch,
     Add,
     Templates,
     Permissions,
@@ -81,33 +87,48 @@ impl Kind {
     fn anchor(self) -> &'static str {
         match self {
             Self::Target => "composer-target",
-            Self::Branch => "composer-branch",
             _ => "composer-add",
         }
     }
     fn label(self) -> &'static str {
         match self {
             Self::Target => "Execution target",
-            Self::Branch => "Git branch",
             Self::Add => "Add to prompt",
             Self::Templates => "Prompt templates",
             Self::Permissions => "Permissions",
         }
     }
-    fn placement(self) -> Placement {
-        match self {
-            Self::Target => Placement::TopEnd,
-            _ => Placement::TopStart,
-        }
-    }
 }
 
-pub(super) struct Menu(Draft, Kind);
+pub(super) struct Menu {
+    owner: Draft,
+    kind: Kind,
+    query: TextEdit,
+    active: Option<String>,
+}
 
 fn open(s: &mut Workspace, kind: Kind) {
     let l = live_mut(s);
-    l.composer.menu = Draft::current(l).map(|o| Menu(o, kind));
-    l.menu = None;
+    let owner = Draft::current(l);
+    if matches!(kind, Kind::Target)
+        && let Some(draft) = &owner
+        && draft
+            .checkout(l)
+            .is_some_and(|c| c.ssh_machine_id().is_some())
+        && let Some(project) = draft.project(l)
+        && crate::remote::native::project_ready(l, project)
+    {
+        l.app.task(caelum_core::application::Task::Worktrees {
+            project: project.into(),
+            directory: String::new(),
+        });
+    }
+    l.composer.menu = owner.map(|owner| Menu {
+        owner,
+        kind,
+        query: TextEdit::default(),
+        active: None,
+    });
 }
 
 fn close(s: &mut Workspace) {
@@ -117,8 +138,8 @@ fn close(s: &mut Workspace) {
 }
 
 pub(super) fn sync(l: &mut Live) -> bool {
-    if l.composer.menu.as_ref().is_some_and(|Menu(d, _)| {
-        l.base_obscured() || l.models.is_open() || Some(d) != Draft::current(l).as_ref()
+    if l.composer.menu.as_ref().is_some_and(|menu| {
+        l.base_obscured() || l.models.is_open() || Some(&menu.owner) != Draft::current(l).as_ref()
     }) {
         l.composer.menu = None;
         return true;
@@ -127,7 +148,12 @@ pub(super) fn sync(l: &mut Live) -> bool {
 }
 
 pub(crate) fn template_target(l: &Live) -> Option<Target> {
-    let Menu(draft, Kind::Templates) = l.composer.menu.as_ref()? else {
+    let Menu {
+        owner: draft,
+        kind: Kind::Templates,
+        ..
+    } = l.composer.menu.as_ref()?
+    else {
         return None;
     };
     match draft {
@@ -142,6 +168,7 @@ struct Item {
     key: String,
     name: String,
     detail: String,
+    compact: bool,
     selected: bool,
     enabled: bool,
     press: Press,
@@ -158,6 +185,7 @@ impl Item {
             key: key.into(),
             name: name.into(),
             detail: detail.into(),
+            compact: false,
             selected: false,
             enabled: true,
             press: Box::new(press),
@@ -171,132 +199,159 @@ impl Item {
         self.enabled = enabled;
         self
     }
-}
-
-fn popup(s: &Workspace, k: &Kit, draft: &Draft, layers: &mut Vec<El>) {
-    let Some(Menu(owner, kind)) = &live(s).composer.menu else {
-        return;
-    };
-    if owner != draft {
-        return;
+    fn compact(mut self, compact: bool) -> Self {
+        self.compact = compact;
+        self
     }
-    let kind = *kind;
-    let list = match kind {
-        Kind::Target => targets::target(s, draft),
-        Kind::Branch => targets::branches(s, draft),
-        Kind::Add | Kind::Templates | Kind::Permissions => actions::items(s, draft, kind),
-    };
-    let count = list.len();
-    let list = Rc::new(list);
-    let keys = list.clone();
-    let kit = k.clone();
-    let target = owner.clone();
-    let rows = col()
-        .w_full()
-        .growth(rune::GrowthSpec::default())
-        .focus_group()
-        .role("list")
-        .virtual_rows(
-            count,
-            46.,
-            move |_: &Workspace, i| keys[i].key.clone().into(),
-            move |_: &Workspace, i| {
-                let item = &list[i];
-                let actions = list.clone();
-                let draft = target.clone();
-                ui::choice(&item.name, &item.detail, item.selected, &kit)
-                    .h(46.)
-                    .disabled(!item.enabled)
-                    .focusable(item.enabled)
-                    .on_press_tx(move |s: &mut Workspace, tx| {
-                        if Draft::current(live(s)).as_ref() == Some(&draft)
-                            && live(s).composer.menu.as_ref().is_some_and(|m| m.1 == kind)
-                        {
-                            close(s);
-                            (actions[i].press)(s, tx);
-                        }
-                    })
-            },
-        );
-    let anchor = kind.anchor();
-    let window = rune::memo::window_layout("shell").unwrap_or([0., 0., 800., 620.]);
-    let room = rune::memo::window_layout(anchor).map_or(300., |r| {
-        (r[1] - window[1]).max(window[1] + window[3] - r[1] - r[3])
-    });
-    let height = (count as f32 * 46.).min((room - 62.).clamp(46., 276.));
-    let body = col()
-        .w((window[2] - 16.).clamp(1., 308.))
-        .gap(4.)
-        .child(ui::popup_header(kind.label(), None, None, k))
-        .child(if count == 0 {
-            let message = if kind == Kind::Templates {
-                match &live(s).app.templates {
-                    caelum_core::templates::Catalog::Loading { .. } => "Loading templates…",
-                    caelum_core::templates::Catalog::Failed { error, .. } => error,
-                    _ => "No prompt templates available.",
-                }
-            } else {
-                "No choices available."
-            };
-            ui::caption(message, k).padding(8.)
+    fn height(&self) -> f32 {
+        if self.compact { 32. } else { 46. }
+    }
+    fn view(&self, active: Option<&str>, k: &Kit) -> El {
+        let choice = if self.compact {
+            ui::choice(&self.name, "", self.selected, k)
+                .min_h(32.)
+                .py(0.)
+                .description(&self.detail)
+                .help(&self.detail)
         } else {
-            col()
-                .w_full()
-                .h(height)
-                .scroll(ScrollSpec {
-                    stick_bottom: false,
-                })
-                .child(rows)
-                .scroll_bar(k)
-        });
-    ui::popup(
-        "composer-context-menu",
-        anchor,
-        body,
-        kind.placement(),
-        close,
-        k,
-        layers,
+            ui::choice(&self.name, &self.detail, self.selected, k)
+        };
+        let choice = if let Some(key) = active {
+            choice.fill(if key == self.key {
+                k.c.hover
+            } else {
+                rune::Color::TRANSPARENT
+            })
+        } else {
+            choice
+        };
+        choice
+            .h(self.height())
+            .focus_selected(self.selected)
+            .opacity(if self.enabled { 1. } else { 0.55 })
+            .disabled(!self.enabled)
+            .focusable(self.enabled)
+    }
+
+    fn activate(&self, s: &mut Workspace, tx: &mut Tx, owner: &Draft, kind: Kind) {
+        let l = live(s);
+        if self.enabled
+            && Draft::current(l).as_ref() == Some(owner)
+            && l.composer
+                .menu
+                .as_ref()
+                .is_some_and(|m| m.kind == kind && &m.owner == owner)
+        {
+            close(s);
+            (self.press)(s, tx);
+        }
+    }
+}
+
+fn target_button(glyph: &'static Icon, value: &str, k: &Kit) -> El {
+    let control = row()
+        .min_w(0.)
+        .max_w(158.)
+        .shrink()
+        .h(28.)
+        .px(8.)
+        .gap(5.)
+        .center_y()
+        .radius(6.)
+        .fill(rune::Color::TRANSPARENT)
+        .child(icon(glyph, 14.).color(k.c.icon_muted).a11y_hidden())
+        .child(
+            text(value)
+                .font(k.ty.small_medium)
+                .color(k.c.text_muted)
+                .min_w(0.)
+                .shrink()
+                .truncate_middle(),
+        );
+    let kind = Kind::Target;
+    k.interactive(control)
+        .role("button")
+        .label(kind.label())
+        .a11y_value(value)
+        .help(format!("{}: {value}", kind.label()))
+        .focusable(true)
+        .focus_ring(1.5, 0., k.c.border_focus)
+        .key(kind.anchor())
+        .on_press(move |s| open(s, kind))
+}
+
+fn target_chip(s: &Workspace, k: &Kit) -> Option<El> {
+    let l = live(s);
+    let draft = Draft::current(l)?;
+    if let Some(pending) = &l.remote.ssh_switch {
+        let label = format!("Opening {}…", pending.name());
+        return Some(
+            target_button(&ui::SERVER, &label, k)
+                .label("Cancel target switch")
+                .help(format!("{label} Click to cancel"))
+                .on_press(crate::remote::ssh_target::cancel),
+        );
+    }
+    let checkout = draft.checkout(l);
+    let switching = draft.project(l).is_some_and(|project| {
+        l.app
+            .services
+            .busy(&caelum_core::application::Task::SwitchBranch {
+                project: project.into(),
+                branch: String::new(),
+            })
+    });
+    let value = if switching {
+        "Switching…".to_owned()
+    } else if let Some(remote) = checkout {
+        let kind = if remote.ssh_machine_id().is_some() {
+            "SSH"
+        } else {
+            "VM"
+        };
+        format!("{kind} · {}", remote.title())
+    } else {
+        "Local".to_owned()
+    };
+    let glyph = if checkout.is_some() {
+        &ui::SERVER
+    } else {
+        &COMPUTER
+    };
+    let target = target_button(glyph, &value, k).expanded(
+        l.composer
+            .menu
+            .as_ref()
+            .is_some_and(|m| m.kind == Kind::Target),
     );
-}
-
-fn chip(kind: Kind, glyph: &'static Icon, value: &str, k: &Kit) -> El {
-    let w = (rune::text::measure(value, &[], k.ty.small_medium, None).0 + 36.).clamp(42., 158.);
-    k.interactive(
-        row()
-            .w(w)
-            .min_w(0.)
-            .shrink()
-            .h(28.)
-            .px(8.)
-            .gap(5.)
-            .center_y()
-            .radius(6.)
-            .fill(rune::Color::TRANSPARENT)
-            .child(icon(glyph, 13.).color(k.c.icon_muted).a11y_hidden())
-            .child(
-                text(value)
-                    .font(k.ty.small_medium)
-                    .color(k.c.text_muted)
-                    .min_w(0.)
-                    .truncate(),
-            ),
+    let mut context = match &draft {
+        _ if switching => return Some(target),
+        Draft::Session(i) => {
+            let location = crate::checkouts::session_location(l, &l.app.sessions[*i]);
+            match checkout {
+                Some(remote) if remote.ssh_machine_id().is_some() => format!("SSH · {location}"),
+                Some(_) => location,
+                None => format!("Local machine\n{location}"),
+            }
+        }
+        Draft::Boat(..) => crate::checkouts::vm_location(&l.app, checkout?),
+        Draft::Home(_) => value,
+    };
+    if let Some(branch) = targets::branch(l, &draft) {
+        context.push_str(" · ");
+        context.push_str(branch);
+    }
+    Some(
+        target
+            .a11y_value(&context)
+            .help(format!("{context}\nChoose a machine, branch or worktree")),
     )
-    .role("button")
-    .label(kind.label())
-    .a11y_value(value)
-    .help(format!("{}: {value}", kind.label()))
-    .focusable(true)
-    .focus_ring(1.5, 0., k.c.border_focus)
-    .key(kind.anchor())
-    .on_press(move |s| open(s, kind))
 }
 
-pub(crate) fn toolbar(s: &Workspace, k: &Kit, actions: El) -> El {
-    let width = rune::memo::window_layout("composer-controls").map_or(600., |r| r[2]);
-    let actions_width = rune::memo::window_layout("composer-submit-actions").map_or(72., |r| r[2]);
+pub(crate) fn toolbar(s: &Workspace, k: &Kit, actions: El, status: Option<El>) -> El {
     let tools = row()
         .min_w(0.)
+        .shrink()
         .center_y()
         .gap(4.)
         .child(
@@ -307,33 +362,33 @@ pub(crate) fn toolbar(s: &Workspace, k: &Kit, actions: El) -> El {
                 .radius(16.)
                 .key("composer-add"),
         )
-        .child(crate::models::agent_trigger(s, k));
+        .child(crate::models::agent_trigger(s, k))
+        .children(target_chip(s, k));
     let submit = row()
         .min_w(0.)
         .shrink()
         .center_y()
         .justify_end()
         .gap(6.)
-        .child(crate::models::pill(s, k))
+        .child(crate::models::pill(s, k, status))
         .child(
             row()
                 .key("composer-submit-actions")
                 .center_y()
                 .child(actions),
         );
-    if width < actions_width + 250. {
-        col().gap(4.).child(tools).child(submit.w_full())
-    } else {
-        row()
-            .center_y()
-            .gap(6.)
-            .child(tools)
-            .child(el().grow(1.).min_w(0.))
-            .child(submit)
-    }
-    .key("composer-controls")
-    .w_full()
-    .min_w(0.)
+    // The spacer has a gap on each side: leave 6pt total before wrapping the groups.
+    row()
+        .key("composer-controls")
+        .w_full()
+        .min_w(0.)
+        .flex_wrap()
+        .gaps(4., 3.)
+        .center_y()
+        .justify_end()
+        .child(tools)
+        .child(rune::el().grow(1.).min_w(0.))
+        .child(submit)
 }
 
 pub(crate) fn dock(
@@ -341,58 +396,35 @@ pub(crate) fn dock(
     k: &Kit,
     card: El,
     padding: Option<f32>,
-    status: Option<El>,
     layers: &mut Vec<El>,
 ) -> El {
     let l = live(s);
     let Some(draft) = Draft::current(l) else {
         return card;
     };
-    let vm = draft.checkout(l);
-    let left = row()
-        .min_w(0.)
-        .shrink()
-        .center_y()
-        .gap(5.)
-        .children(draft.project(l).map(|_| {
-            chip(
-                Kind::Branch,
-                &ui::BRANCH,
-                targets::branch(l, &draft).unwrap_or("No branch"),
-                k,
-            )
-        }));
-    let right = row()
-        .min_w(0.)
-        .shrink()
-        .center_y()
-        .justify_end()
-        .gap(5.)
-        .child(chip(
-            Kind::Target,
-            if vm.is_some() {
-                &ui::SERVER
-            } else {
-                &ui::TERMINAL
-            },
-            vm.map_or("Local", Checkout::title),
-            k,
-        ))
-        .children(status);
-    let bottom = row()
-        .key("composer-bottom-rail")
+    let branch_error = draft
+        .project(l)
+        .map(|project| caelum_core::application::Task::SwitchBranch {
+            project: project.into(),
+            branch: String::new(),
+        })
+        .as_ref()
+        .and_then(|task| l.app.services.error(task));
+    menu::popup(s, k, &draft, layers);
+    let stack = col()
         .w_full()
         .min_w(0.)
-        .px(4.)
-        .center_y()
         .gap(6.)
-        .child(left)
-        .child(el().grow(1.).min_w(0.))
-        .child(right);
-    popup(s, k, &draft, layers);
-    let stack = col().w_full().min_w(0.).gap(6.).child(card).child(bottom);
+        .child(card)
+        .children(branch_error.map(|error| {
+            ui::caption(error, k)
+                .color(k.c.danger.fg)
+                .wrap()
+                .px(4.)
+                .key("composer-branch-error")
+        }));
     if let Some(p) = padding {
-        stack.max_w(840.).px(p).pb(12.)
+        stack.max_w(crate::theme::READING_WIDTH).px(p).pb(18.)
     } else {
         stack
     }

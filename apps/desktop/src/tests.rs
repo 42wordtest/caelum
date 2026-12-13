@@ -2,6 +2,7 @@ use rune::{Env, Key, KeyEvent, Mods, Runtime, runtime::ElementInfo};
 
 use super::{Workspace, spec};
 
+mod appearance;
 mod approval_rules;
 mod attention;
 mod auto_resume;
@@ -11,13 +12,16 @@ mod context;
 mod context_breakdown;
 mod conversation_controls;
 mod conversations;
+mod copy_feedback;
 mod diagrams;
 mod files;
 mod home;
 mod layout;
 mod lifecycle;
+mod message_actions;
 mod models;
 mod navigation;
+mod new_thread;
 mod paste_hydration;
 mod provider_errors;
 mod providers;
@@ -30,13 +34,16 @@ mod session_feed;
 mod sessions;
 mod settings;
 mod smoke;
+mod starters;
 mod subagents;
+mod tabs;
 mod task_rail;
+mod terminal;
 mod tools;
 mod transcript;
 mod turn_browser;
 mod turn_latency;
-#[cfg(target_os = "macos")]
+mod turn_summary;
 mod typography;
 mod updates;
 mod worktrees;
@@ -51,7 +58,7 @@ fn runtime(size: (f32, f32)) -> Runtime<Workspace> {
     rt
 }
 
-fn advance(rt: &mut Runtime<Workspace>, seconds: f64) {
+pub(crate) fn advance(rt: &mut Runtime<Workspace>, seconds: f64) {
     for _ in 0..(seconds * 60.0).ceil() as usize {
         rt.frame(1.0 / 60.0);
         if let Some(focused) = crate::live::presented_focus(rt) {
@@ -60,14 +67,14 @@ fn advance(rt: &mut Runtime<Workspace>, seconds: f64) {
     }
 }
 
-fn element(rt: &Runtime<Workspace>, key: &str) -> ElementInfo {
+pub(crate) fn element(rt: &Runtime<Workspace>, key: &str) -> ElementInfo {
     rt.elements()
         .into_iter()
         .find(|e| e.key.as_deref() == Some(key) && !e.exiting)
         .unwrap_or_else(|| panic!("missing {key}"))
 }
 
-fn click(rt: &mut Runtime<Workspace>, key: &str) {
+pub(crate) fn click(rt: &mut Runtime<Workspace>, key: &str) {
     let (x, y) = rt.find(key).unwrap_or_else(|| panic!("missing {key}"));
     rt.pointer_move(x, y);
     rt.pointer_down(x, y);
@@ -75,19 +82,19 @@ fn click(rt: &mut Runtime<Workspace>, key: &str) {
     advance(rt, 0.1);
 }
 
-fn reveal(rt: &mut Runtime<Workspace>, key: &str) {
+pub(crate) fn reveal(rt: &mut Runtime<Workspace>, key: &str) {
     rt.update(|_, tx| tx.scroll_into_view(key));
     advance(rt, 0.2);
     let row = element(rt, key);
     assert!(row.visible[3] >= row.rect[3] - 1.0, "{row:?}");
 }
 
-fn key(rt: &mut Runtime<Workspace>, key: Key, mods: Mods) {
+pub(crate) fn key(rt: &mut Runtime<Workspace>, key: Key, mods: Mods) {
     rt.key(KeyEvent { key, mods });
     rt.frame(1.0 / 60.0);
 }
 
-fn fill(rt: &mut Runtime<Workspace>, field: &str, value: &str) {
+pub(crate) fn fill(rt: &mut Runtime<Workspace>, field: &str, value: &str) {
     click(rt, field);
     key(
         rt,
@@ -99,6 +106,30 @@ fn fill(rt: &mut Runtime<Workspace>, field: &str, value: &str) {
     );
     rt.paste(value);
     advance(rt, 0.1);
+}
+
+fn search_settings(rt: &mut Runtime<Workspace>, query: &str) {
+    key(
+        rt,
+        Key::Command('f'),
+        Mods {
+            cmd: true,
+            ..Default::default()
+        },
+    );
+    advance(rt, 0.2);
+    assert!(element(rt, "settings-search").focused);
+    rt.paste(query);
+    advance(rt, 0.2);
+}
+
+fn show_launcher(rt: &mut Runtime<Workspace>) {
+    rt.update(|s, _| crate::panels::open_launcher(s));
+    advance(rt, 0.25);
+}
+
+fn launch_key(path: &str) -> String {
+    crate::code_view::source_key(path, "launch")
 }
 
 fn secondary(rt: &mut Runtime<Workspace>, target: &str) {
@@ -142,13 +173,15 @@ fn choose_context(rt: &mut Runtime<Workspace>, label: &str) {
     assert!(!crate::context::is_open(&rt.state));
 }
 
-fn design_runtime(scene: &str, size: (f32, f32)) -> Runtime<Workspace> {
+pub(crate) fn design_runtime(scene: &str, size: (f32, f32)) -> Runtime<Workspace> {
     let app = spec();
     let mut state = crate::evaluation::design();
     if !crate::home::scene(&mut state, scene) {
         crate::evaluation::scene(&mut state, scene);
     }
-    let mut rt = Runtime::new(state, app.view, size, Env::new(true, 1.0));
+    // Match the desktop's font metrics even when the host has no Inter or OpenMono.
+    let text = rune::text::TextSystem::new(app.fonts, app.families);
+    let mut rt = Runtime::with_text(state, app.view, size, Env::new(true, 1.0), text);
     rt.poll = app.poll;
     rt.on_key = app.on_key;
     advance(&mut rt, 0.4);

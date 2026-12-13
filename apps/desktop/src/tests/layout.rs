@@ -1,51 +1,278 @@
 use super::*;
 
 #[test]
-fn separate_projects_and_sessions_scroll_independently_with_compact_rows() {
-    for size in [(800.0, 620.0), (1280.0, 1000.0)] {
-        let mut rt = design_runtime("sidebar-projects", size);
-        let projects = element(&rt, "projects-scroll");
-        let sessions = element(&rt, "sidebar-scroll");
-        assert!(projects.visible[3] >= 64.0, "{projects:?}");
-        assert!(sessions.visible[3] >= 80.0, "{sessions:?}");
-        assert!(projects.rect[1] + projects.rect[3] < element(&rt, "sessions-heading").rect[1]);
-        let owner = rt.state.live.as_ref().unwrap().app.selected;
-        let first = crate::code_view::source_key("/projects/caelum", "project");
-        assert!(rt.accessibility_action(&first, rune::accesskit::Action::Focus, None));
-        for _ in 0..3 {
-            key(&mut rt, Key::Down, Mods::default());
-        }
+fn resizing_with_an_inspector_keeps_one_navigation_surface() {
+    let mut rt = design_runtime("messages", (1280., 900.));
+    choose_workspace_action(&mut rt, "View local changes");
+    for width in [1039., 1040., 1060., 800.] {
+        rt.set_viewport((width, 900.), 1.);
         advance(&mut rt, 0.3);
-        let last = element(
-            &rt,
-            &crate::code_view::source_key("/projects/tools", "project"),
-        );
-        assert!(last.focused && last.visible[3] >= 31.0, "{last:?}");
-        assert_eq!(rt.state.live.as_ref().unwrap().app.selected, owner);
-        assert_eq!(element(&rt, "sidebar-scroll").scrolled, sessions.scrolled);
+        assert!(element(&rt, "main-pane").visible[2] >= 400.0, "{width}pt");
+        for _ in 0..4 {
+            rt.frame(1. / 60.);
+            let elements = rt.elements();
+            for destination in ["Home", "Overview"] {
+                let controls: Vec<_> = elements
+                    .iter()
+                    .filter(|e| {
+                        !e.exiting
+                            && e.focusable
+                            && matches!(e.role, "button" | "tab" | "link")
+                            && e.visible[2] > 0.
+                            && e.visible[3] > 0.
+                            && e.label.as_deref() == Some(destination)
+                    })
+                    .map(|e| &e.path)
+                    .collect();
+                assert_eq!(
+                    controls.len(),
+                    1,
+                    "{destination} at {width}pt: {controls:?}"
+                );
+            }
+        }
+    }
+    click(&mut rt, "sidebar-toggle");
+    advance(&mut rt, 0.3);
+    assert!(rt.state.compact_sidebar.is_peeking());
+    assert!(element(&rt, "nav-home").path.contains("sidebar-navigation"));
+    assert_eq!(
+        element(&rt, "sidebar-toggle").label.as_deref(),
+        Some("Hide sidebar")
+    );
+    click(&mut rt, "sidebar-toggle");
+    advance(&mut rt, 0.3);
+    assert!(!rt.state.compact_sidebar.is_peeking());
+    assert!(element(&rt, "nav-home").path.contains("workspace-titlebar"));
+    click(&mut rt, "close-inspector");
+    advance(&mut rt, 0.3);
+    assert!(rt.find("sidebar-navigation").is_some());
+    click(&mut rt, "sidebar-toggle");
+    advance(&mut rt, 0.3);
+    for (key, screen) in [
+        ("nav-home", crate::panels::Screen::Home),
+        ("nav-overview", crate::panels::Screen::Overview),
+    ] {
+        let button = element(&rt, key);
+        assert!(button.path.contains("workspace-titlebar") && button.visible[2] >= 28.0);
+        click(&mut rt, key);
+        assert_eq!(crate::live::live(&rt.state).panels.screen, screen);
+        assert!(!rt.state.sidebar.is_open());
+    }
+}
+
+#[test]
+fn overview_borrows_the_canvas_and_returns_the_saved_docks() {
+    use crate::{
+        live::live,
+        panels::{self, Screen},
+    };
+    let mut rt = design_runtime("vercel-workspace", (1440., 950.));
+    rt.update(|s, _| {
+        s.inspector.set_width(316.);
+        panels::show(s, Screen::Changes);
+    });
+    advance(&mut rt, 0.4);
+    assert!(live(&rt.state).panels.terminal.is_open());
+    click(&mut rt, "nav-overview");
+    advance(&mut rt, 0.4);
+    assert!(!rt.state.sidebar_visible());
+    assert!(rt.find("terminal-column").is_none());
+    assert!(rt.find("inspector-panel").is_none());
+    rt.update(|s, _| panels::show(s, Screen::Files));
+    advance(&mut rt, 0.4);
+    assert!(rt.find("file-search").is_some());
+    key(&mut rt, Key::Escape, Mods::default());
+    advance(&mut rt, 0.5);
+    assert_eq!(live(&rt.state).panels.screen, Screen::Conversation);
+    assert_eq!(live(&rt.state).panels.inspector, Screen::Changes);
+    assert!(rt.state.inspector.is_open());
+    assert_eq!(rt.state.inspector.width(), 316.);
+    assert!(rt.state.sidebar_visible());
+    assert!(rt.find("terminal-column").is_some());
+}
+
+#[test]
+fn reopening_the_sidebar_gives_overview_its_own_resizable_column() {
+    for (size, open) in [((800., 620.), false), ((1280., 1000.), true)] {
+        let mut rt = design_runtime("session-feed", size);
+        rt.update(|s, _| {
+            s.sidebar.set_width(300.);
+            s.sidebar.set_open(open);
+        });
+        advance(&mut rt, 0.4);
         click(&mut rt, "nav-overview");
-        advance(&mut rt, 0.2);
-        click(&mut rt, "overview-tab-prs");
-        advance(&mut rt, 0.2);
-        let pr_key = crate::code_view::source_key(
-            "https://github.com/caelurium/caelum/pull/106",
-            "pull-request",
+        advance(&mut rt, 0.4);
+        assert!(!rt.state.sidebar_visible());
+        click(&mut rt, "sidebar-toggle");
+        advance(&mut rt, 0.4);
+        assert_eq!(element(&rt, "sidebar-pane").rect[2], 300.);
+        let (x, y) = rt.find("sidebar-grip").unwrap();
+        rt.pointer_down(x, y);
+        rt.pointer_move(x - 40., y);
+        rt.pointer_up(x - 40., y);
+        advance(&mut rt, 0.4);
+        assert_eq!(element(&rt, "sidebar-pane").rect[2], 260.);
+        assert_eq!(element(&rt, "conversation-overview").rect[0], 260.);
+        assert!(element(&rt, "overview-requests").visible[0] >= 260.);
+        let draft = if open {
+            click(&mut rt, "sidebar-toggle");
+            advance(&mut rt, 0.4);
+            click(&mut rt, "overview-back");
+            "live-draft-0"
+        } else {
+            click(&mut rt, "live-session-3");
+            "live-draft-3"
+        };
+        advance(&mut rt, 0.4);
+        assert_eq!(rt.state.sidebar_visible(), open);
+        assert_eq!(rt.state.sidebar.width(), 300.);
+        assert!(element(&rt, draft).focused);
+    }
+}
+
+#[test]
+fn reopening_the_inspector_does_not_reopen_a_temporary_sidebar() {
+    for docked in [false, true] {
+        let mut rt = design_runtime("changes-statuses", (800., 620.));
+        rt.update(|s, _| {
+            s.sidebar.set_open(docked);
+            s.sidebar.set_width(310.);
+        });
+        assert!(rt.find("close-inspector").is_some());
+        click(&mut rt, "sidebar-toggle");
+        advance(&mut rt, 0.3);
+        assert!(rt.find("live-session-0").is_some());
+        let toggle = Mods {
+            cmd: true,
+            alt: true,
+            ..Default::default()
+        };
+        key(&mut rt, Key::Command('i'), toggle);
+        advance(&mut rt, 0.3);
+        assert_eq!(rt.find("live-session-0").is_some(), docked);
+        key(&mut rt, Key::Command('i'), toggle);
+        advance(&mut rt, 0.3);
+        assert!(rt.find("live-session-0").is_none());
+        assert_eq!(rt.state.sidebar.is_open(), docked);
+        assert_eq!(rt.state.sidebar.width(), 310.);
+    }
+}
+
+#[test]
+fn translucent_sidebar_follows_the_open_pane_only_on_macos() {
+    let mut rt = design_runtime("messages", (800., 620.));
+    assert!(rt.system_materials().is_empty());
+    let opaque = element(&rt, "shell").fill;
+    assert_eq!(opaque.a, 1.0);
+    choose_workspace_action(&mut rt, "Settings…");
+    advance(&mut rt, 0.3);
+    reveal(&mut rt, "translucent-sidebar-switch");
+    click(&mut rt, "translucent-sidebar-switch");
+    key(&mut rt, Key::Escape, Mods::default());
+    advance(&mut rt, 0.4);
+    if cfg!(target_os = "macos") {
+        assert_eq!(element(&rt, "shell").fill.a, 0.0);
+        assert_eq!(element(&rt, "main-pane").fill.a, 1.0);
+        let pane = element(&rt, "sidebar-pane").rect;
+        let draws = rt.system_materials();
+        assert_eq!(draws.len(), 1);
+        assert_eq!(draws[0].material, rune::SystemMaterial::Sidebar);
+        let (bounds, _) = draws[0].points(rt.window_scale());
+        assert!((bounds[0] - f64::from(pane[0])).abs() < 1.0);
+        assert!((bounds[2] - f64::from(pane[2])).abs() < 1.0);
+        assert!(bounds[1] >= f64::from(crate::ui::TITLEBAR_HEIGHT) - 1.0);
+    } else {
+        assert!(rt.system_materials().is_empty());
+    }
+    click(&mut rt, "sidebar-toggle");
+    advance(&mut rt, 0.4);
+    assert!(rt.system_materials().is_empty());
+    assert_eq!(element(&rt, "shell").fill, opaque);
+}
+
+#[test]
+fn project_sidebar_keeps_groups_and_on_demand_search_reachable_at_compact_and_wide() {
+    for size in [(800.0, 620.0), (1280.0, 1000.0)] {
+        let mut rt = design_runtime("session-feed", size);
+        assert!(rt.find("sidebar-navigation").is_some());
+        assert!(rt.find("nav-overview").is_some());
+        assert!(rt.find("nav-pull-requests").is_some());
+        assert!(element(&rt, "sidebar-scroll").visible[3] >= 80.0);
+        assert!(rt.elements().iter().any(|e| {
+            !e.exiting
+                && e.key
+                    .as_deref()
+                    .is_some_and(|key| key.starts_with("thread-group-"))
+        }));
+        let row = element(&rt, "live-session-0");
+        assert!(
+            row.rect[3] <= crate::live::SESSION_ROW_HEIGHT + 1.0,
+            "{row:?}"
         );
-        reveal(&mut rt, &pr_key);
-        click(&mut rt, &pr_key);
-        advance(&mut rt, 0.2);
-        assert_eq!(
-            rt.state
-                .live
-                .as_ref()
-                .unwrap()
-                .panels
-                .review
-                .as_ref()
-                .unwrap()
-                .1,
-            "https://github.com/caelurium/caelum/pull/106"
+        assert!(rt.find("session-search").is_none());
+        click(&mut rt, "search-sessions");
+        assert!(element(&rt, "session-search").focused);
+        fill(&mut rt, "session-search", "no result");
+        assert!(
+            rt.elements()
+                .iter()
+                .any(|e| e.text.as_deref() == Some("No matching sessions"))
         );
+        key(&mut rt, Key::Escape, Mods::default());
+        advance(&mut rt, 0.2);
+        assert!(rt.find("live-session-0").is_some());
+        assert!(rt.find("session-search").is_none());
+        key(
+            &mut rt,
+            Key::Command('f'),
+            Mods {
+                cmd: true,
+                ..Default::default()
+            },
+        );
+        advance(&mut rt, 0.2);
+        assert!(element(&rt, "session-search").focused);
+        key(&mut rt, Key::Escape, Mods::default());
+        advance(&mut rt, 0.2);
+        let group = "thread-group-project-/projects/rune";
+        click(&mut rt, group);
+        assert_eq!(element(&rt, group).expanded, Some(false));
+        assert!(rt.find("live-session-3").is_none());
+        click(&mut rt, "search-sessions");
+        fill(&mut rt, "session-search", "focus");
+        assert!(rt.find("live-session-3").is_some());
+        assert!(rt.find(group).is_none());
+        key(&mut rt, Key::Escape, Mods::default());
+        advance(&mut rt, 0.2);
+        assert_eq!(element(&rt, group).expanded, Some(false));
+        click(&mut rt, "live-session-4");
+        key(&mut rt, Key::Up, Mods::default());
+        advance(&mut rt, 0.2);
+        assert!(element(&rt, group).focused);
+        key(&mut rt, Key::Right, Mods::default());
+        advance(&mut rt, 0.2);
+        assert_eq!(element(&rt, group).expanded, Some(true));
+        assert!(element(&rt, "live-session-3").focused);
+        assert_eq!(crate::live::live(&rt.state).app.selected, Some(4));
+        key(&mut rt, Key::Left, Mods::default());
+        advance(&mut rt, 0.2);
+        assert_eq!(element(&rt, group).expanded, Some(false));
+        assert!(element(&rt, "live-session-4").item_selected);
+        key(&mut rt, Key::Right, Mods::default());
+        advance(&mut rt, 0.2);
+        click(&mut rt, "live-session-3");
+        click(&mut rt, "search-sessions");
+        key(&mut rt, Key::Escape, Mods::default());
+        advance(&mut rt, 0.2);
+        assert!(element(&rt, "live-session-3").focused);
+        key(&mut rt, Key::Left, Mods::default());
+        advance(&mut rt, 0.2);
+        assert_eq!(element(&rt, group).expanded, Some(false));
+        assert!(element(&rt, group).focused);
+        key(&mut rt, Key::Enter, Mods::default());
+        advance(&mut rt, 0.2);
+        assert_eq!(element(&rt, group).expanded, Some(true));
     }
 }
 
@@ -111,7 +338,7 @@ fn compact_live_inspector_and_modals_preserve_the_composer_and_focus() {
     }
     click(&mut rt, "close-inspector");
     advance(&mut rt, 0.5);
-    for screen in ["nav-worktrees", "Settings…", "session-actions-0"] {
+    for screen in ["Settings…", "session-actions-0"] {
         if screen == "Settings…" {
             choose_workspace_action(&mut rt, screen);
         } else {
@@ -122,7 +349,7 @@ fn compact_live_inspector_and_modals_preserve_the_composer_and_focus() {
             if screen == "session-actions-0" {
                 "session-menu"
             } else if screen == "Settings…" {
-                "workspace-route"
+                "settings-page"
             } else {
                 "workspace-dialog"
             },
@@ -158,6 +385,26 @@ fn compact_live_inspector_and_modals_preserve_the_composer_and_focus() {
     assert_eq!(
         rt.state.live.as_ref().unwrap().drafts[0].text,
         "Keep this compact draft"
+    );
+}
+
+#[test]
+fn wide_overlays_clamp_to_narrow_windows() {
+    let mut rt = live_runtime_size((600.0, 620.0));
+    rt.update(|s, _| crate::palette::open(s));
+    advance(&mut rt, 0.2);
+    let dialog = element(&rt, "workspace-dialog");
+    assert!(
+        dialog.rect[2] <= 600.0 - 24.0 + 0.5,
+        "palette overflowed: {dialog:?}"
+    );
+    assert!(
+        dialog
+            .rect
+            .into_iter()
+            .zip(dialog.visible)
+            .all(|(a, b)| (a - b).abs() < 1.0),
+        "palette clipped: {dialog:?}"
     );
 }
 
@@ -206,4 +453,44 @@ fn two_thousand_entries_and_six_streams_keep_the_native_tree_bounded() {
         rt.state.live.as_ref().unwrap().drafts[0].text,
         "Draft remains editable while six sessions stream"
     );
+}
+
+#[test]
+fn sidebar_owns_navigation_and_tabs_align_with_the_main_pane() {
+    let mut rt = live_runtime_size((1039.0, 800.0));
+    for width in [800.0, 1040.0, 1280.0] {
+        rt.set_viewport((width, 800.0), 1.0);
+        advance(&mut rt, 0.4);
+        let navigation = element(&rt, "sidebar-navigation");
+        let titlebar = element(&rt, "workspace-titlebar");
+        assert!(navigation.rect[1] >= titlebar.rect[3] - 1.0, "{width}");
+        let main = element(&rt, "main-pane");
+        let tabs = element(&rt, "workspace-titlebar-tabs");
+        assert!((tabs.rect[0] - main.rect[0]).abs() < 10., "{width}");
+        assert!(navigation.rect[0] + navigation.rect[2] <= main.rect[0]);
+    }
+    for screen in [crate::panels::Screen::Files, crate::panels::Screen::Changes] {
+        rt.update(|s, _| crate::panels::show(s, screen));
+        advance(&mut rt, 0.4);
+        assert!(element(&rt, "nav-overview").visible[2] >= 120.0);
+        let titlebar = element(&rt, "workspace-titlebar");
+        assert!(
+            element(&rt, "sidebar-navigation").rect[1] >= titlebar.rect[3] - 1.0,
+            "{screen:?}"
+        );
+    }
+    rt.set_viewport((800.0, 620.0), 1.0);
+    advance(&mut rt, 0.4);
+    assert!(rt.find("activity-rail").is_none());
+    assert!(
+        element(&rt, "nav-overview")
+            .path
+            .contains("workspace-titlebar")
+    );
+    click(&mut rt, "sidebar-toggle");
+    advance(&mut rt, 0.4);
+    assert!(rt.find("sidebar-navigation").is_some());
+    assert!(rt.find("nav-home").is_some());
+    assert!(rt.find("nav-overview").is_some());
+    assert!(rt.find("nav-settings").is_some());
 }

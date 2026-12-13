@@ -47,22 +47,25 @@ fn route_header_centres_page_back_and_detail_close_with_the_title() {
 
 #[test]
 fn routed_pages_and_details_use_theme_surfaces_rules_and_ink() {
-    for family in ["caelum", "vercel"] {
-        let scene = if family == "vercel" {
-            "vercel-worktrees"
-        } else {
-            "worktrees"
-        };
-        for dark in [false, true] {
-            let mut rt = design_runtime(scene, (1280., 1000.));
-            let mode = if dark { "dark" } else { "light" };
-            rt.update(|s, _| {
-                let p = &mut live_mut(s).app.preferences;
-                p.theme = mode.into();
-                p.theme_family = family.into();
-                p.accent_color = "theme".into();
+    for (light_family, dark_family) in [("caelum", "vercel"), ("vercel", "caelum")] {
+        let mut rt = design_runtime("worktrees", (1280., 1000.));
+        let mut detail = design_runtime("sidebar-worktrees-vercel", (1280., 1000.));
+        detail.update(|s, _| panels::open_detail(live_mut(s), Screen::Worktrees));
+        for runtime in [&mut rt, &mut detail] {
+            runtime.update(|s, _| {
+                let prefs = &mut live_mut(s).app.preferences;
+                prefs.set_theme_family_for(false, light_family);
+                prefs.set_theme_family_for(true, dark_family);
+                prefs.accent_color = "theme".into();
             });
-            advance(&mut rt, 1.2);
+        }
+        for dark in [false, true] {
+            let mode = if dark { "dark" } else { "light" };
+            let family = if dark { dark_family } else { light_family };
+            for runtime in [&mut rt, &mut detail] {
+                runtime.update(|s, _| live_mut(s).app.preferences.theme = mode.into());
+                advance(runtime, 1.2);
+            }
             let k = crate::theme::appearance(dark, family, "theme");
             let rule = if family == "vercel" {
                 k.alpha(k.c.text_base, 0.12)
@@ -93,15 +96,6 @@ fn routed_pages_and_details_use_theme_surfaces_rules_and_ink() {
                 "{family} {mode} page control ink"
             );
 
-            let mut detail = design_runtime("sidebar-worktrees-vercel", (1280., 1000.));
-            detail.update(|s, _| {
-                panels::open_detail(live_mut(s), Screen::Worktrees);
-                let p = &mut live_mut(s).app.preferences;
-                p.theme = mode.into();
-                p.theme_family = family.into();
-                p.accent_color = "theme".into();
-            });
-            advance(&mut detail, 1.2);
             let panel = element(&detail, "workspace-route");
             let expected = if family == "vercel" {
                 crate::panels::inspector_surface(&k)
@@ -160,6 +154,21 @@ fn vercel_timeline_docks_on_the_shell_and_becomes_a_page_when_narrow() {
 }
 
 #[test]
+fn escape_closes_timeline_after_editing_without_stopping_the_turn() {
+    let mut rt = design_runtime("timeline", (1280., 1000.));
+    rt.update(|s, _| {
+        let session = &mut live_mut(s).app.sessions[0];
+        session.conversation.set_working(true);
+    });
+    fill(&mut rt, "live-draft-0", "Keep this draft");
+    key(&mut rt, Key::Escape, Mods::default());
+    let l = live(&rt.state);
+    assert!(l.panels.overlay().is_none());
+    assert!(!l.app.sessions[0].stopping());
+    assert_eq!(l.drafts[0].text, "Keep this draft");
+}
+
+#[test]
 fn page_back_keeps_its_home_vm_or_review_origin() {
     for (scene, base) in [
         ("home", Screen::Home),
@@ -187,7 +196,7 @@ fn page_back_keeps_its_home_vm_or_review_origin() {
 }
 
 #[test]
-fn temporary_reader_keeps_draft_and_open_or_closed_inspector_across_resize() {
+fn temporary_detail_keeps_draft_and_open_or_closed_inspector_across_resize() {
     for previous in [None, Some(Screen::Files), Some(Screen::Changes)] {
         let mut rt = design_runtime("shells", (1280., 900.));
         if let Some(previous) = previous {
@@ -198,7 +207,8 @@ fn temporary_reader_keeps_draft_and_open_or_closed_inspector_across_resize() {
             l.drafts[0].replace_text("Continue drafting");
             l.drafts[0].set_selection(2, 7);
         });
-        click(&mut rt, "view-shell-output");
+        rt.update(|s, _| panels::open_detail(live_mut(s), Screen::Worktrees));
+        advance(&mut rt, 0.2);
         let initial = live(&rt.state).panels.route_id();
         assert!(initial.is_some());
         assert_eq!(element(&rt, "workspace-route").role, "region");
@@ -213,7 +223,7 @@ fn temporary_reader_keeps_draft_and_open_or_closed_inspector_across_resize() {
             element(&rt, "workspace-back").label.as_deref(),
             Some("Back")
         );
-        rt.update(|s, _| crate::shells::open(s, 0, "shell_fixture".into()));
+        rt.update(|s, _| panels::open_detail(live_mut(s), Screen::Worktrees));
         advance(&mut rt, 0.3);
         click(&mut rt, "workspace-back");
         assert!(live(&rt.state).panels.route_id().is_none());
@@ -236,7 +246,7 @@ fn a_page_can_return_to_a_split_owned_detail_and_a_picker_closes_first() {
     rt.update(|s, _| crate::split::open_session(s, 1, SplitOrientation::Horizontal));
     advance(&mut rt, 0.3);
     fill(&mut rt, "live-draft-1", "Secondary draft");
-    rt.update(|s, _| crate::shells::open(s, 0, "shell_fixture".into()));
+    rt.update(|s, _| panels::open_detail(live_mut(s), Screen::Worktrees));
     advance(&mut rt, 0.2);
     let reader = live(&rt.state).panels.route_id();
     assert!(element(&rt, "split-secondary-pane").visible[2] > 0.);

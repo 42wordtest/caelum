@@ -3,7 +3,14 @@ use crate::application::{inbox::Mutation, Command, Provider};
 
 impl Workspace {
     pub fn resume_queue(&mut self, index: usize) {
-        self.sessions[index].queue_paused = false;
+        self.sessions[index].queue_state = super::QueueState::Active;
+        self.resume_queue_inner(index);
+    }
+
+    pub(super) fn resume_queue_inner(&mut self, index: usize) {
+        if self.sessions[index].queue_state.is_paused() {
+            self.sessions[index].queue_state = super::QueueState::Active;
+        }
         self.sessions[index].error = None;
         if !self.sessions[index].loaded() || self.sessions[index].disconnected {
             self.refresh(index);
@@ -56,11 +63,8 @@ impl Workspace {
         else {
             return;
         };
-        let text = item.text.clone();
-        let request = self.request(
-            Command::Enqueue(key, id.into(), text),
-            Pending::Enqueue(index, id.into()),
-        );
+        let command = Command::Enqueue(key, id.into(), item.text.clone(), item.skills.clone());
+        let request = self.request(command, Pending::Enqueue(index, id.into()));
         self.sessions[index]
             .inbox
             .start_mutation(id, request, Mutation::Enqueue);
@@ -101,7 +105,7 @@ impl Workspace {
             return;
         }
         let session = &mut self.sessions[index];
-        if !session.queue_paused
+        if !session.queue_paused()
             && session.inbox.items.is_empty()
             && session.can_send()
             && !session.queue.is_empty()

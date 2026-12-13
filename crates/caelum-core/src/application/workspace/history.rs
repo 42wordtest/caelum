@@ -151,7 +151,17 @@ impl Workspace {
         let session = &mut self.sessions[index];
         if session.history.request() == Some(request) {
             session.cancel_history_read();
-            session.error = Some(error);
+            let retrying = matches!(session.queue_state, super::QueueState::Retrying { .. })
+                && !session.queue.is_empty();
+            if retrying {
+                let now = crate::application::presentation::now();
+                if super::auto_resume::classify_retryable_error(&error, now).is_some() {
+                    self.schedule_auto_resume(index, &error, now);
+                    return;
+                }
+                self.sessions[index].pause_queue();
+            }
+            self.sessions[index].error = Some(error);
         }
     }
 
@@ -195,10 +205,8 @@ impl Workspace {
             self.complete_history(index, request, page);
         }
         if key.scope.provider == Provider::OpenCode {
-            self.request(
-                Command::Shells(key.clone()),
-                Pending::Shells(index, self.sessions[index].shell_revision),
-            );
+            self.sessions[index].shell_poll_failed = false;
+            self.request_shells(index);
             self.refresh_inbox(index);
         }
         if needs_page {
@@ -232,8 +240,14 @@ impl Workspace {
             .conversation
             .history(session.scope.provider, &page.data, older || !loaded);
         if session.scope.provider == Provider::OpenCode {
+            session.reconcile_shell_history(&mut self.services);
             for message in &page.data {
-                if message["type"] == "user" {
+                if message["type"] == "shell"
+                    && message["status"] == "running"
+                    && message["shellID"].is_string()
+                {
+                    session.shell_started(message);
+                } else if message["type"] == "user" {
                     if let Some(id) = message["id"].as_str() {
                         session.inbox.settle(id);
                     }
@@ -263,7 +277,7 @@ impl Workspace {
                     .failure
                     .history(&page.data, page.is_working.unwrap_or(session.working()));
                 if session.conversation.failure.notice().is_some() {
-                    session.queue_paused = true;
+                    session.pause_queue();
                 }
             }
             if let Some(working) = page.is_working {
@@ -277,12 +291,33 @@ impl Workspace {
                 session.options.agent = page.agent;
             }
         }
-        let cursor = if older || !loaded {
+        let cursor = if older && page.data.is_empty() {
+            None
+        } else if older || !loaded {
             page.next_cursor
         } else {
             session.active_cursor().map(str::to_owned)
         };
         session.history = State::Idle(Availability::Loaded(cursor));
         session.disconnected = false;
+        // Recover a missed result when inspecting a child after reconnecting.
+        // Only the latest, still-current page can attest to its last execution.
+        if !older
+            && session.revision == revision
+            && session.scope.provider == Provider::OpenCode
+            && session.is_subagent()
+            && page.is_working == Some(false)
+            && !session.working()
+        {
+            if let Some(end) = page.data.last().filter(|m| m["type"] == "idle") {
+                if let (Some(key), Some(outcome), Some(at)) = (
+                    session.key(),
+                    end["outcome"].as_str(),
+                    end["time"]["created"].as_u64(),
+                ) {
+                    self.subagent_finished(&key.scope.project, &key.id, outcome, at);
+                }
+            }
+        }
     }
 }

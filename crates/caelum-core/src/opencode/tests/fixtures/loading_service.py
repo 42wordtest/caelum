@@ -9,6 +9,8 @@ release = threading.Event()
 lock = threading.Lock()
 forms = {}
 streams = 0
+agent_reads = {}
+model_reads = 0
 
 
 class Handler(BaseHTTPRequestHandler):
@@ -23,7 +25,7 @@ class Handler(BaseHTTPRequestHandler):
         self.wfile.write(body)
 
     def do_GET(self):
-        global streams
+        global streams, model_reads
         url = urlsplit(self.path)
         query = parse_qs(url.query)
         if url.path == '/api/info':
@@ -55,10 +57,34 @@ class Handler(BaseHTTPRequestHandler):
                 'title': 'Choose', 'fields': [{'key': 'q', 'type': 'string'}],
             }]
             self.reply({'data': data})
+        elif url.path == '/api/config':
+            checkout = query['location[directory]'][0]
+            entries = [{'type': 'document', 'path': os.path.join(os.getcwd(), 'opencode.jsonc')}]
+            if os.path.basename(checkout) == 'project-agent':
+                entries.append({'type': 'document', 'path': os.path.join(checkout, 'opencode.json'),
+                                'info': {'agents': {'orchestrator': {'mode': 'all'}}}})
+            self.reply(entries)
+        elif url.path == '/api/agent':
+            checkout = os.path.basename(query['location[directory]'][0])
+            with lock:
+                agent_reads[checkout] = attempt = agent_reads.get(checkout, 0) + 1
+            agents = [{'id': name.lower(), 'name': name, 'mode': 'primary'} for name in ('Build', 'Plan')]
+            if attempt >= 3:
+                agents.append({'id': 'orchestrator', 'name': 'orchestrator', 'mode': 'all',
+                               'hidden': checkout == 'hidden'})
+            self.reply({'data': agents})
+        elif url.path in ('/api/model', '/api/provider'):
+            if url.path == '/api/model':
+                with lock:
+                    model_reads += 1
+            self.reply({'data': []})
+        elif url.path == '/api/model/default':
+            self.reply({'data': None})
         elif url.path == '/api/session/active':
             self.reply({'data': {}})
         elif url.path.endswith('/message'):
-            self.reply({'data': [{'id': 'msg_old', 'type': 'user', 'text': 'Saved'}],
+            filler = [{'id': f'msg_pad_{i}', 'type': 'user', 'text': f'Pad {i}'} for i in range(49)]
+            self.reply({'data': filler + [{'id': 'msg_old', 'type': 'user', 'text': 'Saved'}],
                         'cursor': {'next': 'opaque'}})
         elif url.path.startswith('/api/session/ses_'):
             name = url.path.rsplit('ses_', 1)[1]
@@ -69,7 +95,7 @@ class Handler(BaseHTTPRequestHandler):
             self.reply({})
         elif url.path == '/test/counts':
             with lock:
-                self.reply({'streams': streams, 'forms': forms})
+                self.reply({'streams': streams, 'forms': forms, 'agents': agent_reads, 'models': model_reads})
         else:
             self.send_error(404)
 

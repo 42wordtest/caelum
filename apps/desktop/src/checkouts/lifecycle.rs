@@ -3,7 +3,7 @@ use caelum_core::application::Workspace as Application;
 use caelum_protocol::{
     WorktreeLifecycle, WorktreeLifecycleFlag, WorktreeLifecycleSnapshot, WorktreePruneReport,
 };
-use rune::{El, TextStyle, Tx, col, icon, row, text};
+use rune::{El, Tx, col, icon, row, text};
 use rune_kit::{ButtonVariant, Kit, glyphs};
 
 use crate::{
@@ -62,6 +62,7 @@ pub(crate) fn capture(s: &mut Workspace, project: &str) -> bool {
     let Some(preview) = PrunePreview::capture(project, snapshot) else {
         return false;
     };
+    l.app.dismiss_worktree_prune_report(project);
     l.checkouts.prune = Some(preview);
     true
 }
@@ -90,123 +91,31 @@ pub(crate) fn lifecycle<'a>(
         .find(|worktree| worktree.path == path)
 }
 
-pub(crate) fn badge_flags(worktree: &WorktreeLifecycle) -> Vec<WorktreeLifecycleFlag> {
-    [
-        WorktreeLifecycleFlag::Merged,
-        WorktreeLifecycleFlag::Closed,
-        WorktreeLifecycleFlag::CleanIdle,
-    ]
-    .into_iter()
-    .filter(|flag| worktree.flags.contains(flag))
-    .collect()
-}
-
-pub(crate) fn badge_label(flag: WorktreeLifecycleFlag) -> &'static str {
-    match flag {
-        WorktreeLifecycleFlag::Merged => "Merged",
-        WorktreeLifecycleFlag::Closed => "Closed",
-        WorktreeLifecycleFlag::CleanIdle => "Stale",
-        WorktreeLifecycleFlag::Dirty => "Dirty",
-        WorktreeLifecycleFlag::Ignored => "Ignored files",
-        WorktreeLifecycleFlag::Unpushed => "Unpushed",
-        WorktreeLifecycleFlag::Running => "Running",
-        WorktreeLifecycleFlag::Queued => "Queued",
-        WorktreeLifecycleFlag::Runner => "Command",
-        WorktreeLifecycleFlag::Locked => "Locked",
-        WorktreeLifecycleFlag::Unavailable => "Unavailable",
-    }
-}
-
-fn tone(flag: WorktreeLifecycleFlag, k: &Kit) -> rune::Color {
-    match flag {
-        WorktreeLifecycleFlag::Merged => k.c.success.fg,
-        WorktreeLifecycleFlag::Closed | WorktreeLifecycleFlag::Locked => k.c.text_muted,
-        WorktreeLifecycleFlag::CleanIdle
-        | WorktreeLifecycleFlag::Unpushed
-        | WorktreeLifecycleFlag::Running
-        | WorktreeLifecycleFlag::Queued
-        | WorktreeLifecycleFlag::Runner => k.c.warning.fg,
-        WorktreeLifecycleFlag::Dirty
-        | WorktreeLifecycleFlag::Ignored
-        | WorktreeLifecycleFlag::Unavailable => k.c.danger.fg,
-    }
-}
-
-pub(crate) fn badges(worktree: &WorktreeLifecycle, key: &str, compact: bool, k: &Kit) -> El {
-    let flags = if compact {
-        badge_flags(worktree).into_iter().take(1).collect()
-    } else {
-        worktree.flags.clone()
-    };
-    let mut badges = row().gap(3.0).center_y();
-    for flag in flags {
-        let ink = tone(flag, k);
-        badges = badges.child(
-            text(badge_label(flag))
-                .font(TextStyle::new(9.5, 600.0).lh(12.0))
-                .color(ink)
-                .px(5.0)
-                .py(1.0)
-                .radius(8.0)
-                .fill(k.alpha(ink, 0.10))
-                .border(1.0, k.alpha(ink, 0.24))
-                .help(flag_help(worktree, flag))
-                .key(format!("{key}-{}", badge_label(flag).to_lowercase())),
-        );
-    }
-    badges
-}
-
-fn flag_help(worktree: &WorktreeLifecycle, flag: WorktreeLifecycleFlag) -> String {
-    match flag {
-        WorktreeLifecycleFlag::Merged => match worktree.pr_number {
-            Some(number) => format!("Pull request #{number} was merged."),
-            None => "The pull request was merged.".into(),
-        },
-        WorktreeLifecycleFlag::Closed => match worktree.pr_number {
-            Some(number) => format!("Pull request #{number} was closed without merging."),
-            None => "The pull request was closed without merging.".into(),
-        },
-        WorktreeLifecycleFlag::CleanIdle => {
-            "Clean, with no recent session activity beyond the stale threshold.".into()
-        }
-        WorktreeLifecycleFlag::Dirty => "The checkout has uncommitted changes.".into(),
-        WorktreeLifecycleFlag::Ignored => {
-            "The checkout contains ignored files that would be deleted.".into()
-        }
-        WorktreeLifecycleFlag::Unpushed => "The branch has commits that are not pushed.".into(),
-        WorktreeLifecycleFlag::Running => "An agent turn is currently running.".into(),
-        WorktreeLifecycleFlag::Queued => "Queued work is waiting for an agent turn.".into(),
-        WorktreeLifecycleFlag::Runner => "A checkout command is running.".into(),
-        WorktreeLifecycleFlag::Locked => "Git has locked this worktree.".into(),
-        WorktreeLifecycleFlag::Unavailable => "The checkout directory is missing.".into(),
-    }
-}
-
 pub(crate) fn branch(worktree: &WorktreeLifecycle) -> &str {
     worktree.branch.as_deref().unwrap_or("Detached HEAD")
 }
 
+pub(crate) fn finished_status(worktree: &WorktreeLifecycle) -> Option<String> {
+    let state = if worktree.flags.contains(&WorktreeLifecycleFlag::Merged) {
+        "Merged"
+    } else if worktree.flags.contains(&WorktreeLifecycleFlag::Closed) {
+        "Closed"
+    } else {
+        return None;
+    };
+    Some(match worktree.pr_number {
+        Some(number) => format!("{state} PR #{number}"),
+        None => state.into(),
+    })
+}
+
 pub(crate) fn note(worktree: &WorktreeLifecycle, idle_days: u32) -> Option<String> {
-    let merged = worktree.flags.contains(&WorktreeLifecycleFlag::Merged);
-    let closed = worktree.flags.contains(&WorktreeLifecycleFlag::Closed);
-    let stale = worktree.flags.contains(&WorktreeLifecycleFlag::CleanIdle);
-    let mut parts = Vec::new();
-    if merged || closed {
-        let state = if merged { "Merged" } else { "Closed" };
-        parts.push(match worktree.pr_number {
-            Some(number) => format!("{state} PR #{number}"),
-            None => state.into(),
-        });
-    }
-    if stale {
+    let mut parts: Vec<_> = finished_status(worktree).into_iter().collect();
+    if worktree.flags.contains(&WorktreeLifecycleFlag::CleanIdle) {
         parts.push(format!("Idle for {idle_days}+ days"));
     }
     if worktree.flags.contains(&WorktreeLifecycleFlag::Dirty) {
         parts.push("Uncommitted changes".into());
-    }
-    if worktree.flags.contains(&WorktreeLifecycleFlag::Ignored) {
-        parts.push("Ignored files would be deleted".into());
     }
     if worktree.flags.contains(&WorktreeLifecycleFlag::Unpushed) {
         parts.push("Unpushed commits".into());
@@ -221,13 +130,6 @@ pub(crate) fn note(worktree: &WorktreeLifecycle, idle_days: u32) -> Option<Strin
         parts.push("Checkout command running".into());
     }
     (!parts.is_empty()).then(|| parts.join(" · "))
-}
-
-pub(crate) fn detail(worktree: &WorktreeLifecycle, idle_days: u32, status: &str) -> String {
-    match note(worktree, idle_days) {
-        Some(note) => format!("{} · {status} · {note}", branch(worktree)),
-        None => format!("{} · {status}", branch(worktree)),
-    }
 }
 
 pub(crate) fn skip_reason(worktree: &WorktreeLifecycle, idle_days: u32) -> Option<String> {
@@ -252,9 +154,6 @@ pub(crate) fn skip_reason(worktree: &WorktreeLifecycle, idle_days: u32) -> Optio
     }
     if worktree.flags.contains(&WorktreeLifecycleFlag::Dirty) {
         reasons.push("It has uncommitted changes.");
-    }
-    if worktree.flags.contains(&WorktreeLifecycleFlag::Ignored) {
-        reasons.push("It has ignored files that would be deleted.");
     }
     if worktree.flags.contains(&WorktreeLifecycleFlag::Unpushed) {
         reasons.push("It has unpushed commits.");
@@ -289,16 +188,16 @@ pub(crate) fn preview_view(s: &Workspace, project: &str, k: &Kit) -> Option<El> 
         .filter(|preview| preview.project == project)?;
     let idle = live(s).app.worktree_idle_days();
     let count = preview.targets.len();
-    let mut rows = col().w_full().gap(5.0);
-    for worktree in &preview.targets {
+    let mut rows = col().w_full().gap(6.0);
+    for (index, worktree) in preview.targets.iter().enumerate() {
+        if index > 0 {
+            rows = rows.child(ui::divider(k));
+        }
         rows = rows.child(
             col()
                 .w_full()
                 .gap(1.0)
-                .px(8.0)
-                .py(5.0)
-                .radius(6.0)
-                .fill(ui::tonal_fill(k))
+                .py(2.0)
                 .child(
                     text(&worktree.path)
                         .font(k.ty.mono)
@@ -332,22 +231,29 @@ pub(crate) fn preview_view(s: &Workspace, project: &str, k: &Kit) -> Option<El> 
         }
     }
     Some(
-        ui::card(k)
-            .gap(8.0)
+        col()
+            .w_full()
+            .py(4.0)
+            .gap(10.0)
             .child(
-                text(format!(
-                    "Prune {count} worktree{}?",
-                    if count == 1 { "" } else { "s" }
-                ))
-                .font(k.ty.ui_medium)
-                .color(k.c.text_base),
-            )
-            .child(
-                ui::caption(
-                    "Captured from the current eligibility snapshot. All branches and commits are kept; only these checkout directories are removed. Eligibility is checked again before deletion.",
-                    k,
-                )
-                .wrap(),
+                col()
+                    .w_full()
+                    .gap(2.0)
+                    .child(
+                        text(format!(
+                            "Prune {count} worktree{}?",
+                            if count == 1 { "" } else { "s" }
+                        ))
+                        .font(k.ty.ui_medium)
+                        .color(k.c.text_base),
+                    )
+                    .child(
+                        ui::caption(
+                            "All branches and commits are kept; only these checkout directories are removed.",
+                            k,
+                        )
+                        .wrap(),
+                    ),
             )
             .child(rows)
             .children((!preview.skipped.is_empty()).then(|| {
@@ -384,14 +290,17 @@ pub(crate) fn preview_view(s: &Workspace, project: &str, k: &Kit) -> Option<El> 
                         .build(k)
                         .key("prune-preview-confirm"),
                     ),
-            ),
+            )
+            .child(ui::divider(k)),
     )
 }
 
-pub(crate) fn report_view(report: &WorktreePruneReport, k: &Kit) -> Option<El> {
+pub(crate) fn report_view(project: &str, report: &WorktreePruneReport, k: &Kit) -> Option<El> {
     if report.removed.is_empty() && report.skipped.is_empty() {
         return None;
     }
+    let dismiss_project = project.to_owned();
+    let dismiss_key = crate::code_view::source_key(project, "dismiss-cleanup-report");
     let mut removed = col().w_full().gap(2.0);
     for path in &report.removed {
         removed = removed.child(
@@ -423,7 +332,9 @@ pub(crate) fn report_view(report: &WorktreePruneReport, k: &Kit) -> Option<El> {
         "Worktree cleanup complete"
     };
     Some(
-        ui::card(k)
+        col()
+            .w_full()
+            .py(4.0)
             .gap(7.0)
             .key("worktree-cleanup-report")
             .child(
@@ -432,7 +343,25 @@ pub(crate) fn report_view(report: &WorktreePruneReport, k: &Kit) -> Option<El> {
                     .center_y()
                     .gap(7.0)
                     .child(icon(&glyphs::CHECK, 13.0).color(k.c.success.fg))
-                    .child(text(title).font(k.ty.ui_medium).color(k.c.text_base)),
+                    .child(
+                        text(title)
+                            .font(k.ty.ui_medium)
+                            .color(k.c.text_base)
+                            .grow(1.0)
+                            .min_w(0.0)
+                            .truncate(),
+                    )
+                    .child(
+                        crate::quiet_button(&glyphs::CLOSE, "Dismiss cleanup report")
+                            .on_press(move |s: &mut Workspace| {
+                                live_mut(s)
+                                    .app
+                                    .dismiss_worktree_prune_report(&dismiss_project);
+                            })
+                            .build(k)
+                            .size(24.0, 24.0)
+                            .key(dismiss_key),
+                    ),
             )
             .children((!report.removed.is_empty()).then(|| {
                 col()
@@ -450,6 +379,7 @@ pub(crate) fn report_view(report: &WorktreePruneReport, k: &Kit) -> Option<El> {
                     .gap(3.0)
                     .child(ui::caption("Skipped", k))
                     .child(skipped)
-            })),
+            }))
+            .child(ui::divider(k)),
     )
 }

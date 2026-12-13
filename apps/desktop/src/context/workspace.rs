@@ -11,7 +11,7 @@ pub(crate) fn button(s: &Workspace, k: &Kit) -> El {
             .context
             .opened
             .as_ref()
-            .is_some_and(|m| m.point.is_none());
+            .is_some_and(|m| m.anchor.workspace());
     quiet_button(&ui::MORE, "Workspace menu")
         .expanded(open)
         .on_press(|s: &mut Workspace| open_menu(s, None, TRIGGER.into(), None))
@@ -34,8 +34,9 @@ fn open_menu(
     origin: String,
     selected: Option<String>,
 ) {
-    let checkout = live(s).app.active_project.is_some();
+    let checkout = panels::inspector_project(live(s));
     let remote = live(s).panels.screen == panels::Screen::Remote;
+    let terminal = panels::terminal_owner(live(s)).is_some();
     let mut menu = Menu::new();
     if selected.is_some() {
         menu = menu
@@ -47,19 +48,30 @@ fn open_menu(
             Item::new("files", "Find a file…")
                 .icon(&glyphs::SEARCH)
                 .shortcut("⌘P")
-                .enabled(checkout),
+                .enabled(checkout.is_some()),
         )
         .item(
             Item::new(
                 "changes",
-                if remote || crate::remote::native::selected(live(s)).is_some() {
+                if remote
+                    || checkout
+                        .as_deref()
+                        .and_then(caelum_core::remote::native::checkout_id)
+                        .is_some()
+                {
                     "View remote changes"
                 } else {
                     "View local changes"
                 },
             )
             .icon(&ui::BRANCH)
-            .enabled(checkout || remote),
+            .enabled(checkout.is_some() || remote),
+        )
+        .item(
+            Item::new("terminal", "Open Terminal")
+                .icon(&ui::TERMINAL)
+                .shortcut(crate::keys::TERMINAL_SHORTCUT_LABEL)
+                .enabled(terminal),
         )
         .separator()
         .item(
@@ -83,6 +95,7 @@ fn open_menu(
         "files" => panels::find_files(s, false),
         "changes" if remote => crate::remote::open_changes(s),
         "changes" => panels::show(s, panels::Screen::Changes),
+        "terminal" => panels::open_terminal(s, tx),
         "new" => s.new_session(),
         "open" => crate::live::open_project(s, tx),
         "settings" => panels::show(s, panels::Screen::Settings),

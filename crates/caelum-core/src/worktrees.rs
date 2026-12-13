@@ -1,5 +1,13 @@
 mod branches;
 mod lifecycle;
+mod removal;
+#[cfg(test)]
+mod removal_tests;
+
+pub(crate) use removal::Removal;
+pub use removal::WorktreeChanges;
+#[cfg(test)]
+pub(crate) use tests::Repository as TestRepository;
 
 use std::{
     collections::{BTreeMap, BTreeSet},
@@ -96,18 +104,6 @@ impl WorktreeClient {
         );
         self.operations
             .call(move |paths| paths.create(path, &branch, &base, &directory))
-            .ok_or(WorktreeError::WorkerStopped)?
-    }
-
-    pub fn remove(
-        &self,
-        project_path: impl AsRef<Path>,
-        worktree_path: &str,
-    ) -> Result<GitWorktree, WorktreeError> {
-        let project = project_path.as_ref().to_owned();
-        let worktree = worktree_path.to_owned();
-        self.operations
-            .call(move |paths| paths.remove(project, &worktree))
             .ok_or(WorktreeError::WorkerStopped)?
     }
 
@@ -303,41 +299,6 @@ impl WorktreePaths {
             .ok_or(WorktreeError::UnknownWorktree)
     }
 
-    fn remove(
-        &self,
-        project_path: impl AsRef<Path>,
-        worktree_path: &str,
-    ) -> Result<GitWorktree, WorktreeError> {
-        let project = Project::open(project_path)?;
-        let (_, common, worktrees) = self
-            .list_entries(&project)?
-            .ok_or(WorktreeError::NotRepository)?;
-        let entry = worktrees
-            .into_iter()
-            .find(|entry| entry.path == worktree_path)
-            .ok_or(WorktreeError::UnknownWorktree)?;
-        if entry.main {
-            return Err(WorktreeError::MainWorktree);
-        }
-        if entry.locked.is_some() {
-            return Err(WorktreeError::Locked);
-        }
-
-        let path = Path::new(&entry.path);
-        if path.is_dir() && lifecycle::checkout_changes(path)? != (false, false) {
-            return Err(WorktreeError::LocalFiles);
-        }
-        if !try_fast_remove(project.path(), path)? {
-            checked(project.path(), &["worktree", "remove", "--", &entry.path])?;
-        }
-        if let Ok(mut labels) = read_labels(&common) {
-            if labels.remove(&entry.path).is_some() {
-                let _ = write_labels(&common, &labels);
-            }
-        }
-        Ok(entry)
-    }
-
     fn rename(
         &self,
         project_path: impl AsRef<Path>,
@@ -373,16 +334,15 @@ impl WorktreePaths {
         Ok(entry)
     }
 
-    fn pull_request_states(
+    fn repo_pull_request_states(
         &self,
         project: &Path,
-        branch: &str,
     ) -> Result<Vec<crate::github::WorktreePullRequest>, crate::github::GitHubError> {
         #[cfg(test)]
         if let Some(github) = &self.github {
-            return crate::github::pull_request_states_with_executable(github, project, branch);
+            return crate::github::repo_pull_request_states_with_executable(github, project);
         }
-        crate::github::pull_request_states(project, branch)
+        crate::github::repo_pull_request_states(project)
     }
 
     fn verify_merged_pull_request(
@@ -391,7 +351,7 @@ impl WorktreePaths {
         number: u64,
         branch: &str,
         head_oid: &str,
-    ) -> Result<(), crate::github::GitHubError> {
+    ) -> Result<crate::github::MergedPullRequestCheck, crate::github::GitHubError> {
         #[cfg(test)]
         if let Some(github) = &self.github {
             return crate::github::verify_merged_pull_request_with_executable(
@@ -637,7 +597,7 @@ pub fn suggested_branch(listing: &GitWorktrees) -> String {
     )
 }
 
-fn slug(value: &str) -> String {
+pub(crate) fn slug(value: &str) -> String {
     let result: String = value
         .chars()
         .map(|c| {
@@ -719,6 +679,8 @@ pub enum WorktreeError {
     Locked,
     #[error("The worktree has changed or ignored files. Move or commit them before removing it.")]
     LocalFiles,
+    #[error("This worktree changed since you chose to delete it. Review it and try again.")]
+    WorktreeChanged,
     #[error("The selected base does not contain this project's directory.")]
     MissingProjectDirectory,
     #[error("Enter a worktree name of 1–100 characters without control characters.")]
@@ -751,11 +713,11 @@ mod tests {
         })
     }
 
-    fn revision(path: &Path) -> String {
+    pub(super) fn revision(path: &Path) -> String {
         text(&checked(path, &["rev-parse", "HEAD"]).unwrap())
     }
 
-    fn commit(path: &Path, message: &str) {
+    pub(super) fn commit(path: &Path, message: &str) {
         fs::write(path.join("committed.txt"), message).unwrap();
         checked(path, &["add", "."]).unwrap();
         checked(
@@ -784,13 +746,13 @@ mod tests {
             .unwrap()
     }
 
-    struct Repository {
-        directory: PathBuf,
-        repo: PathBuf,
-        client: WorktreeClient,
+    pub(crate) struct Repository {
+        pub(super) directory: PathBuf,
+        pub(crate) repo: PathBuf,
+        pub(crate) client: WorktreeClient,
     }
     impl Repository {
-        fn new() -> Self {
+        pub(crate) fn new() -> Self {
             let directory = std::env::temp_dir().join(format!(
                 "caelum-worktrees-{}-{}",
                 std::process::id(),
@@ -1621,10 +1583,20 @@ mod tests {
             )
             .unwrap();
         assert!(report.automatic);
-        assert_eq!(report.removed, vec![target("merged/ok").path.clone()]);
-        assert_eq!(report.skipped.len(), branches.len() - 1);
+        assert_eq!(
+            report.removed,
+            vec![
+                target("merged/ignored").path.clone(),
+                target("merged/ok").path.clone(),
+            ]
+        );
+        assert_eq!(report.skipped.len(), branches.len() - 2);
         assert!(!path("merged/ok").exists());
-        for branch in branches.iter().filter(|branch| **branch != "merged/ok") {
+        assert!(!path("merged/ignored").exists());
+        for branch in branches
+            .iter()
+            .filter(|branch| **branch != "merged/ok" && **branch != "merged/ignored")
+        {
             assert!(path(branch).is_dir(), "{branch}");
             assert!(report
                 .skipped
@@ -1642,7 +1614,6 @@ mod tests {
         assert!(reason("merged/head").contains("HEAD"));
         assert!(reason("merged/dirty").contains("changes"));
         assert!(reason("merged/untracked").contains("changes"));
-        assert!(reason("merged/ignored").contains("ignored"));
         assert!(reason("merged/running").contains("running"));
         assert!(reason("merged/closed").contains("freshly merged"));
         assert!(reason("merged/fork").contains("freshly merged"));

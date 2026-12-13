@@ -34,6 +34,22 @@ impl Services {
                         .entry((task.project().into(), url.into()))
                         .or_default()
                         .error = Some(error);
+                } else if let Task::Image { project, source } = task {
+                    // A failed refresh must not leave the old bytes available to attach.
+                    let key = (project.clone(), source.clone());
+                    if self.images.remove(&key).is_some() {
+                        self.revision += 1;
+                    }
+                } else if let Task::File { project, path } = task {
+                    // Text and SVG previews report the error in their own tab, too.
+                    if self
+                        .checkouts
+                        .get_mut(project)
+                        .and_then(|c| c.files.remove(path))
+                        .is_some()
+                    {
+                        self.revision += 1;
+                    }
                 } else if matches!(task, Task::ProjectConfig { .. }) {
                     let checkout = self.checkouts.entry(task.project().into()).or_default();
                     checkout.project_config_error = Some(error);
@@ -62,7 +78,7 @@ impl Services {
                     ..
                 },
                 TaskReply::Shell(output),
-            ) => {
+            ) if !output.is_empty() => {
                 if checkout.shell_output.len() >= 64
                     && !checkout
                         .shell_output
@@ -74,18 +90,9 @@ impl Services {
                     .shell_output
                     .insert((session.clone(), id.clone()), output);
             }
-            (
-                Task::Shell {
-                    session,
-                    id,
-                    stop: true,
-                    ..
-                },
-                TaskReply::Shell(_),
-            ) => {
-                checkout.shell_output.remove(&(session.clone(), id.clone()));
-            }
             (Task::Image { project, source }, TaskReply::Image(data)) => {
+                let key = (project.clone(), source.clone());
+                self.images.remove(&key);
                 while self.images.len() >= 24
                     || self.images.values().map(String::len).sum::<usize>() + data.len()
                         > 40 * 1024 * 1024
@@ -94,7 +101,7 @@ impl Services {
                         break;
                     }
                 }
-                self.images.insert((project.clone(), source.clone()), data);
+                self.images.insert(key, data);
             }
             (Task::Updates, TaskReply::Updates(update)) => self.update = Some(update),
             (Task::HostStats, TaskReply::HostStats(sample)) => match &mut self.host {
@@ -128,15 +135,20 @@ impl Services {
                     }
                 }
                 checkout.directories.insert(path.clone(), page);
+                checkout.directory_revision = self.revision;
             }
             (Task::File { path, .. }, TaskReply::File(file)) => {
                 checkout.files.insert(path.clone(), file);
             }
-            (Task::Search { query, .. }, TaskReply::Search(results)) => {
+            (Task::Search { query, mode, .. }, TaskReply::Search(results)) => {
                 checkout.search = Some(results);
                 checkout.search_query = query.clone();
+                checkout.search_mode = Some(*mode);
             }
-            (Task::Git { project }, TaskReply::Git(status, _)) => {
+            (
+                Task::Git { project } | Task::SwitchBranch { project, .. },
+                TaskReply::Git(status, _),
+            ) => {
                 checkout
                     .diffs
                     .retain(|path, _| status.changes.iter().any(|c| &c.path == path));
@@ -148,6 +160,12 @@ impl Services {
                     next.push(Task::Discover {
                         project: project.clone(),
                         branch: branch.clone(),
+                    });
+                }
+                if matches!(task, Task::SwitchBranch { .. }) {
+                    next.push(Task::Worktrees {
+                        project: project.clone(),
+                        directory: String::new(),
                     });
                 }
                 checkout.git = Some(status);
@@ -165,28 +183,51 @@ impl Services {
             }
             (
                 Task::RestoreCheckpoint {
-                    project, tree_oid, ..
+                    project,
+                    tree_oid,
+                    paths: selected,
+                    ..
                 },
                 TaskReply::CheckpointRestored(paths),
             ) => {
                 checkout.checkpoint_restored = Some((tree_oid.clone(), paths));
-                checkout.checkpoint_diff = Some((
-                    tree_oid.clone(),
-                    crate::checkpoints::CheckpointDiff::default(),
-                ));
+                if selected.is_some() {
+                    checkout.checkpoint_diff = None;
+                    next.push(Task::CheckpointDiff {
+                        project: project.clone(),
+                        tree_oid: tree_oid.clone(),
+                    });
+                } else {
+                    checkout.checkpoint_diff = Some((
+                        tree_oid.clone(),
+                        crate::checkpoints::CheckpointDiff::default(),
+                    ));
+                }
                 next.push(Task::Git {
                     project: project.clone(),
                 });
             }
             (_, TaskReply::Worktrees(listing)) => {
+                checkout.ssh_worktrees.clear();
                 checkout.worktrees = listing;
+                checkout.worktrees_revision = id;
+            }
+            (
+                Task::Worktrees { .. },
+                TaskReply::SshBranches {
+                    listing,
+                    checked_out,
+                },
+            ) => {
+                checkout.ssh_worktrees = checked_out;
+                checkout.worktrees = Some(listing);
                 checkout.worktrees_revision = id;
             }
             (
                 Task::CreateWorktree {
                     directory, project, ..
                 },
-                TaskReply::Worktree(_),
+                TaskReply::Worktree(_) | TaskReply::SshWorktree(_),
             ) => next.push(Task::Worktrees {
                 project: project.clone(),
                 directory: directory.clone(),

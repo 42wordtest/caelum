@@ -102,11 +102,58 @@ pub(super) struct State {
 }
 
 #[derive(Default)]
+enum ProjectPhase {
+    #[default]
+    Idle,
+    RefreshDue,
+    Refreshing {
+        generation: u64,
+        follow_up: bool,
+    },
+    Pruning {
+        generation: u64,
+        follow_up: bool,
+    },
+}
+
+impl ProjectPhase {
+    fn queue_refresh(&mut self) {
+        match self {
+            Self::Refreshing { follow_up, .. } | Self::Pruning { follow_up, .. } => {
+                *follow_up = true;
+            }
+            Self::Idle | Self::RefreshDue => *self = Self::RefreshDue,
+        }
+    }
+
+    fn finish_in_flight(&mut self, generation: u64, force_refresh: bool) {
+        match *self {
+            Self::Refreshing {
+                generation: active,
+                follow_up,
+            }
+            | Self::Pruning {
+                generation: active,
+                follow_up,
+            } if active == generation => {
+                *self = if force_refresh || follow_up {
+                    Self::RefreshDue
+                } else {
+                    Self::Idle
+                };
+            }
+            _ if force_refresh => *self = Self::RefreshDue,
+            _ => {}
+        }
+    }
+}
+
+#[derive(Default)]
 struct Project {
     generation: u64,
     lifecycle: Option<WorktreeLifecycleSnapshot>,
     report: Option<WorktreePruneReport>,
-    refresh_pending: bool,
+    phase: ProjectPhase,
 }
 
 #[derive(Default)]
@@ -131,6 +178,13 @@ impl Workspace {
             .and_then(|state| state.report.as_ref())
     }
 
+    pub fn dismiss_worktree_prune_report(&mut self, project: &str) {
+        let project = self.group_path(project).to_owned();
+        if let Some(state) = self.worktree_lifecycle.projects.get_mut(&project) {
+            state.report = None;
+        }
+    }
+
     /// Inspect Git, GitHub and provider state for the project's worktrees. The
     /// result replaces the previous snapshot only when no newer request exists.
     pub fn refresh_worktree_lifecycle(&mut self, project: &str) {
@@ -144,7 +198,6 @@ impl Workspace {
             .entry(project.clone())
             .or_default();
         state.generation = state.generation.wrapping_add(1);
-        state.refresh_pending = false;
         let generation = state.generation;
         let task = Task::WorktreeLifecycle {
             project: project.clone(),
@@ -155,9 +208,15 @@ impl Workspace {
         };
         if self.services.busy(&task) || self.prune_busy(&project) {
             if let Some(state) = self.worktree_lifecycle.projects.get_mut(&project) {
-                state.refresh_pending = true;
+                state.phase.queue_refresh();
             }
             return;
+        }
+        if let Some(state) = self.worktree_lifecycle.projects.get_mut(&project) {
+            state.phase = ProjectPhase::Refreshing {
+                generation,
+                follow_up: false,
+            };
         }
         self.task(task);
     }
@@ -283,8 +342,11 @@ impl Workspace {
             .entry(project.clone())
             .or_default();
         state.generation = state.generation.wrapping_add(1);
-        state.refresh_pending = false;
         let generation = state.generation;
+        state.phase = ProjectPhase::Pruning {
+            generation,
+            follow_up: false,
+        };
         self.worktree_lifecycle
             .guard
             .reserve(&project, generation, &paths, busy);
@@ -329,7 +391,7 @@ impl Workspace {
                 || self.needs_input(session);
             entry.queued |= !session.queue.is_empty()
                 || !session.inbox.items.is_empty()
-                || session.auto_resume.waiting().is_some();
+                || session.waiting_resume().is_some();
         }
         for path in &self.managed_worktrees {
             if self.runner.running_id(path).is_some() {
@@ -342,6 +404,73 @@ impl Workspace {
     pub(super) fn checkout_active(&self, project: &str) -> bool {
         self.runner.running_id(project).is_some()
             || activity_blocks(&self.worktree_activity(), project)
+    }
+
+    /// Manual deletion keeps the branch. Local files require a fresh Git inspection,
+    /// including for external worktrees without a lifecycle snapshot.
+    pub fn worktree_removal_blocker(&self, project: &str, path: &str) -> Option<&'static str> {
+        use WorktreeLifecycleFlag::*;
+        let tree = self.services.worktrees(project).and_then(|list| {
+            list.worktrees
+                .iter()
+                .find(|tree| !tree.main && tree.path == path)
+        });
+        let Some(tree) = tree.filter(|_| self.project_is_open(project)) else {
+            return Some("Refresh the worktree list");
+        };
+        if tree.locked.is_some() {
+            return Some("Unlock in Git first");
+        }
+        if self
+            .services
+            .pending_worktree_change(project, path)
+            .is_some()
+            || self.worktree_lifecycle.guard.is_reserved(path)
+        {
+            return Some("Worktree update in progress");
+        }
+        self.worktree_lifecycle(project)?
+            .worktrees
+            .iter()
+            .find(|tree| tree.path == path)?
+            .flags
+            .iter()
+            .find_map(|flag| match flag {
+                Locked => Some("Unlock in Git first"),
+                Running => Some("Agent running"),
+                Queued => Some("Queued work"),
+                Runner => Some("Checkout command running"),
+                _ => None,
+            })
+    }
+
+    pub fn worktree_discard(&self) -> Option<(u64, &crate::worktrees::WorktreeChanges)> {
+        self.worktree_discards
+            .front()
+            .map(|(id, _, changes)| (*id, changes))
+    }
+
+    pub fn answer_worktree_discard(&mut self, request: u64, discard: bool) {
+        // Concurrent removals may finish in any order. A stale button must never
+        // answer the next prompt, even if it points at the same directory.
+        let Some((_, project, changes)) = self
+            .worktree_discards
+            .pop_front_if(|(id, ..)| *id == request)
+        else {
+            return;
+        };
+        if !discard {
+            return;
+        }
+        if let Some(reason) = self.worktree_removal_blocker(&project, &changes.path) {
+            self.services.checkouts.entry(project).or_default().error = Some(reason.into());
+            return;
+        }
+        self.task(Task::RemoveWorktree {
+            project,
+            path: changes.path.clone(),
+            discard: Some(changes),
+        });
     }
 
     fn worktree_managed_paths(&self, project: &str) -> BTreeSet<String> {
@@ -424,6 +553,7 @@ impl Workspace {
                 let Some(state) = self.worktree_lifecycle.projects.get_mut(project) else {
                     return;
                 };
+                state.phase.finish_in_flight(*generation, false);
                 if state.generation != *generation {
                     return;
                 }
@@ -446,10 +576,11 @@ impl Workspace {
                     if let Ok(TaskReply::WorktreePruned(report)) = result {
                         state.lifecycle = None;
                         state.report = Some(report.clone());
-                        state.refresh_pending = true;
+                        state.phase.finish_in_flight(*generation, true);
                         removed = report.removed.clone();
                     } else if result.is_err() {
                         state.report = None;
+                        state.phase.finish_in_flight(*generation, false);
                     }
                 }
                 for path in removed {
@@ -470,7 +601,7 @@ impl Workspace {
             .worktree_lifecycle
             .projects
             .iter()
-            .filter(|(_, state)| state.refresh_pending)
+            .filter(|(_, state)| matches!(state.phase, ProjectPhase::RefreshDue))
             .map(|(project, _)| project.clone())
             .collect();
         for project in projects {
@@ -480,6 +611,8 @@ impl Workspace {
 
     pub(super) fn forget_removed_worktree(&mut self, path: &str, project_path: &str) {
         let within = |candidate: &str| std::path::Path::new(candidate).starts_with(project_path);
+        self.worktree_discards
+            .retain(|(_, _, changes)| changes.path != path);
         self.managed_worktrees.remove(path);
         let root = self
             .project_roots

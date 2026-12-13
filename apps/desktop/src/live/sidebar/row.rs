@@ -1,8 +1,15 @@
+use crate::ui;
 use caelum_core::application::FeedSession;
-use rune::{Color, El, col, row, text};
+use rune::{Align, Anim, Color, El, Side, col, row, text};
 use rune_kit::Kit;
 
-pub(super) const HEIGHT: f32 = 84.0;
+pub(super) const HEIGHT: f32 = 54.0;
+pub(super) const BRANCH_WIDTH: f32 = 248.;
+const GLYPH: f32 = 14.;
+const GUTTER: f32 = 8.;
+// Keep the entire status mark and its guide mask outside the row's hover,
+// focus and selection surfaces, including at the rounded top left corner.
+pub(super) const GUIDE_CLEARANCE: f32 = GLYPH / 2. + 1.;
 
 pub(super) fn key(session: &FeedSession) -> String {
     match session {
@@ -11,76 +18,271 @@ pub(super) fn key(session: &FeedSession) -> String {
     }
 }
 
+pub(super) struct Child {
+    pub key: String,
+    pub label: Option<String>,
+    pub help: String,
+    pub adjacent: bool,
+}
+
 pub(super) struct Card<'a> {
-    pub badge: Option<El>,
-    pub project: &'a str,
+    pub grouped: bool,
+    pub unread: bool,
+    pub indicator_help: &'a str,
+    pub child: Option<Child>,
+    pub owner: Option<&'a str>,
+    pub pull_request: Option<El>,
+    pub status: Option<(&'a str, &'a str, Color, Option<String>)>,
+    pub detail: &'a str,
+    pub machine: Option<&'a str>,
     pub title: &'a str,
-    pub provider: &'a str,
     pub age: &'a str,
-    pub ink: Color,
     pub mark: Option<El>,
+    pub actions: Option<(El, bool)>,
+}
+
+pub(super) fn provider_help(provider: &str, model: Option<&str>) -> String {
+    match model.filter(|model| !model.is_empty()) {
+        Some(model) => format!("{provider} · {model}"),
+        None => provider.to_owned(),
+    }
+}
+
+fn trailing(age: &str, actions: Option<(El, bool)>, k: &Kit) -> El {
+    let age = ui::metadata(age, k)
+        .key("session-age")
+        .align(Align::End)
+        .color(k.c.text_faint);
+    let Some((actions, revealed)) = actions else {
+        return age;
+    };
+    // Let the wider of the timestamp and controls size one shared slot.
+    // Clear the outgoing content before fading in its replacement.
+    row()
+        .equal_columns(1)
+        .center_y()
+        .child(
+            age.grid_cell(0)
+                .group_opacity(if revealed { 0.0 } else { 1.0 }, 0.0)
+                .group_motion(Anim::INSTANT, k.motion.control),
+        )
+        .child(
+            actions
+                .grid_cell(0)
+                .justify_end()
+                .mr(-6.) // Align the last glyph with the project disclosure.
+                .group_opacity(if revealed { 1.0 } else { 0.0 }, 1.0)
+                .group_motion(k.motion.control, Anim::INSTANT),
+        )
 }
 
 impl Card<'_> {
-    pub fn build(self, k: &Kit, bottom: El, selected: bool, position: usize, count: usize) -> El {
-        let title = self
-            .title
-            .lines()
-            .map(str::trim)
-            .find(|line| !line.is_empty())
-            .unwrap_or_else(|| self.title.trim());
-        let has_project = !self.project.is_empty();
-        k.interactive(
+    pub fn build(mut self, k: &Kit, selected: bool, position: usize, count: usize) -> El {
+        let title = ui::tabs::title_line(self.title);
+        let compact = self.child.is_none()
+            && self.owner.is_none()
+            && self.detail.is_empty()
+            && self.machine.is_none()
+            && self.pull_request.is_none()
+            && self.status.is_none();
+        // In a project section the guide doubles as the activity column.
+        // A status change must not move the title or compete with its width.
+        let mut heading = row().w_full().gap(GUTTER).center_y();
+        let indicator = row()
+            .size(GLYPH, 20.)
+            .center()
+            .help(self.indicator_help)
+            .help_above();
+        if self.grouped {
+            if let Some(mark) = self.mark.take() {
+                heading = heading.child(
+                    indicator
+                        .key("session-indicator")
+                        .absolute(
+                            -GUTTER - GUIDE_CLEARANCE - GLYPH / 2.,
+                            if compact { 6. } else { 0. },
+                        )
+                        .fill(k.c.bg_deep)
+                        .child(mark),
+                );
+            }
+        } else {
+            heading = heading.child(indicator.children(self.mark.take()));
+        }
+        if let Some(child) = self.child.as_ref().filter(|child| child.adjacent) {
+            heading = heading.child(
+                rune::icon(&ui::REPLY, GLYPH)
+                    .key("child-connector")
+                    .color(k.c.icon_muted)
+                    .help(&child.help)
+                    .a11y_hidden(),
+            );
+        }
+        let heading = heading.child(
+            text(title)
+                .font(rune::TextStyle {
+                    weight: if selected || self.unread {
+                        600.0
+                    } else {
+                        k.ty.ui_medium.weight
+                    },
+                    ..crate::theme::row_title(k)
+                })
+                .color(k.c.text_base)
+                .truncate()
+                .help(format!("{title}\n{}", self.indicator_help))
+                .help_side(Side::Right)
+                .min_w(0.0)
+                .grow(1.0),
+        );
+        let content = if compact {
+            heading.h(32.).child(trailing(self.age, self.actions, k))
+        } else {
             col()
                 .w_full()
                 .h(HEIGHT - 4.0)
-                .px(10.)
-                .py(8.)
-                .gap(3.)
+                .py(6.0)
+                .gap(2.0)
+                .child(heading)
+                .child(self.metadata(k))
+        };
+        let hover =
+            k.c.hover
+                .alpha(k.c.hover.a * if selected { 0.3 } else { 0.7 });
+        k.interactive_with(
+            content
+                .px(8.0)
                 .hover_group()
-                .child(
-                    row()
-                        .w_full()
-                        .gap(5.)
-                        .center_y()
-                        .children(self.badge)
-                        .children(has_project.then(|| {
-                            text(self.project)
-                                .font(k.ty.small)
-                                .color(k.c.text_muted)
-                                .truncate()
-                                .min_w(0.)
-                                .grow(1.)
-                        }))
-                        .children(self.mark)
-                        .child(
-                            text(self.provider)
-                                .font(rune::TextStyle::new(10., 400.))
-                                .color(self.ink),
-                        )
-                        .children((!has_project).then(|| rune::el().grow(1.)))
-                        .child(
-                            text(self.age)
-                                .key("session-age")
-                                .font(k.ty.small)
-                                .color(k.c.text_faint),
-                        ),
-                )
-                .child(
-                    text(title)
-                        .font(k.ty.ui_medium)
-                        .color(k.c.text_base)
-                        .truncate()
-                        .w_full(),
-                )
-                .child(bottom),
+                .hover_motion(k.motion.control, k.motion.control),
+            hover,
+            k.c.pressed,
         )
         .role("listitem")
         .label(title)
         .focusable(true)
         .focus_selected(selected)
         .focus_group()
-        .focus_ring(1., 0., k.c.border_focus)
+        .focus_ring(1.5, -1.5, k.c.border_focus)
         .position_in_set(position + 1, count)
+    }
+
+    fn metadata(self, k: &Kit) -> El {
+        let child = self.child.is_some();
+        let show_parent = self.child.as_ref().is_some_and(|c| c.label.is_some());
+        let show_detail = !child
+            && !self.detail.is_empty()
+            && (self.pull_request.is_none() || (self.owner.is_none() && self.status.is_none()))
+            && self
+                .status
+                .as_ref()
+                .is_none_or(|(_, _, _, key)| key.is_none());
+        let status = self.status.map(|(value, label, ink, key)| {
+            let status = text(value)
+                .font(k.ty.small)
+                .color(ink)
+                .role("status")
+                .label(label);
+            // Let the parent title yield to a short status before truncating both.
+            let status = if show_parent {
+                status
+            } else {
+                status.max_w(128.0).truncate().help_when_truncated(label)
+            };
+            match key {
+                Some(key) => status.key(key),
+                None => status,
+            }
+        });
+        let separator = || text("·").font(k.ty.small).color(k.c.text_faint);
+        let separate_detail = show_detail && (self.owner.is_some() || status.is_some());
+        let separate_status =
+            (child || self.owner.is_some()) && self.pull_request.is_none() && status.is_some();
+        // Let the PR use the same icon column as the host and child markers.
+        // A PR after one of those labels stays inline.
+        let leading_pr = self.pull_request.is_some() && !child && self.owner.is_none();
+        let gap = if show_detail || show_parent || leading_pr {
+            4.0
+        } else {
+            2.0
+        };
+        let mut meta = row().w_full().h(16.0).gap(gap).center_y().pl(
+            if self.grouped || self.machine.is_some() || child || leading_pr {
+                0.
+            } else {
+                GLYPH + GUTTER
+            },
+        );
+        if let Some(child) = self.child {
+            let label = text(child.label.as_deref().unwrap_or("Child"))
+                .font(k.ty.small)
+                .color(k.c.text_muted)
+                .key(child.key);
+            meta = meta
+                .help(child.help)
+                .help_side(Side::Right)
+                .children((!child.adjacent).then(|| {
+                    rune::icon(&ui::REPLY, GLYPH)
+                        .color(k.c.icon_muted)
+                        .mr(GUTTER - gap)
+                        .a11y_hidden()
+                }))
+                .child(if show_parent { label.truncate() } else { label })
+                .children(self.owner.is_some().then(separator));
+        } else if let Some(endpoint) = self.machine {
+            // Anchor the whole address beside the row, clear of its actions.
+            meta = meta
+                .key("session-machine")
+                .help(endpoint)
+                .help_side(Side::Right);
+        }
+        let meta = meta
+            .children(self.machine.map(|_| {
+                rune::icon(&ui::SERVER, GLYPH)
+                    .color(k.c.icon_muted)
+                    .mr(GUTTER - gap)
+                    .a11y_hidden()
+            }))
+            .children(self.owner.map(|owner| {
+                let mut label = text(owner)
+                    .font(k.ty.small)
+                    .color(k.c.text_muted)
+                    .min_w(0.0)
+                    .shrink();
+                if show_detail || self.pull_request.is_some() || status.is_some() {
+                    label = label.max_w(100.);
+                }
+                if self.machine.is_some() {
+                    label.truncate_middle()
+                } else {
+                    label.truncate().help_when_truncated(owner)
+                }
+            }))
+            .children(separate_status.then(separator))
+            .children(self.pull_request.map(|pr| {
+                if leading_pr && !self.grouped {
+                    pr.pl(1.).gap(GUTTER + 1.)
+                } else {
+                    pr
+                }
+            }))
+            .children(status)
+            .children(separate_detail.then(separator));
+        let end = trailing(self.age, self.actions, k);
+        if show_detail {
+            let detail = ui::metadata(self.detail, k)
+                .truncate_middle()
+                .min_w(0.0)
+                .grow(1.0);
+            let detail = if self.machine.is_some() {
+                detail
+            } else {
+                detail
+                    .help_when_truncated(self.detail)
+                    .help_side(Side::Right)
+            };
+            meta.child(detail).child(end)
+        } else {
+            meta.child(end.grow(1.0))
+        }
     }
 }

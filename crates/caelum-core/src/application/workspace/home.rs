@@ -1,8 +1,6 @@
 //! A saved, session-independent starting point. Requests never select a conversation.
-use super::{is_image, Pending, Session, Workspace};
-use crate::application::{
-    Attachment, AttachmentKind, Command, Options, Provider, Reply, Scope, Task, TaskReply,
-};
+use super::{Pending, Session, Workspace};
+use crate::application::{Attachment, Command, Options, Provider, Reply, Scope, Task, TaskReply};
 use serde::{Deserialize, Serialize};
 
 #[cfg(test)]
@@ -43,6 +41,37 @@ impl Home {
 
     pub fn opening(&self) -> bool {
         matches!(self.target, Target::Opening(_))
+    }
+
+    fn has_attachment_room(&mut self) -> bool {
+        if self.attaching + self.draft.attachments.len() >= 16 {
+            self.error = Some("Attach at most 16 items per message".into());
+            return false;
+        }
+        true
+    }
+
+    /// A preview already has the exact file or selection the user saw.
+    pub fn attach(&mut self, attachment: Attachment) {
+        self.draft.attachments.retain(|a| {
+            !(a.kind == attachment.kind
+                && a.path == attachment.path
+                && a.start_line == attachment.start_line
+                && a.end_line == attachment.end_line
+                && a.content == attachment.content)
+        });
+        if self.has_attachment_room() {
+            self.draft.attachments.push(attachment);
+        }
+    }
+
+    pub(super) fn forget_project(&mut self, project: &str) {
+        if self.draft.project.as_deref() == Some(project) {
+            *self = Self {
+                generation: self.generation + 1,
+                ..Self::default()
+            };
+        }
     }
 
     pub(super) fn restore(&mut self, draft: HomeDraft) {
@@ -121,6 +150,14 @@ impl Workspace {
     }
 
     pub fn home_set_provider(&mut self, provider: Provider) {
+        if let Some(scope) = self.home_ssh_scope(provider) {
+            if self.home.draft.project.as_ref() != Some(&scope.project) {
+                self.home.draft.options = self.project_options(&scope);
+                self.home.draft.provider = Some(provider);
+                self.home_select_project(scope.project);
+                return;
+            }
+        }
         let available = self.available_providers(self.home.draft.project.as_deref());
         if !available.is_empty() && !available.contains(&provider) {
             return;
@@ -170,7 +207,7 @@ impl Workspace {
             self.refresh_choices_for(scope);
         }
         self.task(Task::Worktrees {
-            project: self.group_path(&project).into(),
+            project: self.worktree_project(&project).into(),
             directory: self.preferences.worktree_directory.clone(),
         });
     }
@@ -186,23 +223,13 @@ impl Workspace {
             .home
             .draft
             .project
-            .clone()
+            .as_deref()
             .filter(|_| self.home_project_available())
         else {
             self.home.error = Some("Choose a project before attaching files".into());
             return;
         };
-        let task = if is_image(&path) {
-            Task::Image {
-                project,
-                source: path.clone(),
-            }
-        } else {
-            Task::File {
-                project,
-                path: path.clone(),
-            }
-        };
+        let task = Task::file_preview(project, &path);
         self.home_attachment(path, task);
     }
 
@@ -217,8 +244,7 @@ impl Workspace {
     }
 
     fn home_attachment(&mut self, name: String, task: Task) {
-        if self.home.attaching + self.home.draft.attachments.len() >= 16 {
-            self.home.error = Some("Attach at most 16 items per message".into());
+        if !self.home.has_attachment_room() {
             return;
         }
         self.home.attaching += 1;
@@ -272,12 +298,7 @@ impl Workspace {
                     Ok(Reply::Task(TaskReply::File(file))) => {
                         Attachment::new(file.path, file.content, None, file.truncated)
                     }
-                    Ok(Reply::Task(TaskReply::Image(data))) => {
-                        let mut attachment = Attachment::new(name, String::new(), None, false);
-                        attachment.kind = AttachmentKind::Image;
-                        attachment.content = data;
-                        attachment
-                    }
+                    Ok(Reply::Task(TaskReply::Image(data))) => Attachment::image_data(name, data),
                     other => {
                         self.home.error = Some(format!(
                             "Could not attach {name}: {}",
@@ -288,12 +309,7 @@ impl Workspace {
                         return;
                     }
                 };
-                self.home.draft.attachments.retain(|a| {
-                    !(a.kind == attachment.kind
-                        && a.path == attachment.path
-                        && a.content == attachment.content)
-                });
-                self.home.draft.attachments.push(attachment);
+                self.home.attach(attachment);
             }
         }
     }
@@ -311,32 +327,32 @@ impl Workspace {
             return None;
         }
         let unbound = self.home.draft.project.is_none();
-        let scope = if unbound {
-            Scope {
-                project: super::scratch::new_session_dir(),
-                provider: self.home_provider(),
+        let mut scope = self.home_scope()?;
+        let prompt = self.home.draft.text.clone();
+        let skills = match self.resolve_skills(&scope, &prompt) {
+            Ok(ids) => ids,
+            Err(error) => {
+                self.home.error = Some(error);
+                return None;
             }
-        } else {
-            self.home_scope()?
         };
-        let mut session = Session::new(scope.clone());
-        session.unbound = unbound;
-        session.options = self.home_options();
-        if session.options.model.is_none() {
-            let choices_scope = if unbound {
-                self.home_scope().unwrap_or_else(|| scope.clone())
-            } else {
-                scope.clone()
-            };
-            session.options.model = self
+        let mut options = self.home_options();
+        if options.model.is_none() {
+            options.model = self
                 .choices
-                .get(&choices_scope)
+                .get(&scope)
                 .and_then(|c| c.default_model.clone());
         }
+        if unbound {
+            scope.project = super::scratch::new_session_dir();
+        }
+        let mut session = Session::new(scope);
+        session.unbound = unbound;
+        session.options = options;
         session.attachments = self.home.draft.attachments.clone();
         let index = self.sessions.len();
         self.sessions.push(session);
-        if !self.send(index, self.home.draft.text.clone()) {
+        if !self.send_draft(index, prompt, skills) {
             self.home.error = self.sessions.pop().and_then(|s| s.error);
             return None;
         }

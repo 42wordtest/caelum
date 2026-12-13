@@ -1,6 +1,8 @@
 use serde_json::Value;
 
-use super::{provider_started_at, set_metadata, set_output_duration, Conversation, Entry};
+use super::{
+    provider_started_at, set_metadata, set_output_duration, Conversation, Entry, EntryKind,
+};
 
 #[derive(Debug)]
 pub(super) enum Turn {
@@ -19,6 +21,12 @@ pub(super) struct Timing {
     user_wait_spans: Vec<(u64, u64)>,
 }
 
+pub(super) fn tag_turn(entry: &mut Entry, turn: Option<&str>) {
+    if let Some(turn) = turn {
+        set_metadata(entry, "turnId", turn);
+    }
+}
+
 impl Timing {
     fn new(started_at: u64, agent: Option<String>, previous: Option<&Entry>) -> Self {
         Self {
@@ -34,6 +42,15 @@ impl Timing {
 }
 
 impl Conversation {
+    /// The latest unfinished foreground work since the last user message.
+    pub fn foreground_entry(&self) -> Option<&Entry> {
+        self.entries
+            .iter()
+            .rev()
+            .take_while(|e| e.kind() != EntryKind::User)
+            .find(|e| !e.complete() && !e.background())
+    }
+
     fn active_timing(&self) -> Option<&Timing> {
         match self.turn.as_ref().filter(|_| self.working())? {
             Turn::AwaitingProvider(timing) | Turn::ProviderStarted(timing) => Some(timing),

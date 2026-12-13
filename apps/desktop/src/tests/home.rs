@@ -3,7 +3,7 @@ use crate::{
     live::{live, live_mut},
     panels::Screen,
 };
-use caelum_core::application::{Attachment, Command, Event, Provider, Reply};
+use caelum_core::application::{Attachment, Command, Event, Provider, Reply, SessionScope};
 
 const DESTINATION: &str = "home-destination-trigger";
 
@@ -24,6 +24,9 @@ fn assert_destination(rt: &Runtime<Workspace>, name: &str) {
 
 fn choose_destination(rt: &mut Runtime<Workspace>, key: &str) {
     click(rt, DESTINATION);
+    if rt.find(key).is_none() {
+        click(rt, "picker-manage");
+    }
     click(rt, key);
 }
 
@@ -57,10 +60,8 @@ fn home_keeps_native_selection_undo_and_both_drafts_across_navigation() {
         live(&rt.state).home.editor.anchor,
         live(&rt.state).home.editor.focus,
     );
-    click(
-        &mut rt,
-        &crate::code_view::source_key("/project", "project"),
-    );
+    show_launcher(&mut rt);
+    click(&mut rt, &launch_key("/project"));
     assert_eq!(live(&rt.state).panels.screen, Screen::Home);
     assert_eq!(
         live(&rt.state).app.home.draft.project.as_deref(),
@@ -143,7 +144,8 @@ fn choosing_a_folder_from_home_preserves_input_and_creates_no_session() {
     );
     assert_eq!(live(&rt.state).app.sessions.len(), count);
     assert_eq!(live(&rt.state).panels.screen, Screen::Home);
-    assert!(crate::palette::destinations::shown(live(&rt.state)));
+    assert!(crate::palette::destinations::picker_shown(live(&rt.state)));
+    click(&mut rt, "picker-manage");
     click(&mut rt, "launch-open-folder");
     rt.resolve_file_dialog(Some("/chosen".into())).unwrap();
     advance(&mut rt, 0.2);
@@ -226,6 +228,20 @@ fn late_folder_results_cannot_replace_the_chosen_destination() {
 }
 
 #[test]
+fn sending_to_a_missing_home_checkout_reopens_the_draft_destination_picker() {
+    let mut rt = design_runtime("home-draft", (800., 620.));
+    rt.update(|s, _| live_mut(s).app.home.draft.project = Some("/missing".into()));
+    fill(&mut rt, "home-draft", "Keep this idea");
+    click(&mut rt, "home-send");
+    assert!(rt.find("project-picker").is_some());
+    click(&mut rt, "launch-general");
+    let l = live(&rt.state);
+    assert_eq!(l.panels.screen, Screen::Home);
+    assert_eq!(l.home.editor.text, "Keep this idea");
+    assert_eq!(l.app.home.draft.attachments.len(), 1);
+}
+
+#[test]
 fn home_error_notice_prioritizes_draft_then_persistence_then_workspace_errors() {
     let mut rt = design_runtime("home-empty", (800.0, 620.0));
     let assert_notice = |rt: &mut Runtime<Workspace>, expected: &str| {
@@ -274,12 +290,26 @@ fn general_chat_starts_from_home_and_attaches_to_a_project_from_heading() {
     assert_destination(&rt, "caelum");
     choose_destination(&mut rt, "launch-general");
     assert_destination(&rt, "General");
+    assert_eq!(
+        element(&rt, "sidebar-project-name").text.as_deref(),
+        Some("General")
+    );
     click(&mut rt, "home-send");
     advance(&mut rt, 0.2);
 
     let index = live(&rt.state).app.selected.unwrap();
     assert_eq!(live(&rt.state).panels.screen, Screen::Conversation);
     assert!(live(&rt.state).app.sessions[index].unbound);
+    assert_eq!(
+        element(&rt, "sidebar-project-name").text.as_deref(),
+        Some("All projects")
+    );
+    assert!(
+        element(&rt, "open-launcher")
+            .label
+            .unwrap()
+            .ends_with("General")
+    );
     assert!(rt.find("attach-project").is_some());
 
     // Complete the initial Start command so the session is idle and can be attached to an open project.
@@ -312,7 +342,7 @@ fn general_chat_starts_from_home_and_attaches_to_a_project_from_heading() {
             .app
             .commands()
             .into_iter()
-            .find(|(_, c)| matches!(c, Command::Send(_, _, _)))
+            .find(|(_, c)| matches!(c, Command::Send(..)))
         {
             l.apply(Event::Completed(send_id, Ok(Reply::Done)));
         }
@@ -328,12 +358,18 @@ fn general_chat_starts_from_home_and_attaches_to_a_project_from_heading() {
     let l = live(&rt.state);
     assert!(!l.app.sessions[index].unbound);
     assert_eq!(l.app.sessions[index].scope.project, target);
+    assert_eq!(
+        element(&rt, "sidebar-project-name").text.as_deref(),
+        Some("caelum")
+    );
     assert!(rt.find("attach-project").is_none());
 
-    // Returning to Home with General selected shows only General chats in the sidebar;
-    // selecting the attached project shows that project's sessions in the sidebar.
     click(&mut rt, "nav-home");
     assert_destination(&rt, "General");
+    assert!(rt.find(&format!("live-session-{index}")).is_some());
+
+    rt.update(|s, _| live_mut(s).app.preferences.session_scope = SessionScope::CurrentProject);
+    advance(&mut rt, 0.2);
     assert!(rt.find(&format!("live-session-{index}")).is_none());
 
     choose_destination(&mut rt, &crate::code_view::source_key(&target, "launch"));
@@ -346,38 +382,30 @@ fn general_chat_starts_from_home_and_attaches_to_a_project_from_heading() {
 }
 
 #[test]
-fn the_sidebar_and_launcher_can_target_a_home_draft_to_an_exact_worktree() {
+fn the_launcher_can_target_a_home_draft_to_an_exact_worktree() {
     let mut rt = design_runtime("sidebar-worktrees-projects", (1280., 1000.));
     click(&mut rt, "nav-home");
     fill(&mut rt, "home-draft", "A draft for the worktree");
     let count = live(&rt.state).app.sessions.len();
-    for (path, name, from_launcher) in [
-        ("/projects/caelum-native", "caelum / caelum-native", false),
-        (
-            "/worktrees/rune/key-navigation",
-            "rune / key-navigation",
-            true,
-        ),
+    for (path, name) in [
+        ("/projects/caelum-native", "caelum / caelum-native"),
+        ("/worktrees/rune/key-navigation", "rune / key-navigation"),
     ] {
-        if from_launcher {
-            click(&mut rt, DESTINATION);
-            fill(&mut rt, "launch-search", "key-navigation");
-        }
-        let key =
-            crate::code_view::source_key(path, if from_launcher { "launch" } else { "checkout" });
-        if !from_launcher && rt.find(&key).is_none() {
-            click(
-                &mut rt,
-                &crate::code_view::source_key("/projects/caelum", "worktrees-toggle"),
-            );
-        }
+        click(&mut rt, DESTINATION);
+        fill(&mut rt, "launch-search", path.rsplit('/').next().unwrap());
+        let key = launch_key(path);
         reveal(&mut rt, &key);
         click(&mut rt, &key);
         assert_destination(&rt, name);
         let l = live(&rt.state);
         assert_eq!(l.app.home.draft.project.as_deref(), Some(path));
         assert_eq!(l.panels.screen, Screen::Home);
-        assert!(l.panels.overlay().is_none() && l.app.selected.is_none());
+        assert!(
+            l.panels.overlay().is_none() && l.app.selected.is_none(),
+            "overlay {:?} selected {:?}",
+            l.panels.overlay(),
+            l.app.selected
+        );
         assert_eq!(l.app.sessions.len(), count);
         assert_eq!(l.home.editor.text, "A draft for the worktree");
         assert!(element(&rt, "home-draft").focused);
@@ -424,12 +452,23 @@ fn a_saved_worktree_can_be_selected_before_discovery_and_replaced_after_closing_
     });
     click(&mut rt, DESTINATION);
     fill(&mut rt, "launch-search", "key-navigation");
-    click(&mut rt, &crate::code_view::source_key(path, "launch"));
+    let target = launch_key(path);
+    assert!(
+        element(&rt, &target)
+            .description
+            .unwrap()
+            .contains("Saved checkout")
+    );
+    click(&mut rt, &target);
     fill(&mut rt, "home-draft", "Save my work");
     assert_destination(&rt, "rune / key-navigation");
-    let close = crate::code_view::source_key("/projects/rune", "close-project");
+    click(&mut rt, DESTINATION);
+    let close = launch_key("/projects/rune");
     reveal(&mut rt, &close);
-    click(&mut rt, &close);
+    secondary(&mut rt, &close);
+    choose_context(&mut rt, "Close project");
+    key(&mut rt, Key::Escape, Mods::default());
+    advance(&mut rt, 0.3);
     assert_destination(&rt, "Unavailable: rune / key-navigation");
     choose_destination(&mut rt, "launch-general");
     assert_destination(&rt, "General");
@@ -605,18 +644,12 @@ fn home_background_presets_decode_swap_and_persist() {
         advance(&mut rt, 0.2);
         let bg = live(&rt.state).home.background.as_ref().unwrap();
         assert_eq!(bg.id, preset.id);
-        assert!(
-            bg.dark.error().is_none(),
-            "preset {} failed dark decode: {:?}",
-            preset.id,
-            bg.dark.error()
-        );
-        assert!(
-            bg.light.error().is_none(),
-            "preset {} failed light decode: {:?}",
-            preset.id,
-            bg.light.error()
-        );
+        bg.dark
+            .wait()
+            .unwrap_or_else(|e| panic!("{} dark: {e}", preset.id));
+        bg.light
+            .wait()
+            .unwrap_or_else(|e| panic!("{} light: {e}", preset.id));
         assert_eq!(
             rt.find("home-ascii").is_some(),
             preset.id == crate::home::backgrounds::DEFAULT

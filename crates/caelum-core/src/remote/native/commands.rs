@@ -1,7 +1,22 @@
-use crate::application::{Command, Provider, Task};
+use crate::{
+    application::{Command, Provider, Task},
+    remote::Host,
+};
 
-/// Commands owned by this exact VM checkout.
-pub(super) fn admitted(command: &Command, root: &str, runner: bool) -> bool {
+/// Commands owned by this exact remote checkout.
+pub(super) fn admitted(command: &Command, root: &str, runner: bool, host: Host) -> bool {
+    if let Command::Task(
+        Task::VmChatGptLoginStart { project } | Task::VmChatGptLoginPoll { project, .. },
+    ) = command
+    {
+        return host == Host::Boat && runner && project == root;
+    }
+    if let Command::Task(
+        Task::SwitchBranch { project, .. } | Task::CreateWorktree { project, .. },
+    ) = command
+    {
+        return host == Host::Ssh && project == root;
+    }
     if runner {
         if let Some(path) = runner_owner(command) {
             return path == root;
@@ -83,6 +98,7 @@ fn runner_owner(command: &Command) -> Option<&str> {
         | Command::SetOrchestratorPreset { scope: s, .. }
         | Command::Start(s, _)
         | Command::Commands(s)
+        | Command::Skills(s)
             if s.provider == Provider::OpenCode =>
         {
             Some(&s.project)
@@ -95,6 +111,8 @@ fn runner_owner(command: &Command) -> Option<&str> {
         | Command::Resume(k)
         | Command::History(k, _)
         | Command::Details(k)
+        | Command::Archive(k, _)
+        | Command::DeleteSession(k)
         | Command::Rename(k, _)
         | Command::RegenerateTitle(k)
         | Command::Cancel(k)
@@ -104,6 +122,7 @@ fn runner_owner(command: &Command) -> Option<&str> {
         }
         Command::Approve(p, _) if p.provider == "opencode" => Some(&p.project_path),
         Command::Answer(p, _) if p.provider == "opencode" => Some(&p.project_path),
+        Command::Task(Task::Shell { project, .. }) => Some(project),
         Command::Open(path) => Some(path),
         Command::Task(
             t @ (Task::Directory { .. }
@@ -112,8 +131,6 @@ fn runner_owner(command: &Command) -> Option<&str> {
             | Task::Diff { .. }
             | Task::Search { .. }
             | Task::Completions { .. }
-            | Task::VmChatGptLoginStart { .. }
-            | Task::VmChatGptLoginPoll { .. }
             | Task::Worktrees { .. }),
         ) => Some(t.project()),
         _ => None,

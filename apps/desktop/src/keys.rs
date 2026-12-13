@@ -1,6 +1,40 @@
 use super::*;
 
+pub(crate) const TERMINAL_SHORTCUT_LABEL: &str = if cfg!(target_os = "macos") {
+    "⌃`"
+} else {
+    "Ctrl+`"
+};
+
+pub(super) fn preview(s: &mut Workspace, ev: &KeyEvent, tx: &mut Tx) -> bool {
+    if ui::tabs::dismiss_preview(s, tx) && ev.key == Key::Escape {
+        return true;
+    }
+    if ui::tabs::shortcut(s, ev, tx) {
+        return true;
+    }
+    const CHORD: rune::Chord =
+        rune::Chord::new(rune::ChordKey::Char('`')).with(rune::ChordMod::Ctrl);
+    if !CHORD.matches_tx(ev, tx) {
+        return false;
+    }
+    let Some(l) = &s.live else { return false };
+    if !l.terminal_unobscured()
+        || (!l.panels.terminal.is_open() && panels::terminal_owner(l).is_none())
+    {
+        return false;
+    }
+    if !tx.key_repeat() {
+        panels::toggle_terminal(s, tx);
+    }
+    true
+}
+
 pub(super) fn on_key(s: &mut Workspace, ev: &KeyEvent, tx: &mut Tx) -> bool {
+    // With no focused element Rune skips the workspace's capture-phase handler.
+    if tx.focused().is_none() && preview(s, ev, tx) {
+        return true;
+    }
     if ev.key == Key::Escape && tx.key_repeat() {
         return true;
     }
@@ -17,15 +51,15 @@ pub(super) fn on_key(s: &mut Workspace, ev: &KeyEvent, tx: &mut Tx) -> bool {
         }
         return false;
     }
-    if s.live.as_ref().is_some_and(|l| l.session_menu.is_some()) {
-        if ev.key == Key::Escape {
-            live::close_session_menu(s);
-            return true;
-        }
-        return false;
-    }
     if s.live.as_ref().is_some_and(|l| l.models.is_open()) {
         return models::key(s, ev, tx);
+    }
+    if ev.key == Key::Escape
+        && s.live.is_some()
+        && (tx.focus_within("ssh-browser") || tx.focused() == Some("ssh-browse"))
+        && remote::dismiss_ssh_browser(s, tx)
+    {
+        return true;
     }
     if s.live.is_some() && live::live(s).panels.modal().is_some() {
         return runner::on_key(s, ev, tx) || panels::on_key(s, ev, tx);
@@ -47,8 +81,11 @@ pub(super) fn on_key(s: &mut Workspace, ev: &KeyEvent, tx: &mut Tx) -> bool {
                 tx.focus_when_shown("stats-project-trigger", true);
                 return true;
             }
-            if !l.base_obscured() && !tx.focus_within("workspace-route") {
-                if completion::on_key(s, ev, tx) {
+            if l.panels.overlay() != Some(panels::Screen::Timeline)
+                && !l.base_obscured()
+                && !tx.focus_within("workspace-route")
+            {
+                if completion::on_key(s, ev, tx) || commands::side_key(s, ev, tx) {
                     return true;
                 }
                 if s.working() {
@@ -76,6 +113,7 @@ pub(super) fn on_key(s: &mut Workspace, ev: &KeyEvent, tx: &mut Tx) -> bool {
         && (overview::on_key(s, ev, tx)
             || questions::on_key(s, ev, tx)
             || split::on_key(s, ev, tx)
+            || panels::review_file_shortcut(s, ev, tx)
             || live::sidebar_key(s, ev, tx)
             || completion::on_key(s, ev, tx)
             || panels::on_key(s, ev, tx)
@@ -83,7 +121,7 @@ pub(super) fn on_key(s: &mut Workspace, ev: &KeyEvent, tx: &mut Tx) -> bool {
     {
         return true;
     } else if shell::is_sidebar_toggle(ev) || ev.is_command('\\') {
-        s.sidebar.toggle();
+        s.toggle_sidebar();
     } else if ev.is_command('i') && ev.mods.alt {
         s.inspector.toggle();
     } else if ev.is_command('n') && ev.mods.shift && s.live.is_some() {

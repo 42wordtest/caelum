@@ -1,5 +1,5 @@
 use super::{Pending, Session, Workspace};
-use crate::application::{Attachment, Command, Provider, Reply, Scope, TaskReply};
+use crate::application::{Attachment, FeedSession, Provider, Reply, Scope, TaskReply};
 
 impl Workspace {
     pub(super) fn complete(
@@ -58,12 +58,7 @@ impl Workspace {
                 Ok(Reply::Task(TaskReply::File(file))) => {
                     Attachment::new(file.path, file.content, None, file.truncated)
                 }
-                Ok(Reply::Task(TaskReply::Image(data))) => {
-                    let mut attachment = Attachment::new(name, String::new(), None, false);
-                    attachment.kind = crate::application::AttachmentKind::Image;
-                    attachment.content = data;
-                    attachment
-                }
+                Ok(Reply::Task(TaskReply::Image(data))) => Attachment::image_data(name, data),
                 result => {
                     self.sessions[index].attachment_error(
                         name,
@@ -89,8 +84,7 @@ impl Workspace {
         {
             let session = &mut self.sessions[index];
             session.attaching = session.attaching.saturating_sub(1);
-            if self.selected != Some(index)
-                || session.archived()
+            if session.archived()
                 || generation != session.completion_generation
                 || draft
                     != (if side {
@@ -200,7 +194,11 @@ impl Workspace {
                     Pending::Commands(scope) => {
                         self.notices.insert(scope, error);
                     }
-                    Pending::Shells(index, _) => self.sessions[index].error = Some(error),
+                    Pending::Skills(scope) => {
+                        self.skills.insert(scope, Err(error));
+                    }
+                    Pending::Shells(index, read) => self.complete_shells(index, read, Err(error)),
+                    Pending::ShellHistory(..) => {}
                     Pending::Archive(index) => self.complete_archive(index, request, Err(error)),
                     Pending::DeleteSession(index) => {
                         self.complete_delete(index, request, Err(error))
@@ -208,7 +206,7 @@ impl Workspace {
                     Pending::Details(_) => {}
                     Pending::List(scope)
                     | Pending::ListArchived(scope)
-                    | Pending::Choices(scope) => {
+                    | Pending::Choices { scope, .. } => {
                         self.notices.insert(scope, error);
                     }
                     Pending::Resume(index) | Pending::History(index) => {
@@ -218,10 +216,14 @@ impl Workspace {
                     Pending::Send(index) => self.complete_admission(index, request, Err(error)),
                     Pending::Cancel(index) => self.complete_stop(index, request, Err(error)),
                     Pending::Request {
+                        approval_attempt,
                         provider,
                         project,
                         session,
                     } => {
+                        if let Some(token) = approval_attempt {
+                            self.clear_failed_approval(&token);
+                        }
                         for target in self.sessions.iter_mut().filter(|target| {
                             target.scope.project == project
                                 && target.scope.provider.as_str() == provider
@@ -243,7 +245,19 @@ impl Workspace {
         };
         match (pending, reply) {
             (Pending::Inbox(index, revision), Reply::Inbox(items)) => {
-                self.sessions[index].inbox.snapshot(revision, &items)
+                let session = &mut self.sessions[index];
+                if session.shell_controls_available() && session.inbox.revision == revision {
+                    for item in &items {
+                        if item["sessionID"]
+                            .as_str()
+                            .is_none_or(|id| session.remote_id.as_deref() == Some(id))
+                        {
+                            session.conversation.inbox_result(item, None, None);
+                        }
+                    }
+                    session.reconcile_shell_history(&mut self.services);
+                }
+                session.inbox.snapshot(revision, &items)
             }
             (Pending::Enqueue(index, id) | Pending::RemoveQueued(index, id), reply) => {
                 self.sessions[index]
@@ -263,7 +277,8 @@ impl Workspace {
                     return;
                 }
                 if let Some(snapshot) = snapshot {
-                    let snapshot = *snapshot;
+                    let mut snapshot = *snapshot;
+                    snapshot.repair_ssh_checkout_parents();
                     self.home.restore(snapshot.home);
                     self.remote.saved = snapshot.remote;
                     self.managed_worktrees = snapshot.managed_worktrees;
@@ -320,7 +335,6 @@ impl Workspace {
                                 session.attachments = saved.attachments;
                                 session.failed_prompt = saved.failed_prompt;
                                 session.queue = saved.queue;
-                                session.auto_resume = saved.auto_resume;
                                 session.inbox.items = saved
                                     .inbox
                                     .into_iter()
@@ -329,7 +343,12 @@ impl Workspace {
                                 if let Some(pending) = saved.pending_submission {
                                     session.queue.insert(0, pending);
                                 }
-                                session.queue_paused = true;
+                                session.queue_state = match saved.auto_resume {
+                                    super::AutoResume::Waiting(waiting) => {
+                                        super::QueueState::Waiting(waiting)
+                                    }
+                                    super::AutoResume::Idle => super::QueueState::Paused,
+                                };
                                 session.restore_archive(saved.archived, 0);
                                 session.reading = saved.reading;
                                 session.unread = saved.unread;
@@ -341,18 +360,26 @@ impl Workspace {
                                 session
                             })
                             .collect();
+                        // Older snapshots recorded subagent visits as ordinary tabs.
+                        snapshot.open_tabs.retain(|tab| match tab {
+                            FeedSession::Local(i) => {
+                                self.sessions.get(*i).is_some_and(Session::can_open_tab)
+                            }
+                            FeedSession::Vm(_) => true,
+                        });
+                        self.open_tabs = snapshot.open_tabs;
                         for (i, s) in self
                             .sessions
                             .iter()
                             .enumerate()
-                            .filter(|(_, s)| !s.archived())
+                            .filter(|(_, s)| s.can_open_tab())
                         {
                             self.remembered.insert(s.scope.project.clone(), i);
                             self.remembered_checkouts.insert(s.scope.project.clone(), i);
                         }
                         self.remembered
                             .extend(snapshot.remembered.into_iter().filter(|(_, i)| {
-                                *i < self.sessions.len() && !self.sessions[*i].archived()
+                                self.sessions.get(*i).is_some_and(Session::can_open_tab)
                             }));
                         self.remembered_checkouts.extend(
                             self.remembered
@@ -365,9 +392,9 @@ impl Workspace {
                                 .remembered_checkouts
                                 .into_iter()
                                 .filter(|(path, i)| {
-                                    self.sessions
-                                        .get(*i)
-                                        .is_some_and(|s| s.scope.project == *path && !s.archived())
+                                    self.sessions.get(*i).is_some_and(|s| {
+                                        s.scope.project == *path && s.can_open_tab()
+                                    })
                                 }),
                         );
                         let details: Vec<_> = self
@@ -381,8 +408,7 @@ impl Workspace {
                             .filter_map(|(i, s)| s.remote_id.as_ref().map(|_| i))
                             .collect();
                         self.detail_queue.extend(details);
-                        if let Some(index) = snapshot.selected.filter(|i| *i < self.sessions.len())
-                        {
+                        if let Some(index) = snapshot.selected.and_then(|i| self.tab_owner(i)) {
                             let navigation = self.navigation;
                             self.select(index);
 
@@ -396,31 +422,16 @@ impl Workspace {
             (Pending::Commands(scope), Reply::Commands(commands)) => {
                 self.provider_commands.insert(scope, commands);
             }
-            (Pending::Shells(index, revision), Reply::Shells(shells)) => {
+            (Pending::Skills(scope), Reply::Skills(skills)) => {
+                self.skills.insert(scope, Ok(skills));
+            }
+            (Pending::Shells(index, read), Reply::Shells(shells)) => {
+                self.complete_shells(index, read, Ok(shells));
+            }
+            (Pending::ShellHistory(index, owner), Reply::History(page)) => {
                 let session = &mut self.sessions[index];
-                if revision != session.shell_revision {
-                    if let Some(key) = session.key() {
-                        let revision = session.shell_revision;
-                        self.request(Command::Shells(key), Pending::Shells(index, revision));
-                    }
-                    return;
-                }
-                session.shells =
-                    shells
-                        .into_iter()
-                        .filter(|shell| {
-                            !session.conversation.entries.iter().any(|e| {
-                                e.id == format!("opencode-shell-{}", shell.id) && e.complete()
-                            })
-                        })
-                        .collect();
-                if let (Some(remote), Some(checkout)) = (
-                    &session.remote_id,
-                    self.services.checkouts.get_mut(&session.scope.project),
-                ) {
-                    checkout.shell_output.retain(|(owner, id), _| {
-                        owner != remote || session.shells.iter().any(|shell| &shell.id == id)
-                    });
+                if session.shell_controls_available() && session.key().as_ref() == Some(&owner) {
+                    session.conversation.recover_shell_results(&page.data);
                 }
             }
             (Pending::Archive(index), reply) => self.complete_archive(index, request, done(reply)),
@@ -437,7 +448,7 @@ impl Workspace {
             (Pending::ListArchived(scope), Reply::Sessions(summaries)) => {
                 self.apply_summaries(request, &scope, summaries, true);
             }
-            (Pending::Choices(scope), Reply::Choices(choices)) => {
+            (Pending::Choices { scope, stale }, Reply::Choices(choices)) => {
                 for session in self
                     .sessions
                     .iter_mut()
@@ -447,7 +458,10 @@ impl Workspace {
                         session.options.model = choices.default_model.clone();
                     }
                 }
-                self.choices.insert(scope, choices);
+                self.choices.insert(scope.clone(), choices);
+                if stale {
+                    self.agents_updated(scope);
+                }
             }
             (Pending::Resume(index), Reply::Session(summary)) => {
                 self.complete_resume(request, index, summary, None);

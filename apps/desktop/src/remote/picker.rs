@@ -8,9 +8,11 @@ use crate::{
 };
 use caelum_core::{
     application::VmDestination,
-    remote::{Lifetime, Picker, Size, Source, VmProvider, native::SessionIntent, valid_branch},
+    remote::{
+        Lifetime, Machine, Picker, Size, Source, VmProvider, native::SessionIntent, valid_branch,
+    },
 };
-use rune::{El, ScrollSpec, col, icon, row, text};
+use rune::{El, ScrollSpec, col, row, text};
 use rune_kit::{ButtonVariant, Kit, ScrollBar};
 
 #[derive(Default)]
@@ -20,6 +22,8 @@ pub(super) struct Form {
     size: Size,
     lifetime: Lifetime,
     tab: Tab,
+    /// Only used by the generic chooser, before Boat is selected.
+    pub(super) project: Option<String>,
 }
 
 #[derive(Default, PartialEq, Eq)]
@@ -69,13 +73,82 @@ impl Form {
     }
 }
 
-pub(crate) fn open(s: &mut Workspace, project: String) {
+/// Offer saved SSH hosts before looking up a project on Boat.
+pub(crate) fn open(s: &mut Workspace, project: Option<String>) {
     let l = live_mut(s);
+    let project = project.map(|p| {
+        l.app
+            .ssh_source(&p)
+            .filter(|source| l.app.checkout_available(source))
+            .map(str::to_owned)
+            .unwrap_or(p)
+    });
+    let project = project.filter(|p| {
+        !p.trim().is_empty()
+            && !p.starts_with("ssh:")
+            && !caelum_core::remote::native::checkout_id(p)
+                .is_some_and(|id| l.app.personal_checkout(id))
+    });
     l.app.dismiss_vm_handoff();
     l.remote.form = Form::for_entry(l);
+    if !l.app.remote.saved.ssh_machines.is_empty() {
+        l.remote.form.project = project;
+        super::Setup::Choose.open(l);
+    } else if let Some(project) = project {
+        open_boat(l, project);
+    }
+}
+
+fn open_boat(l: &mut Live, project: String) {
     l.app.remote_picker(project);
     super::Setup::Pick.open(l);
     l.schedule();
+}
+
+pub(crate) fn choose_view(s: &Workspace, k: &Kit) -> El {
+    let l = live(s);
+    let mut list = col().w_full().gap(4.0);
+    if let Some(project) = l.remote.form.project.as_deref() {
+        let owner = project.to_owned();
+        let detail = l
+            .app
+            .projects
+            .iter()
+            .find(|candidate| candidate.path == project)
+            .map_or(project, |candidate| candidate.name.as_str());
+        list = list.child(
+            ui::choice("Boat VM", detail, false, k)
+                .key("remote-choose-boat")
+                .on_press(move |s: &mut Workspace| select_boat(s, &owner)),
+        );
+    }
+    list = list.children(super::launcher_ssh_group(
+        k,
+        super::ssh_machines(l).map(|(id, _)| (id.as_str(), None)),
+        None,
+    ));
+    col()
+        .key("remote-destinations-scroll")
+        .w_full()
+        .min_h(0.0)
+        .shrink()
+        .scroll(ScrollSpec {
+            stick_bottom: false,
+        })
+        .child(list)
+        .scroll_bar(k)
+}
+
+fn select_boat(s: &mut Workspace, project: &str) {
+    let l = live_mut(s);
+    if l.panels.overlay() != Some(Screen::VmSetup)
+        || l.remote.setup != super::Setup::Choose
+        || l.remote.form.project.as_deref() != Some(project)
+    {
+        return;
+    }
+    l.remote.form.project = None;
+    open_boat(l, project.to_owned());
 }
 
 pub(crate) fn picker(s: &Workspace, k: &Kit) -> El {
@@ -110,8 +183,7 @@ pub(crate) fn picker(s: &Workspace, k: &Kit) -> El {
                             ui::Button::new("Connection settings")
                                 .variant(ButtonVariant::GhostMuted)
                                 .on_press(|s: &mut Workspace| {
-                                    let l = live_mut(s);
-                                    l.panels.settings_page = crate::settings::Page::Remote;
+                                    super::show_machine_list(live_mut(s));
                                     crate::panels::show(s, Screen::Settings);
                                 })
                                 .build(k)
@@ -164,7 +236,7 @@ pub(crate) fn picker(s: &Workspace, k: &Kit) -> El {
     }
     let mut settings = col()
         .w_full()
-        .gap(12.0)
+        .gap(if standalone { 18.0 } else { 12.0 })
         .child(repository(source, standalone, existing, k))
         .child(ui::divider(k));
     if existing {
@@ -290,7 +362,6 @@ fn repository(source: &Source, standalone: bool, existing: bool, k: &Kit) -> El 
         .w_full()
         .center_y()
         .gap(10.0)
-        .child(icon(&ui::FOLDER, 14.0).color(k.c.icon_muted))
         .child(
             col()
                 .grow(1.0)
@@ -298,7 +369,11 @@ fn repository(source: &Source, standalone: bool, existing: bool, k: &Kit) -> El 
                 .gap(2.0)
                 .child(
                     text(&source.repository)
-                        .font(k.ty.ui_medium)
+                        .font(if standalone {
+                            crate::theme::page_title()
+                        } else {
+                            crate::theme::section_title()
+                        })
                         .color(k.c.text_base)
                         .truncate()
                         .help(&source.project),
@@ -319,6 +394,44 @@ fn has_machines(s: &Workspace, source: &Source) -> bool {
 }
 
 fn machines(s: &Workspace, k: &Kit, source: &Source, handoff: bool) -> El {
+    machine_list(s, k, source, handoff, None)
+}
+
+/// A targeted handoff shows exactly the chosen machine, or its blocked state.
+pub(super) fn target(s: &Workspace, k: &Kit, target: &Machine) -> El {
+    let l = live(s);
+    let source = match &l.app.remote.picker {
+        Some(Picker::Ready(source)) => source,
+        Some(Picker::Failed { project, error }) => {
+            let project = project.clone();
+            return col()
+                .w_full()
+                .gap(12.0)
+                .child(ui::notice("Couldn’t open this repository on Boat", error, k).role("alert"))
+                .child(
+                    row().w_full().justify_end().child(
+                        ui::Button::new("Retry")
+                            .icon(&ui::REFRESH)
+                            .on_press(move |s: &mut Workspace| {
+                                live_mut(s).app.remote_picker(project.clone())
+                            })
+                            .build(k)
+                            .key("retry-handoff-target"),
+                    ),
+                );
+        }
+        _ => return super::loading("Checking the VM setup…", k),
+    };
+    machine_list(s, k, source, true, Some(target))
+}
+
+fn machine_list(
+    s: &Workspace,
+    k: &Kit,
+    source: &Source,
+    handoff: bool,
+    only: Option<&Machine>,
+) -> El {
     let l = live(s);
     let app = &l.app;
     let intent = l.remote.form.intent;
@@ -337,38 +450,41 @@ fn machines(s: &Workspace, k: &Kit, source: &Source, handoff: bool) -> El {
             k,
         ));
     }
-    for machine in app
-        .remote
-        .inventory
-        .iter()
-        .flat_map(|i| &i.machines)
-        .filter(|m| m.key.account == source.account)
-    {
-        let blocker = if handoff {
-            app.handoff_machine_blocker(machine)
+    let rows: Vec<Machine> = if let Some(target) = only {
+        let current = app
+            .remote
+            .inventory
+            .as_ref()
+            .and_then(|inventory| {
+                inventory
+                    .machines
+                    .iter()
+                    .find(|item| item.key == target.key)
+            })
+            .cloned();
+        vec![current.unwrap_or_else(|| target.clone())]
+    } else {
+        app.remote
+            .inventory
+            .iter()
+            .flat_map(|inventory| &inventory.machines)
+            .filter(|machine| machine.key.account == source.account)
+            .cloned()
+            .collect()
+    };
+    for machine in rows {
+        let blocker = if only.is_some() {
+            app.handoff_target_blocker(&machine)
+        } else if handoff {
+            app.handoff_machine_blocker(&machine)
         } else if intent == SessionIntent::New {
-            app.vm_session_machine_blocker(machine)
+            app.vm_session_machine_blocker(&machine)
         } else {
-            app.reopen_machine_blocker(machine)
+            app.reopen_machine_blocker(&machine)
         };
         let detail = blocker
             .map(str::to_owned)
             .unwrap_or_else(|| machine.key.id.clone());
-        let state_badge = row()
-            .center_y()
-            .gap(5.0)
-            .px(7.0)
-            .py(2.0)
-            .radius(5.0)
-            .fill(k.c.layer_02)
-            .child(
-                rune::el()
-                    .size(6.0, 6.0)
-                    .radius(3.0)
-                    .fill(super::machine_dot_color(&machine.state, k))
-                    .a11y_hidden(),
-            )
-            .child(ui::caption(&machine.state, k));
         let owner = machine.clone();
         let expected = source.clone();
         let route = l.panels.route_id();
@@ -387,7 +503,6 @@ fn machines(s: &Workspace, k: &Kit, source: &Source, handoff: bool) -> El {
                         .min_h(32.0)
                         .center_y()
                         .gap(10.0)
-                        .child(icon(&ui::SERVER, 14.0).color(k.c.icon_muted))
                         .child(
                             col()
                                 .min_w(0.0)
@@ -395,7 +510,7 @@ fn machines(s: &Workspace, k: &Kit, source: &Source, handoff: bool) -> El {
                                 .gap(2.0)
                                 .child(
                                     text(&machine.name)
-                                        .font(k.ty.ui_medium)
+                                        .font(crate::theme::row_title(k))
                                         .color(k.c.text_base)
                                         .truncate(),
                                 )
@@ -409,7 +524,7 @@ fn machines(s: &Workspace, k: &Kit, source: &Source, handoff: bool) -> El {
                                         .wrap(),
                                 ),
                         )
-                        .child(state_badge)
+                        .child(super::machine_status(&machine.state, k))
                         .child(
                             text(action)
                                 .font(k.ty.small_medium)
@@ -440,6 +555,14 @@ fn machines(s: &Workspace, k: &Kit, source: &Source, handoff: bool) -> El {
                     return;
                 }
                 if handoff {
+                    let target = l
+                        .app
+                        .vm_handoff()
+                        .and_then(|handoff| handoff.target())
+                        .map(|target| target.key.clone());
+                    if target.as_ref().is_some_and(|target| target != &owner.key) {
+                        return;
+                    }
                     l.app.confirm_vm_handoff(
                         VmDestination::Existing(owner.clone()),
                         l.remote.form.provider,

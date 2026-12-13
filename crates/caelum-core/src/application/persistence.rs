@@ -8,9 +8,19 @@ use std::{
     path::{Path, PathBuf},
 };
 
+mod appearance;
 mod migration;
 mod native_profiles;
 mod remote_history;
+
+pub use appearance::TranscriptDensity;
+
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default, rename_all = "camelCase")]
+pub struct ModeThemes {
+    pub light_theme_family: Option<String>,
+    pub dark_theme_family: Option<String>,
+}
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(default, rename_all = "camelCase")]
@@ -18,10 +28,23 @@ pub struct Preferences {
     pub files: BTreeMap<String, FileWorkspace>,
     pub theme: String,
     pub theme_family: String,
+    #[serde(flatten)]
+    pub mode_themes: Box<ModeThemes>,
     pub accent_color: String,
+    pub density: TranscriptDensity,
+    pub contrast: i8,
+    pub translucent_sidebar: bool,
+    pub ui_font: String,
+    pub code_font: String,
     pub home_background: String,
+    pub group_tool_calls: bool,
     pub peaceful_mode: bool,
+    pub dim_inactive_split: bool,
     pub session_scope: super::SessionScope,
+    /// Sidebar group paths in manual order. An empty list follows activity;
+    /// an empty path is General, which has no checkout in `projects`.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub project_order: Vec<String>,
     pub default_provider: Provider,
     pub worktree_directory: String,
     pub worktree_expanded: BTreeMap<String, bool>,
@@ -45,11 +68,20 @@ impl Default for Preferences {
         Self {
             files: BTreeMap::new(),
             theme: "system".into(),
-            theme_family: "caelum".into(),
-            accent_color: "violet".into(),
+            theme_family: Self::DEFAULT_THEME_FAMILY.into(),
+            mode_themes: Box::default(),
+            accent_color: "theme".into(),
+            density: TranscriptDensity::Comfortable,
+            contrast: 0,
+            translucent_sidebar: false,
+            ui_font: String::new(),
+            code_font: String::new(),
             home_background: "default".into(),
+            group_tool_calls: true,
             peaceful_mode: false,
+            dim_inactive_split: true,
             session_scope: super::SessionScope::default(),
+            project_order: Vec::new(),
             default_provider: Provider::Codex,
             worktree_directory: String::new(),
             worktree_expanded: BTreeMap::new(),
@@ -81,6 +113,8 @@ pub struct FileWorkspace {
 }
 
 impl Preferences {
+    pub const DEFAULT_THEME_FAMILY: &str = "vercel";
+
     pub fn context_thresholds(&self) -> super::ContextThresholds {
         super::ContextThresholds {
             warning_percent: self.context_warning_percent,
@@ -114,8 +148,9 @@ impl Preferences {
         if let Some(theme @ ("light" | "dark" | "system")) = value["theme"].as_str() {
             settings.theme = theme.into();
         }
-        if let Some(family @ ("caelum" | "vercel" | "catppuccin" | "nord" | "tokyo-night")) =
-            value["themeFamily"].as_str()
+        if let Some(
+            family @ ("caelum" | "vercel" | "linear" | "catppuccin" | "nord" | "tokyo-night"),
+        ) = value["themeFamily"].as_str()
         {
             settings.theme_family = family.into();
         }
@@ -123,6 +158,24 @@ impl Preferences {
             value["accentColor"].as_str()
         {
             settings.accent_color = accent.into();
+        }
+        if let Some(density) = value["density"].as_str().and_then(TranscriptDensity::parse) {
+            settings.density = density;
+        }
+        if let Some(contrast) = value["contrast"].as_i64() {
+            settings.contrast = contrast.clamp(-2, 2) as i8;
+        }
+        if let Some(font) = value["uiFont"]
+            .as_str()
+            .filter(|font| !font.trim().is_empty())
+        {
+            settings.ui_font = font.trim().into();
+        }
+        if let Some(font) = value["codeFont"]
+            .as_str()
+            .filter(|font| !font.trim().is_empty())
+        {
+            settings.code_font = font.trim().into();
         }
         if value["defaultProvider"] == "opencode" {
             settings.default_provider = Provider::OpenCode;
@@ -249,6 +302,8 @@ pub struct Snapshot {
     pub projects: Vec<ProjectInfo>,
     pub sessions: Vec<SavedSession>,
     pub selected: Option<usize>,
+    #[serde(default)]
+    pub open_tabs: Vec<super::FeedSession>,
     pub preferences: Preferences,
     #[serde(default)]
     pub remembered: BTreeMap<String, usize>,

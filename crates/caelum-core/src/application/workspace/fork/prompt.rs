@@ -1,4 +1,4 @@
-use crate::application::{presentation, split_context, Attachment, AttachmentKind, Provider};
+use crate::application::{presentation, split_context, Attachment, Provider};
 use base64::{engine::general_purpose::STANDARD, Engine};
 use serde_json::Value;
 
@@ -34,10 +34,7 @@ pub(super) fn recover(provider: Provider, text: &str, user: &Value) -> Result<Dr
                 {
                     return Err(MISSING.into());
                 }
-                let mut a = Attachment::new(media.name, String::new(), None, false);
-                a.kind = AttachmentKind::Image;
-                a.content = media.source;
-                a
+                Attachment::image_data(media.name, media.source)
             } else if provider == Provider::OpenCode
                 && part["mime"]
                     .as_str()

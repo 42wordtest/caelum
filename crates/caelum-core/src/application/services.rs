@@ -34,6 +34,7 @@ macro_rules! project_field {
             | Task::File { project, .. }
             | Task::Search { project, .. }
             | Task::Git { project }
+            | Task::SwitchBranch { project, .. }
             | Task::Diff { project, .. }
             | Task::CheckpointDiff { project, .. }
             | Task::RestoreCheckpoint { project, .. }
@@ -63,6 +64,22 @@ macro_rules! project_field {
 }
 
 impl Task {
+    /// The Files inspector and file attachments share the checkout's bounded readers.
+    /// SVG stays on the text path so its source remains available.
+    pub fn file_preview(project: &str, path: &str) -> Self {
+        if crate::images::is_raster_path(path) {
+            Self::Image {
+                project: project.into(),
+                source: path.into(),
+            }
+        } else {
+            Self::File {
+                project: project.into(),
+                path: path.into(),
+            }
+        }
+    }
+
     fn mutates_review(&self) -> bool {
         matches!(
             self,
@@ -121,6 +138,7 @@ impl Task {
             Self::File { path, .. } => format!("file:{path}"),
             Self::Search { .. } => "search".into(),
             Self::Git { .. } => "git".into(),
+            Self::SwitchBranch { .. } => "switch-branch".into(),
             Self::Diff { path, .. } => format!("diff:{path}"),
             Self::CheckpointDiff { .. } => "checkpoint-diff".into(),
             Self::RestoreCheckpoint { .. } => "checkpoint-restore".into(),
@@ -172,10 +190,14 @@ impl Task {
                 session,
                 id,
                 stop,
-            } => reply!(
-                runtime.opencode.shell_action(project, session, id, *stop),
-                Shell
-            ),
+            } => runtime
+                .opencode
+                .shell_update(project, session, id, *stop)
+                .map(|(output, ended)| match ended {
+                    Some(end) => TaskReply::ShellEnded(end, output),
+                    None => TaskReply::Shell(output),
+                })
+                .map_err(|e| e.to_string()),
             Self::Reveal { project, path } => {
                 let path = if std::path::Path::new(path).is_absolute() {
                     if crate::remote::native::checkout_id(project).is_some() {
@@ -325,6 +347,13 @@ impl Task {
                 let branches = runtime.branches.refresh_checkout(&status);
                 Ok(TaskReply::Git(status, branches))
             }
+            Self::SwitchBranch { project, branch } => {
+                let status = git
+                    .switch_branch(project, branch)
+                    .map_err(|e| e.to_string())?;
+                let branches = runtime.branches.refresh_checkout(&status);
+                Ok(TaskReply::Git(status, branches))
+            }
             Self::Diff { project, path } => reply!(git.file_diff(project, path), Diff),
             Self::CheckpointDiff { project, tree_oid } => {
                 crate::checkpoints::diff_since(project, tree_oid).map(TaskReply::CheckpointDiff)
@@ -333,11 +362,22 @@ impl Task {
                 project,
                 tree_oid,
                 expected_worktree,
-            } => crate::checkpoints::restore_reviewed(
-                project,
-                tree_oid,
-                expected_worktree.as_deref(),
-            )
+                paths,
+                edits,
+            } => match edits {
+                Some(edits) => crate::checkpoints::restore_turn(
+                    project,
+                    tree_oid,
+                    expected_worktree.as_deref(),
+                    edits,
+                ),
+                None => crate::checkpoints::restore_reviewed(
+                    project,
+                    tree_oid,
+                    expected_worktree.as_deref(),
+                    paths.as_deref(),
+                ),
+            }
             .map(TaskReply::CheckpointRestored),
             Self::Worktrees { project, directory } => {
                 reply!(worktrees.list(project, directory), Worktrees)
@@ -348,7 +388,11 @@ impl Task {
                 base,
                 directory,
             } => reply!(worktrees.create(project, branch, base, directory), Worktree),
-            Self::RemoveWorktree { project, path } => {
+            Self::RemoveWorktree {
+                project,
+                path,
+                discard,
+            } => {
                 runtime
                     .codex
                     .ensure_checkout_idle(std::path::Path::new(path))
@@ -357,7 +401,15 @@ impl Task {
                     .opencode
                     .ensure_checkout_idle(std::path::Path::new(path))
                     .map_err(|e| e.to_string())?;
-                let removed = worktrees.remove(project, path).map_err(|e| e.to_string())?;
+                let removed = match worktrees
+                    .remove_reviewed(project.as_ref(), path, discard.clone())
+                    .map_err(|e| e.to_string())?
+                {
+                    crate::worktrees::Removal::Confirm(changes) => {
+                        return Ok(TaskReply::WorktreeChanges(changes))
+                    }
+                    crate::worktrees::Removal::Removed(tree) => tree,
+                };
                 runtime.codex.release_checkout(std::path::Path::new(path));
                 runtime
                     .opencode
@@ -480,7 +532,7 @@ impl Task {
             Self::ImportSettings { path } => Preferences::import_tauri(
                 &std::fs::read_to_string(path).map_err(|e| e.to_string())?,
             )
-            .map(TaskReply::Preferences),
+            .map(|preferences| TaskReply::Preferences(Box::new(preferences))),
         }
     }
 }
@@ -495,16 +547,20 @@ pub struct Checkout {
     pub completions: Option<ProjectSearchResults>,
     pub completion_query: String,
     pub directories: BTreeMap<String, ProjectDirectoryListing>,
+    /// Last listing change, independent of background services and other checkouts.
+    pub directory_revision: u64,
     pub files: BTreeMap<String, ProjectFileContent>,
     pub tabs: Vec<String>,
     pub selected_file: Option<String>,
     pub search: Option<ProjectSearchResults>,
     pub search_query: String,
+    pub search_mode: Option<ProjectSearchMode>,
     pub git: Option<GitRepositoryStatus>,
     pub diffs: BTreeMap<String, GitFileDiff>,
     pub checkpoint_diff: Option<(String, crate::checkpoints::CheckpointDiff)>,
     pub checkpoint_restored: Option<(String, Vec<String>)>,
     pub worktrees: Option<GitWorktrees>,
+    pub ssh_worktrees: BTreeMap<String, String>,
     worktrees_revision: u64,
     pub pull_requests: Vec<GitHubPullRequest>,
     pub project_config: Option<crate::project_config::ProjectConfig>,
@@ -647,10 +703,13 @@ impl Services {
             }
         }
         self.start_slot(task, id);
-        self.checkouts
-            .entry(task.project().into())
-            .or_default()
-            .error = None;
+        let checkout = self.checkouts.entry(task.project().into()).or_default();
+        if !matches!(
+            task,
+            Task::Image { .. } | Task::File { .. } | Task::Shell { .. }
+        ) {
+            checkout.error = None;
+        }
     }
 
     fn invalidate_details(&mut self, project: &str, url: &str) {

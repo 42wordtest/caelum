@@ -1,6 +1,8 @@
 use super::Live;
 use crate::panels::Screen;
-use caelum_core::application::{Event, Provider, Session, Workspace, presentation::TurnPreview};
+use caelum_core::application::{
+    Entry, EntryKind, Event, Provider, Session, Workspace, presentation::TurnPreview,
+};
 use rune::Tx;
 
 pub(crate) struct StreamSnapshot {
@@ -16,6 +18,7 @@ pub(crate) struct StreamSnapshot {
 struct Summary {
     title: String,
     working: bool,
+    phase: Option<EntryKind>,
     retrying: bool,
     unread: bool,
     failure: Option<u64>,
@@ -34,6 +37,7 @@ impl Summary {
         Self {
             title: session.title.clone(),
             working: session.working(),
+            phase: session.conversation.foreground_entry().map(Entry::kind),
             retrying: session.conversation.retrying(),
             unread: session.unread,
             failure: session.conversation.failure.notice().map(|n| n.generation),
@@ -45,6 +49,7 @@ impl Summary {
     fn matches(&self, app: &Workspace, session: &Session) -> bool {
         self.title == session.title
             && self.working == session.working()
+            && self.phase == session.conversation.foreground_entry().map(Entry::kind)
             && self.retrying == session.conversation.retrying()
             && self.unread == session.unread
             && self.failure == session.conversation.failure.notice().map(|n| n.generation)
@@ -160,9 +165,7 @@ impl Live {
                 && s.remote_id.as_deref() == Some(id)
         });
         let (index, session) = owners.next()?;
-        if (self.split.is_visible(self.window_width.get())
-            && !self.base_obscured()
-            && self.split.visible_secondary() == Some(&crate::split::SecondaryPane::Session(index)))
+        if (self.secondary_session() == Some(index) && !self.base_obscured())
             || (self.app.selected == Some(index)
                 && self.panels.screen != Screen::Home
                 && self.panels.screen != Screen::Overview)
@@ -218,11 +221,8 @@ impl Live {
             if let Some(index) = self.app.selected {
                 push(index);
             }
-            if self.split.is_visible(self.window_width.get())
-                && let Some(crate::split::SecondaryPane::Session(index)) =
-                    self.split.visible_secondary()
-            {
-                push(*index);
+            if let Some(index) = self.secondary_session() {
+                push(index);
             }
         }
         let remote = (self.panels.screen == Screen::Remote && !overlay)

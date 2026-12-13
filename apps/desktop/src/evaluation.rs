@@ -1,5 +1,6 @@
 //! Deterministic demanding workload, explicitly opt-in and isolated from user data.
 mod feed;
+mod files;
 mod mermaid;
 mod models;
 mod requests;
@@ -7,6 +8,8 @@ mod review;
 #[cfg(test)]
 pub(crate) use review::seed_review_files;
 mod scenes;
+mod turns;
+mod work;
 mod worktrees;
 
 use crate::Workspace;
@@ -48,6 +51,9 @@ pub fn tick(app: &mut caelum_core::application::Workspace) {
 }
 
 fn polish_scene(state: &mut Workspace, name: &str) -> bool {
+    if files::scene(state, name) {
+        return true;
+    }
     let Some(l) = state.live.as_mut().filter(|l| l.fixture) else {
         return false;
     };
@@ -88,14 +94,6 @@ fn polish_scene(state: &mut Workspace, name: &str) -> bool {
             conversation.history(Provider::OpenCode, &[json!({"id":"work","type":"assistant","content":[
                 {"id":"run","type":"tool","name":if search {"grep"} else {"bash"},"state":{"status":if failed {"error"} else if running {"running"} else {"completed"},"input":if search {json!({"pattern":"restore_draft"})} else {json!({"command":"cargo test --workspace","timeout":120000,"description":"Run the workspace tests"})},"metadata":{"durationMs":2500,"exit":if failed {Some(101)} else {None}},"error":if failed {Some("A workspace test failed. Open the output for details.")} else {None},"content":[{"type":"text","text":output}]}}
             ]})], false);
-            if failed {
-                conversation
-                    .entries
-                    .iter_mut()
-                    .find(|e| e.id == "opencode-tool-run")
-                    .unwrap()
-                    .output = output;
-            }
             conversation.set_working(running);
             if !failed && !running {
                 l.expanded.insert((0, "opencode-tool-run".into()));
@@ -129,9 +127,13 @@ fn polish_scene(state: &mut Workspace, name: &str) -> bool {
         let patch = match patch_scene {
             "patch-long" => format!(
                 "--- a/src/session.rs\n+++ b/src/session.rs\n@@ -40,24 +40,24 @@\n{}",
-                (0..24).map(|i| format!("-    restore_slot({i});\n+    restore_owned_slot(session, {i});\n")).collect::<String>()
+                (0..24)
+                    .map(|i| format!(
+                        "-    restore_slot({i});\n+    restore_owned_slot(session, {i});\n"
+                    ))
+                    .collect::<String>()
             ),
-            "patch-multi" => "--- a/src/session.rs\n+++ b/src/session.rs\n@@ -1 +1 @@\n-restore();\n+restore_owned_draft();\n--- a/src/composer.rs\n+++ b/src/composer.rs\n@@ -1 +1 @@\n-const HEIGHT: f32 = 56.0;\n+const MAX_HEIGHT: f32 = 180.0;\n--- a/src/theme.rs\n+++ b/src/theme.rs\n@@ -1 +1 @@\n-let surface = kit.c.layer_01;\n+let surface = kit.c.bg_base;\n".into(),
+            "patch-multi" => turns::MULTI_PATCH.into(),
             _ => "@@ -1 +1 @@\n-restore();\n+restore_owned_draft();\n".into(),
         };
         let session = &mut l.app.sessions[0];
@@ -150,6 +152,8 @@ fn polish_scene(state: &mut Workspace, name: &str) -> bool {
             | "sidebar-worktrees-many"
             | "sidebar-worktrees-projects"
             | "sidebar-worktrees-vercel"
+            | "project-destinations"
+            | "worktree-manager"
     ) {
         if name == "sidebar-worktrees-vercel" {
             l.app.preferences.theme_family = "vercel".into();
@@ -161,8 +165,13 @@ fn polish_scene(state: &mut Workspace, name: &str) -> bool {
             json!({"path":"/projects/caelum-providers","project":{"path":"/projects/caelum-providers","name":"caelum-providers"},"branch":"fix/provider-reconnect","main":false,"locked":null,"prunable":null,"available":true}),
             json!({"path":"/scratch/external-review","project":{"path":"/scratch/external-review","name":"external-review"},"branch":"tool/review","main":false,"locked":null,"prunable":null,"available":true}),
         ];
-        if name == "sidebar-worktrees-many" {
-            for i in 0..12 {
+        if matches!(name, "sidebar-worktrees-many" | "project-destinations") {
+            let count = if name == "project-destinations" {
+                14
+            } else {
+                12
+            };
+            for i in 0..count {
                 let path = format!("/projects/caelum-task-{i}");
                 trees.push(json!({"path":path,"project":{"path":path,"name":format!("task-{i}")},"branch":format!("work/task-{i}"),"main":false,"locked":if i == 10 { Some("Release checkout") } else { None },"prunable":null,"available":i != 11}));
             }
@@ -194,7 +203,7 @@ fn polish_scene(state: &mut Workspace, name: &str) -> bool {
         );
         if matches!(
             name,
-            "sidebar-worktrees-projects" | "sidebar-worktrees-vercel"
+            "sidebar-worktrees-projects" | "sidebar-worktrees-vercel" | "project-destinations"
         ) {
             l.app.projects.push(caelum_protocol::ProjectInfo {
                 path: "/projects/rune".into(),
@@ -212,8 +221,14 @@ fn polish_scene(state: &mut Workspace, name: &str) -> bool {
                 .worktree_expanded
                 .insert("/projects/rune".into(), true);
         }
+        if name == "project-destinations" {
+            worktrees::destinations(l);
+        }
         l.app.select(0);
-        finish_fixture_reads(l);
+        if name == "worktree-manager" {
+            crate::checkouts::manage(state, project.into());
+        }
+        finish_fixture_reads(crate::live::live_mut(state));
         return true;
     }
     if name == "sidebar-projects" {
@@ -290,15 +305,17 @@ fn polish_scene(state: &mut Workspace, name: &str) -> bool {
     }
     if matches!(
         name,
-        "providers" | "provider-error" | "notifications" | "storage"
+        "providers" | "provider-agents" | "provider-error" | "notifications" | "storage"
     ) {
         l.panels.settings_page = match name {
-            "providers" | "provider-error" => crate::settings::Page::Providers,
+            "providers" | "provider-agents" | "provider-error" => crate::settings::Page::Providers,
             "notifications" => crate::settings::Page::Notifications,
             "storage" => crate::settings::Page::Worktrees,
             _ => unreachable!(),
         };
-        if name == "provider-error" {
+        if name == "provider-agents" {
+            models::agent_defaults(l);
+        } else if name == "provider-error" {
             l.app.notices.insert(
                 l.app.sessions[0].scope.clone(),
                 "Codex CLI was not found. Install Codex CLI, then refresh provider status.".into(),
@@ -326,6 +343,7 @@ fn polish_scene(state: &mut Workspace, name: &str) -> bool {
             | "worktrees-loading"
             | "worktrees-error"
             | "worktrees-empty"
+            | "worktree-discard"
             | "worktree-create"
     ) {
         if name.starts_with("vercel-") {
@@ -362,11 +380,12 @@ fn polish_scene(state: &mut Workspace, name: &str) -> bool {
             )],
         );
         finish_fixture_reads(l);
+        if worktrees == "worktree-discard" {
+            worktrees::discard(l, project);
+        }
         if worktrees == "worktrees-error" {
-            l.app.services.checkouts.get_mut(project).unwrap().error = Some(
-                "This checkout has uncommitted changes. Commit or move them before removing it."
-                    .into(),
-            );
+            l.app.services.checkouts.get_mut(project).unwrap().error =
+                Some("This worktree is locked. Unlock it in Git before removing it.".into());
         }
         if worktrees == "worktree-create" {
             crate::worktree::open(state, project.into(), Provider::OpenCode);
@@ -418,7 +437,9 @@ fn polish_scene(state: &mut Workspace, name: &str) -> bool {
             | "composer-empty"
             | "composer-multiline"
             | "composer-queued"
+            | "composer-inbox"
             | "composer-queue-error"
+            | "composer-queue-waiting"
             | "composer-attachments"
             | "composer-long"
             | "composer-attachment-status"
@@ -432,7 +453,7 @@ fn polish_scene(state: &mut Workspace, name: &str) -> bool {
         session.options.agent = Some("build".into());
         l.app.choices.insert(session.scope.clone(), serde_json::from_value(json!({
             "models":[{"id":"model-long","name":"A model with a particularly long name","efforts":[{"id":"High","name":"High"},{"id":"Low","name":"Low"}],"defaultEffort":"High"}],
-            "agents":[{"id":"build","name":"Build"},{"id":"plan","name":"Plan"}],"defaultModel":"model-long"
+            "agents":[{"id":"build","name":"Build"},{"id":"plan","name":"Plan"},{"id":"orchestrator","name":"orchestrator"}],"defaultModel":"model-long"
         })).unwrap());
         state.inspector.set_open(name == "composer-options");
         if name != "composer-options" {
@@ -442,7 +463,7 @@ fn polish_scene(state: &mut Workspace, name: &str) -> bool {
             choices.models[0].name = "GPT-5.1".into();
             choices.default_model = Some("gpt-5.1".into());
             let prompt = match name {
-                "composer-empty" => "",
+                "composer-empty" | "composer-inbox" => "",
                 "composer-multiline" => {
                     "Refine the composer’s surface and spacing.\nKeep the conversation above it.\n\nMake Send, Queue and Stop easy to tell apart.\nKeep this draft while I switch sessions."
                 }
@@ -450,7 +471,7 @@ fn polish_scene(state: &mut Workspace, name: &str) -> bool {
                 _ => "Then check the compact layout in both themes.",
             };
             session.draft = prompt.into();
-            scenes::composer_queue(session, name);
+            requests::composer_queue(session, name);
             if matches!(
                 name,
                 "composer-attachments"
@@ -510,45 +531,6 @@ fn polish_scene(state: &mut Workspace, name: &str) -> bool {
         }
         return true;
     }
-    if matches!(
-        name,
-        "files" | "files-tabs" | "files-loading" | "changes-empty"
-    ) {
-        let checkout = l.app.services.checkouts.get_mut(project).unwrap();
-        if name == "changes-empty" {
-            checkout.git.as_mut().unwrap().changes.clear();
-            checkout.diffs.clear();
-            state.inspector.set_open(true);
-            return true;
-        }
-        if matches!(name, "files" | "files-tabs") {
-            checkout.directories.insert(String::new(), serde_json::from_value(json!({
-                "path":"","entries":[{"name":"src","path":"src","kind":"directory","sizeBytes":null},{"name":"Cargo.toml","path":"Cargo.toml","kind":"file","sizeBytes":245}],"total":2,"nextOffset":null
-            })).unwrap());
-            checkout.files.insert("Cargo.toml".into(), caelum_protocol::ProjectFileContent {
-                path:"Cargo.toml".into(),content:"[package]\nname = \"caelum-desktop\"\nversion = \"0.1.13\"\nedition = \"2024\"\n\n[dependencies]\ncaelum-core = { path = \"../../crates/caelum-core\" }\n".into(),size_bytes:245,truncated:false
-            });
-            checkout.tabs = vec!["Cargo.toml".into()];
-            checkout.selected_file = Some("Cargo.toml".into());
-            if name == "files-tabs" {
-                for path in [
-                    "src/application/independent_session_workspace.rs",
-                    "README.md",
-                ] {
-                    checkout.files.insert(path.into(), caelum_protocol::ProjectFileContent {
-                        path: path.into(), content: "// Each checkout retains its own draft.\nlet owner = session.key();\n".into(), size_bytes: 70, truncated: false,
-                    });
-                    checkout.tabs.push(path.into());
-                }
-            }
-        }
-        l.app.services.revision += 1;
-        crate::panels::show(state, crate::panels::Screen::Files);
-        if matches!(name, "files" | "files-tabs") {
-            finish_fixture_reads(state.live.as_mut().unwrap());
-        }
-        return true;
-    }
     if requests::scene(l, project, name) {
         return true;
     }
@@ -577,9 +559,9 @@ fn polish_scene(state: &mut Workspace, name: &str) -> bool {
             .insert(
                 ("ses_fixture".into(), "shell_fixture".into()),
                 format!(
-                    "{}\nRunning 162 tests…\ntest application::queue_recovery ... ok\n{}",
+                    "{}{}\nRunning 162 tests…\ntest application::queue_recovery ... ok\ntest application::draft_café ... ok\ntest application::restore_session ... ok\ntest workspace::switch_checkout ... ok\ntest workspace::preserve_selection ... ok\ntest workspace::background_output ... ok",
                     "Compiling workspace…\n".repeat(180),
-                    "test scoped_worktree_handoff_with_independent_sessions ... ok ".repeat(12)
+                    "test scoped_worktree_handoff_with_independent_sessions ... ok ".repeat(12),
                 ),
             );
         if matches!(name, "shells-many" | "shells-collapsed") {
@@ -591,11 +573,12 @@ fn polish_scene(state: &mut Workspace, name: &str) -> bool {
                 }
             }));
         }
-        if name == "shells-collapsed" {
-            l.collapsed_shells.insert(0);
+        if name == "shells-many" {
+            l.open_shells
+                .insert(l.app.sessions[0].key().unwrap(), crate::shells::Open::List);
         }
         if name == "shell-output" {
-            crate::shells::open(state, 0, "shell_fixture".into());
+            crate::shells::open(l, 0, "shell_fixture");
         }
         return true;
     }
@@ -618,7 +601,7 @@ fn polish_scene(state: &mut Workspace, name: &str) -> bool {
         session.conversation = Default::default();
         session.conversation.history(Provider::OpenCode, &[
             json!({"id":"short", "type":"user", "text":"Looks good — go ahead."}),
-            json!({"id":"reply", "type":"assistant", "content":[{"id":"text", "type":"text", "text":"I'll keep the draft and reading position intact."}]}),
+            json!({"id":"reply", "type":"assistant", "finish":"stop", "content":[{"id":"text", "type":"text", "text":"I'll keep the draft and reading position intact."}]}),
             json!({"id":"formatted", "type":"user", "text":"Please keep the **session owner** captured.\n\n- Preserve the independent draft\n- Restore the exact reading position\n\n```rust\nlet owner = session.key();\n```"}),
             json!({"id":"attachment", "type":"user", "text":context, "files":[{"mime":"image/png", "uri":attachment.content, "name":"Caelum.png"}]})
         ], false);
@@ -702,16 +685,39 @@ pub fn design() -> Workspace {
     state
 }
 
+pub(crate) fn density_scene(
+    state: &mut Workspace,
+    density: caelum_core::application::TranscriptDensity,
+) {
+    scene(state, "messages");
+    if let Some(live) = state.live.as_mut() {
+        live.app.preferences.density = density;
+    }
+}
+
 /// Populated regression scenes share the production renderer and use no services.
 pub fn scene(state: &mut Workspace, name: &str) {
     if name == "checkpoints" {
         return scenes::checkpoints(state);
+    }
+    if name == "terminal" {
+        return crate::panels::terminal_scene(state);
+    }
+    if name == "settings" {
+        crate::panels::show(state, crate::panels::Screen::Settings);
+        return;
     }
     if feed::scene(state, name) {
         return;
     }
     if name == "turn-timing" {
         return scenes::timed_turn(state);
+    }
+    if turns::show(state, name) {
+        return;
+    }
+    if name.starts_with("work-fold") && state.live.as_ref().is_some_and(|live| live.fixture) {
+        return work::fold(state, name);
     }
     if mermaid::scene(state, name) {
         return;
@@ -747,7 +753,7 @@ pub fn scene(state: &mut Workspace, name: &str) {
         let session = &mut l.app.sessions[0];
         session.conversation = Default::default();
         session.conversation.history(Provider::OpenCode,&[json!({"id":"prompt","type":"user","text":"Restore native workspace parity and verify the interactions."}),json!({"id":"work","type":"assistant","content":[
-            {"id":"think","type":"reasoning","text":"Check the compact layout, preserve ownership, then verify the patch."},
+            {"id":"think","type":"reasoning","text":"Check the compact layout, preserve ownership, then verify the patch.","time":{"completed":1000}},
             {"id":"read","type":"tool","name":"read","state":{"status":"completed","input":{"filePath":"src/workspace.rs"},"content":[{"type":"text","text":"pub fn restore_draft(session: &mut Session) {\n    session.editor.focus();\n}"}],"time":{"start":1000,"end":1250}}},
             {"id":"run","type":"tool","name":"bash","state":{"status":"completed","input":{"command":"cargo test --workspace","timeout":120000},"metadata":{"exit":0},"content":[{"type":"text","text":"test result: ok. 190 passed; 0 failed"}],"time":{"start":2000,"end":4520}}},
             {"id":"patch","type":"tool","name":"apply_patch","state":{"status":"completed","input":{"path":"src/workspace.rs","patch":"@@ -1 +1 @@\n-restore();\n+restore_owned_draft();"},"content":[{"type":"text","text":"Updated src/workspace.rs"}],"time":{"start":4600,"end":4800}}}

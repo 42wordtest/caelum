@@ -12,6 +12,17 @@ use crate::{
 
 impl Workspace {
     pub fn open_runner_lead(&mut self, id: &str, intent: SessionIntent) -> Option<usize> {
+        self.open_runner_lead_for(id, intent, self.selected)
+    }
+
+    /// Opens a runner lead while keeping only the focused composer's draft. The
+    /// displayed slot may be the secondary split pane, not `selected`.
+    pub fn open_runner_lead_for(
+        &mut self,
+        id: &str,
+        intent: SessionIntent,
+        displayed: Option<usize>,
+    ) -> Option<usize> {
         let c = self.remote.saved.checkouts.get(id)?;
         if !c.opencode_runner || !self.can_open_vm_session(id) || self.remote.jobs.contains_key(id)
         {
@@ -39,12 +50,12 @@ impl Workspace {
             return Some(i);
         }
         if intent == SessionIntent::New {
-            return Some(self.project_draft(scope));
+            return Some(self.new_thread(scope, displayed));
         }
         if let Some(i) = self
             .sessions
             .iter()
-            .rposition(|s| s.scope == scope && !s.archived() && !s.forgotten())
+            .rposition(|s| s.scope == scope && s.can_open_tab())
         {
             self.select(i);
             Some(i)
@@ -62,17 +73,51 @@ impl Workspace {
         self.remote.saved.checkouts.get(checkout_id(project)?)
     }
 
+    /// Personal SSH checkouts bypass every Boat lifecycle and managed-chat API.
+    pub fn personal_checkout(&self, id: &str) -> bool {
+        self.remote
+            .saved
+            .checkouts
+            .get(id)
+            .is_some_and(|c| c.is_personal(id))
+    }
+
     pub fn can_open_vm_session(&self, id: &str) -> bool {
         self.remote.saved.checkouts.get(id).is_some_and(|c| {
-            matches!(&c.phase, Phase::Ready { machine, .. } if matches!(machine.state.as_str(),"idle"|"ready"|"running"))
+            let personal = c.is_personal(id);
+            matches!(&c.phase, Phase::Ready { machine, .. } if personal || machine.is_ready())
                 && c.root.is_some()
-                && !matches!(self.remote.jobs.get(id),Some(Job::Deleting(_)))
+                && !matches!(self.remote.jobs.get(id), Some(Job::Deleting(_)))
         })
     }
 
     /// A VM conversation is a normal stable session slot. The URI is local state;
     /// the provider receives the verified physical directory on its VM.
     pub fn open_vm_session(&mut self, id: &str, intent: SessionIntent) -> Option<usize> {
+        self.open_vm_session_for(id, Provider::Codex, intent)
+    }
+
+    /// New native sessions use the displayed provider when the checkout's lane supports it.
+    /// Reopening still follows the saved native thread; unsupported providers fall back to the
+    /// project's available native provider.
+    pub fn open_vm_session_for(
+        &mut self,
+        id: &str,
+        provider: Provider,
+        intent: SessionIntent,
+    ) -> Option<usize> {
+        self.open_vm_session_for_thread(id, provider, intent, None)
+    }
+
+    /// Opens a native VM session while keeping the focused composer's unsent draft. The
+    /// displayed slot may be the secondary split pane, not `selected`.
+    pub fn open_vm_session_for_thread(
+        &mut self,
+        id: &str,
+        provider: Provider,
+        intent: SessionIntent,
+        displayed: Option<usize>,
+    ) -> Option<usize> {
         let checkout = self.remote.saved.checkouts.get(id)?;
         if matches!(self.remote.jobs.get(id), Some(Job::Deleting(_)))
             || self.remote.branch_checks.contains_key(id)
@@ -81,6 +126,18 @@ impl Workspace {
         }
         let ready = self.can_open_vm_session(id);
         let project = project_key(id);
+        let available = Provider::for_project(Some(&project));
+        let provider = if available.contains(&provider) {
+            provider
+        } else {
+            available[0]
+        };
+        if intent == SessionIntent::New {
+            if !ready {
+                return None;
+            }
+            return Some(self.new_thread(Scope { project, provider }, displayed));
+        }
         if intent == SessionIntent::Reopen && checkout.thread.awaiting_native() {
             if !ready || self.remote.jobs.contains_key(id) {
                 return None;
@@ -104,18 +161,7 @@ impl Workspace {
         }
         let eligible = |index: usize| {
             let s = &self.sessions[index];
-            s.scope.project == project
-                && !s.forgotten()
-                && !s.archived()
-                && (intent == SessionIntent::Reopen
-                    || (ready
-                        && s.scope.provider == Provider::Codex
-                        && !s.has_context()
-                        && s.native_handoff.is_none()
-                        && s.failed_prompt.is_none()
-                        && !s.options_dirty
-                        && !s.working()
-                        && s.attaching == 0))
+            s.scope.project == project && s.can_open_tab()
         };
         let existing = self
             .remembered_checkouts
@@ -130,10 +176,30 @@ impl Workspace {
         if !ready {
             return None;
         }
-        Some(self.new_session(Scope {
-            project,
-            provider: Provider::Codex,
-        }))
+        Some(self.new_session(Scope { project, provider }))
+    }
+
+    /// The last remembered native session for this exact checkout lane and
+    /// provider. A newer session in the list must not replace the thread the
+    /// user was actually using.
+    pub fn remembered_native_session(&self, project: &str, provider: Provider) -> Option<usize> {
+        let usable = |index: usize| {
+            self.sessions.get(index).is_some_and(|session| {
+                session.scope.project == project
+                    && session.scope.provider == provider
+                    && session.can_open_tab()
+            })
+        };
+        self.remembered_checkouts
+            .get(project)
+            .copied()
+            .filter(|&index| usable(index))
+            .or_else(|| {
+                self.remembered
+                    .get(project)
+                    .copied()
+                    .filter(|&index| usable(index))
+            })
     }
 
     pub(super) fn inline_link(&self, link: &VmLink) -> Option<usize> {
@@ -152,6 +218,17 @@ impl Workspace {
         i: usize,
         attempt: super::super::submission::Attempt,
     ) {
+        if self
+            .native_checkout(&self.sessions[i].scope.project)
+            .is_some_and(|c| c.ssh_machine_id().is_some())
+        {
+            self.fail_submission(
+                i,
+                attempt,
+                "Handing off to a personal SSH checkout is not supported.".into(),
+            );
+            return;
+        }
         let s = &self.sessions[i];
         let target = self
             .native_checkout(&s.scope.project)
@@ -303,6 +380,7 @@ impl Workspace {
     }
 
     fn forget_native_project(&mut self, project: String) {
+        self.home.forget_project(&project);
         self.forget_approval_checkout(&project);
         for s in self
             .sessions
@@ -310,7 +388,7 @@ impl Workspace {
             .filter(|s| s.scope.project == project)
         {
             s.forget();
-            s.queue_paused = true;
+            s.pause_queue();
         }
         if self.active_project.as_ref() == Some(&project) {
             self.leave_conversation();
@@ -325,10 +403,14 @@ impl Workspace {
         self.services.reviews.retain(|(p, _), _| p != &project);
         self.services.images.retain(|(p, _), _| p != &project);
         self.choices.retain(|scope, _| scope.project != project);
+        self.skills.retain(|scope, _| scope.project != project);
         self.notices.retain(|scope, _| scope.project != project);
         self.provider_commands
             .retain(|scope, _| scope.project != project);
         self.preferences.files.remove(&project);
+        self.preferences
+            .project_order
+            .retain(|path| path != &project);
         self.approvals.retain(|p| p.project_path != project);
         self.questions.retain(|p| p.project_path != project);
     }

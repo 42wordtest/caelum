@@ -30,19 +30,73 @@ pub(super) fn worktree_sessions(l: &mut Live) {
             session.conversation.set_working(true);
         } else {
             session.queue.push(caelum_core::application::QueuedPrompt {
+                skills: Vec::new(),
                 provider_command: false,
                 text: "Review the reconnect changes".into(),
                 options: Default::default(),
             });
-            session.queue_paused = true;
+            session.pause_queue();
         }
     }
 }
 
 pub(super) fn scene(state: &mut Workspace, name: &str) -> bool {
+    if name == "thread-subagents" {
+        scene(state, "thread-tabs");
+        crate::subagents::scene(state, "mixed");
+        let l = crate::live::live_mut(state);
+        let parent = &mut l.app.sessions[0];
+        parent.title = "Review request retries".into();
+        parent.conversation.used_tokens = Some(50_000);
+        parent.conversation.context_window = Some(200_000);
+        super::requests::composer_queue(parent, "composer-queued");
+        l.app.questions.push(caelum_protocol::QuestionPrompt {
+            provider: parent.scope.provider.as_str().into(),
+            project_path: parent.scope.project.clone(),
+            session_id: "ses_review_0".into(),
+            request_id: "retry-choice".into(),
+            title: "Should a manual disconnect stop retries?".into(),
+            fields: vec![
+                json!({"key":"retry","type":"boolean","title":"Stop retries", "default":true}),
+            ],
+        });
+        return true;
+    }
+    if name == "session-feed-child" {
+        scene(state, "session-feed");
+        super::review::scene(state, "session-review-feedback");
+        let l = crate::live::live_mut(state);
+        let parent = &l.app.sessions[0];
+        let project = parent.scope.project.clone();
+        let url = l.app.session_pull_request(parent).unwrap().url.clone();
+        let checkout = l.app.services.checkouts.get_mut(&project).unwrap();
+        checkout.git.as_mut().unwrap().branch = parent.details.as_ref().unwrap().branch.clone();
+        let index = l
+            .app
+            .fix_failing_check(project, url, "macOS app smoke test".into(), None)
+            .unwrap();
+        l.app.sessions[0].title = "Restore draft on tab switch".into();
+        l.app.sessions[0].last_activity = Some(NOW - 8 * 60_000);
+        l.app.sessions[0].conversation.set_working(true);
+        let child = &mut l.app.sessions[index];
+        child.title = "macOS app smoke test timeout".into();
+        child.last_activity = Some(NOW);
+        child.remote_id = Some("fixture-child".into());
+        child.draft.clear();
+        child.conversation.history(Provider::Codex, &[json!({"status":"inProgress", "items":[
+            {"id":"request", "type":"userMessage", "content":[{"text":"Fix the failing macOS app smoke test on PR #95."}]},
+            {"id":"progress", "type":"agentMessage", "text":"The test times out waiting for the composer after switching tabs. I’ll check when the new draft receives focus."}
+        ]})], false);
+        child.conversation.set_working(true);
+        l.sync_editors();
+        return true;
+    }
     if !matches!(
         name,
         "session-feed"
+            | "session-feed-details"
+            | "thread-tabs"
+            | "vercel-workspace"
             | "conversation-overview"
             | "session-feed-current"
             | "session-feed-empty"
@@ -82,7 +136,7 @@ pub(super) fn scene(state: &mut Workspace, name: &str) -> bool {
             45,
         ),
     ];
-    if name == "session-feed-colours" {
+    if matches!(name, "session-feed-colours" | "thread-tabs") {
         projects.extend([
             (
                 "/projects/glance",
@@ -144,22 +198,165 @@ pub(super) fn scene(state: &mut Workspace, name: &str) -> bool {
             .services
             .record_discovered_pull_request(path, branch, url);
     }
+    if name == "session-feed-details" {
+        let queued = &mut l.app.sessions[1];
+        queued.title = "Check keyboard shortcuts".into();
+        queued.last_activity = Some(NOW - 60_000);
+        queued.options.model = Some("GPT-5.4".into());
+        super::requests::composer_queue(queued, "composer-queued");
+        l.app.sessions[2].draft = "Which providers support background commands?".into();
+        let site = &mut l.app.sessions[4];
+        site.unread = false;
+        site.conversation.history(Provider::OpenCode, &[json!({
+            "id":"page","type":"assistant","content":[
+                {"id":"read","type":"tool","name":"read","state":{"status":"running","input":{"filePath":"src/index.tsx"}}}
+            ]
+        })], false);
+        site.conversation.set_working(true);
+    }
     if name == "session-feed-current" {
         l.app.preferences.session_scope = SessionScope::CurrentProject;
     }
+    if matches!(name, "session-feed-colours" | "thread-tabs") {
+        // Put General beside glance, a project with the same initial.
+        let i = l.app.new_session(Scope {
+            project: "/scratch/workshop".into(),
+            provider: Provider::Codex,
+        });
+        let chat = &mut l.app.sessions[i];
+        chat.unbound = true;
+        chat.title = "Workshop notes".into();
+        chat.last_activity = Some(NOW - 30_000);
+    }
     if name == "session-feed-empty" {
-        l.panels.sessions.text = "No matching session".into();
+        l.panels.searching_sessions = true;
+        l.panels.sessions.replace_text("No matching session");
     }
     if name == "session-feed-many" {
         many(l, 2000);
+    }
+    if name == "thread-tabs" {
+        use caelum_core::application::{Entry, EntryKind};
+
+        let checkout = l
+            .app
+            .services
+            .checkouts
+            .get_mut("/projects/caelum")
+            .unwrap();
+        checkout.git.as_mut().unwrap().branch = Some("work/session-4".into());
+        let session = &mut l.app.sessions[0];
+        session.title = "Application-wide design improvements".into();
+        session.last_activity = Some(NOW);
+        session.draft.clear();
+        session.scope.provider = Provider::OpenCode;
+        session.options.agent = Some("build".into());
+        session.options.model = Some("openai/gpt-6.3-astra-fast".into());
+        session.options.effort = Some("max".into());
+        session.conversation.used_tokens = Some(50_000);
+        session.conversation.context_window = Some(200_000);
+        l.app.choices.insert(
+            session.scope.clone(),
+            serde_json::from_value(json!({
+                "models": [{"id": session.options.model, "name": "GPT-6.3 Astra Fast",
+                            "efforts": [{"id": "max", "name": "Maximum"}]}],
+                "agents": [{"id": "build", "name": "Build"}]
+            }))
+            .unwrap(),
+        );
+        l.app.sessions[1].title = "Restore the worktree sidebar".into();
+        l.app.sessions[8].title = "Workshop notes for the next release".into();
+        let chat = l.app.new_background_general_session(Provider::OpenCode);
+        l.app.sessions[chat].title = "Weekly release notes".into();
+        l.app.sessions[chat].last_activity = Some(NOW - 3_600_000);
+        for index in [0, 4, 8, 3, 7, chat, 6, 0] {
+            l.app.select(index);
+            l.sync_tabs();
+        }
+        l.app.sessions[3].unread = true;
+        let site = &mut l.app.sessions[4].conversation;
+        site.set_working(true);
+        site.entries.push(Entry::new(
+            "layout".into(),
+            EntryKind::Reasoning,
+            "Check the landing page at laptop widths.".into(),
+            false,
+        ));
+        l.app.sessions[6].conversation.set_working(true);
     }
     l.app.select(0);
     l.sync_editors();
     if name == "conversation-overview" {
         overview(l);
         crate::overview::open(state, &mut rune::Tx::default());
+    } else if name == "vercel-workspace" {
+        overview(l);
+        workspace(state);
     }
     true
+}
+
+pub(super) fn catchup(s: &mut Workspace) {
+    scene(s, "thread-tabs");
+    let l = crate::live::live_mut(s);
+    let model = l.app.sessions[0].options.model.clone();
+    conversation(
+        l,
+        "Each conversation now restores its draft and reading position. If you were following the latest message, you’ll land on the first new reply.\n\nAll **18 session tests** passed, including switching tabs during a reply.",
+    );
+    l.app.sessions[0].options.model = model;
+    l.catchup.preview(0, "reply");
+}
+
+pub(super) fn solo(s: &mut Workspace) {
+    s.sidebar.set_open(false);
+    let l = crate::live::live_mut(s);
+    l.feed.set_display_clock(NOW);
+    conversation(
+        l,
+        "Each tab now owns its draft, selection and scroll position. Switching tabs restores all three together.\n\n### When a reply arrives\n\nThe transcript follows new messages only if you were already at the bottom.\n\n```rust\nif reading.at_end() {\n    transcript.follow_latest();\n} else {\n    transcript.restore(reading.anchor());\n}\n```\n\nAll **18 session tests** passed, including the case where a reply arrives in a background tab.",
+    );
+    l.sync_tabs();
+}
+
+fn conversation(l: &mut Live, reply: &str) {
+    let current = &mut l.app.sessions[0];
+    current.title = "Restore draft on tab switch".into();
+    current.last_activity = Some(NOW - 120_000);
+    current.options.model = Some("GPT-5.4".into());
+    current.draft.clear();
+    let started = NOW - 207_000;
+    current.conversation = Default::default();
+    current.conversation.history(Provider::OpenCode, &[
+        json!({"id":"question","type":"user","text":"Why does my draft disappear when I switch tabs?","time":{"created":started-60_000}}),
+        json!({"id":"diagnosis","type":"assistant","time":{"created":started-59_000,"completed":started-40_000},"content":[
+            {"type":"text","text":"The tab switch resets the editor before the next session can restore its draft. The draft is still saved in `session.draft`.\n\nThe same reset also drops the scroll anchor, so returning to a long thread jumps to the latest reply."}
+        ]}),
+        json!({"id":"prompt","type":"user","text":"Keep the draft and reading position when switching sessions.","time":{"created":started}}),
+        json!({"id":"work","type":"assistant","time":{"created":started,"completed":started+73_000},"content":[
+            {"id":"think","type":"reasoning","text":"Trace the active editor and the transcript scroll anchor.","time":{"completed":started+8_000}},
+            {"id":"read","type":"tool","name":"read","state":{"status":"completed","input":{"filePath":"src/session.rs"},"time":{"start":started+8_000,"end":started+10_000}}},
+            {"id":"patch","type":"tool","name":"apply_patch","state":{"status":"completed","input":{"path":"src/session.rs","patch":super::turns::MULTI_PATCH},"time":{"start":started+10_000,"end":started+25_000}}},
+            {"id":"test","type":"tool","name":"bash","state":{"status":"completed","input":{"command":"cargo test session"},"metadata":{"exit":0},"content":[{"type":"text","text":"18 passed; 0 failed"}],"time":{"start":started+25_000,"end":started+73_000}}}
+        ]}),
+    ], false);
+    super::turns::finish_patch(l, true, true, reply);
+    l.sync_editors();
+    l.drafts[0].clear();
+}
+
+/// Exercise the populated workspace with a request from a background tab.
+fn workspace(s: &mut Workspace) {
+    let l = crate::live::live_mut(s);
+    conversation(
+        l,
+        "Switching tabs now restores the draft and scroll position for that conversation. A background reply only moves the view if you were already at the bottom.\n\nI also capped the composer at **180 px** so a long draft leaves the last reply in view.\n\nThe session tests pass, including switching tabs while a reply is streaming.",
+    );
+    for index in [0, 3, 4, 0] {
+        l.app.select(index);
+        l.sync_tabs();
+    }
+    crate::panels::terminal_scene(s);
 }
 
 fn overview(l: &mut Live) {
@@ -197,10 +394,12 @@ fn overview(l: &mut Live) {
         project_path: session.scope.project.clone(),
         session_id: session.remote_id.clone(),
         request_id: "preview-site".into(),
-        summary: "Allow the agent to start the preview server?".into(),
-        description: String::new(),
+        summary: "Run the workspace tests?".into(),
+        description:
+            "Command: cargo test --workspace --locked\nWorking directory: /projects/website".into(),
     });
     l.app.sessions[5].queue.push(QueuedPrompt {
+        skills: Vec::new(),
         provider_command: false,
         text: "Compare the cold and incremental build times before the next release.".into(),
         options: Default::default(),

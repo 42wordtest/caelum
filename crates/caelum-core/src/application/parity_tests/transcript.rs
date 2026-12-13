@@ -142,8 +142,46 @@ fn refresh_transcript(app: &mut Workspace, data: &[serde_json::Value]) {
 }
 
 #[test]
-fn image_inbox_delivery_reconciles_the_real_submission_path_and_later_turns() {
-    for (text, count) in [("Describe this café", 1), ("", 1), ("Compare these", 2)] {
+fn image_history_can_arrive_before_delivery_without_claiming_an_identical_send() {
+    let mut app = workspace();
+    let image = Attachment::image("Pasted image.png".into(), b"\x89PNG\r\n\x1a\n").unwrap();
+    app.sessions[0].attachments.push(image.clone());
+    assert!(app.send(0, "Describe".into()));
+    let (request, Command::Send(_, _, _, _, Some(id))) = app.commands().pop().unwrap() else {
+        panic!("expected a prompt with a message ID");
+    };
+    app.apply(Event::Completed(request, Ok(Reply::Done)));
+
+    let other = json!({"id":"msg_other","type":"user","text":"Describe",
+        "files":[{"name":image.path,"uri":image.content}]});
+    refresh_transcript(&mut app, std::slice::from_ref(&other));
+    let entries = &app.sessions[0].conversation.entries;
+    assert_eq!(entries.len(), 2);
+    assert!(entries.iter().any(|entry| entry.optimistic()));
+
+    let mine = json!({"id":id,"type":"user","text":"Describe",
+        "files":[{"name":image.path,"mime":"image/jpeg","data":"/9j/"}]});
+    refresh_transcript(&mut app, &[other, mine]);
+    app.apply(opencode(
+        "session.inbox.enqueued",
+        json!({"sessionID":"session-0","inboxID":id,
+            "item":{"type":"user","payload":{"text":"Describe"}}}),
+    ));
+    app.apply(opencode(
+        "session.inbox.delivered",
+        json!({"sessionID":"session-0","inboxID":id}),
+    ));
+    assert!(app.sessions[0].inbox.items.is_empty());
+    let entries = &app.sessions[0].conversation.entries;
+    assert_eq!(entries.len(), 2);
+    assert!(entries.iter().all(|entry| !entry.optimistic()));
+    assert_eq!(entries[0].media[0].source, image.content);
+    assert_eq!(entries[1].media[0].source, "data:image/jpeg;base64,/9j/");
+}
+
+#[test]
+fn image_inbox_delivery_keeps_one_row_per_send_even_after_reencoding_and_refresh() {
+    for (text, count) in [("Describe this café ", 1), ("", 1), ("Compare these", 2)] {
         let mut app = workspace();
         let captured = (0..count)
             .map(|index| {
@@ -155,33 +193,44 @@ fn image_inbox_delivery_reconciles_the_real_submission_path_and_later_turns() {
             })
             .collect::<Vec<_>>();
         let context = Attachment::new("src/main.rs".into(), "fn main() {}".into(), None, false);
-        app.sessions[0].attachments.extend(captured.clone());
-        if count > 1 {
-            app.sessions[0].attachments.push(context.clone());
-        }
+        // Send the very same images twice. On the second send OpenCode
+        // converts a PNG to JPEG, retaining its original filename.
+        let mut reencoded = captured.clone();
+        reencoded[0] = Attachment::image("screenshot.png".into(), b"\xff\xd8\xff").unwrap();
         let mut history = Vec::new();
-        for (turn, text) in [text, "Follow up", "Follow up"].into_iter().enumerate() {
+        let turns = [
+            (text, captured.as_slice()),
+            (text, reencoded.as_slice()),
+            ("Follow up", &[]),
+            ("Follow up", &[]),
+        ];
+        for (turn, (text, returned)) in turns.into_iter().enumerate() {
+            if !returned.is_empty() {
+                app.sessions[0].attachments.extend(captured.clone());
+                if count > 1 {
+                    app.sessions[0].attachments.push(context.clone());
+                }
+            }
             assert!(app.send(0, text.into()));
-            let (request, command) = app
-                .commands()
-                .into_iter()
-                .find(|(_, c)| matches!(c, Command::Send(..)))
-                .unwrap();
-            let Command::Send(_, prompt, _) = command else {
-                unreachable!()
+            let commands = app.commands();
+            let [(request, Command::Send(_, prompt, _, _, Some(id)))] = commands.as_slice() else {
+                panic!("expected exactly one send");
             };
-            let (provider_text, images) = crate::application::provider_prompt(&prompt);
-
-            let files = images
+            let (provider_text, images) = crate::application::provider_prompt(prompt);
+            if !returned.is_empty() {
+                assert_eq!(images, captured);
+            }
+            let files = returned
                 .iter()
                 .map(|image| {
+                    let uri = image.content.strip_prefix("data:").unwrap();
+                    let (mime, data) = uri.split_once(";base64,").unwrap();
                     json!({
-                        "mime":"image/png", "data":image.content.split_once(',').unwrap().1,
+                        "mime":mime, "data":data,
                         "source":{"type":"inline"}, "name":image.path,
                     })
                 })
                 .collect::<Vec<_>>();
-            let id = format!("msg_user_{turn}");
             let at = app.sessions[0]
                 .conversation
                 .entries
@@ -190,11 +239,17 @@ fn image_inbox_delivery_reconciles_the_real_submission_path_and_later_turns() {
                 .started_at
                 .unwrap()
                 + 1;
+            // An inbox receipt can precede the actual image data in history.
+            let receipt = if turn == 0 && text.is_empty() {
+                &[][..]
+            } else {
+                files.as_slice()
+            };
             app.apply(opencode(
                 "session.inbox.enqueued",
                 json!({
                     "sessionID":"session-0", "inboxID":id,
-                    "item":{"type":"user", "payload":{"text":provider_text,"files":files}},
+                    "item":{"type":"user", "payload":{"text":provider_text,"files":receipt}},
                 }),
             ));
             app.apply(opencode(
@@ -203,7 +258,7 @@ fn image_inbox_delivery_reconciles_the_real_submission_path_and_later_turns() {
                     "sessionID":"session-0", "inboxID":id,
                 }),
             ));
-            app.apply(Event::Completed(request, Ok(Reply::Done)));
+            app.apply(Event::Completed(*request, Ok(Reply::Done)));
             let conversation = &app.sessions[0].conversation;
             assert_eq!(
                 conversation.entries.len(),
@@ -223,19 +278,17 @@ fn image_inbox_delivery_reconciles_the_real_submission_path_and_later_turns() {
                     + entry.media.len(),
                 images.len()
             );
-            if turn == 0 {
-                for image in &captured {
-                    assert_eq!(
-                        attached
-                            .iter()
-                            .filter(|a| a.content == image.content)
-                            .count(),
-                        1
-                    );
-                }
-                if count > 1 {
-                    assert!(attached.contains(&context));
-                }
+            for image in &images {
+                assert_eq!(
+                    attached
+                        .iter()
+                        .filter(|a| a.content == image.content)
+                        .count(),
+                    1
+                );
+            }
+            if returned.len() > 1 {
+                assert!(attached.contains(&context));
             }
 
             let answer = format!("msg_answer_{turn}");
@@ -264,14 +317,16 @@ fn image_inbox_delivery_reconciles_the_real_submission_path_and_later_turns() {
                 let entries = &app.sessions[0].conversation.entries;
                 assert_eq!(entries.len(), (turn + 1) * 2, "refresh after turn {turn}");
                 assert!(entries.iter().all(|entry| !entry.optimistic()));
-                assert_eq!(entries[0].media.len(), count);
-                let attached = split_context(&entries[0].text).1;
-                assert!(attached.iter().all(|a| a.kind != AttachmentKind::Image));
-                for (media, image) in entries[0].media.iter().zip(&captured) {
-                    assert_eq!(media.source, image.content);
-                }
-                if count > 1 {
-                    assert_eq!(attached, std::slice::from_ref(&context));
+                for (entry, expected) in entries.iter().step_by(2).zip([&captured, &reencoded]) {
+                    assert_eq!(entry.media.len(), count);
+                    let attached = split_context(&entry.text).1;
+                    assert!(attached.iter().all(|a| a.kind != AttachmentKind::Image));
+                    for (media, image) in entry.media.iter().zip(expected) {
+                        assert_eq!(media.source, image.content);
+                    }
+                    if count > 1 {
+                        assert_eq!(attached, std::slice::from_ref(&context));
+                    }
                 }
             }
         }

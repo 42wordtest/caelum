@@ -18,7 +18,7 @@ use crate::{
     quiet_button, ui,
 };
 
-pub const MIN_CLEARANCE: f32 = 188.0;
+pub const MIN_CLEARANCE: f32 = 148.0;
 const CLEARANCE_GAP: f32 = 24.0;
 
 pub fn clearance() -> f32 {
@@ -69,11 +69,16 @@ pub fn editor(s: &Workspace, index: usize, input: El, strip_space: f32) -> El {
     let support =
         rune::memo::window_layout(&format!("composer-context-{index}")).map_or(0.0, |r| r[3]);
 
-    let footer = rune::memo::window_layout("composer-bottom-rail").map_or(28., |r| r[3]);
-    let height =
-        (pane - controls - support - strip_space - footer - 60.0 - (pane * 0.3).max(140.0))
-            .clamp(56.0, 420.0);
-    ui::composer_editor(input, 56.0, height).on_scroll_offset(move |at| {
+    let reserve = if crate::split::stacked_overview(live(s)).is_some() {
+        380.
+    } else if crate::split::stacked_composer(live(s)) {
+        260.
+    } else {
+        140.
+    };
+    let height = (pane - controls - support - strip_space - 60.0 - (pane * 0.3).max(reserve))
+        .clamp(48.0, 420.0);
+    ui::composer_editor(input, 48.0, height).on_scroll_offset(move |at| {
         if restored {
             position.set(at);
         }
@@ -118,7 +123,7 @@ pub fn sync(l: &mut crate::live::Live, tx: &mut Tx) -> bool {
     let selected = crate::split::composer_target(l).filter(|&index| {
         l.panels.screen == Screen::Conversation
             && l.panels.placement(l.window_width.get()) != Some(crate::panels::Placement::Page)
-            && l.commands.side_owner.is_none()
+            && !l.commands.side_editors.contains_key(&index)
             && crate::questions::active(l, index).is_none()
     });
     if l.composer.selected != selected {
@@ -277,14 +282,14 @@ pub fn attachments(s: &Workspace, k: &Kit, index: usize) -> El {
     body
 }
 
-pub(crate) fn preview_view(preview: &Preview, s: &Workspace, k: &Kit) -> El {
+pub(crate) fn preview_view(preview: &Preview, s: &Workspace, k: &Kit) -> crate::panels::Content {
     let attachment = &preview.attachment;
     if let PreviewView::Image { project, viewport } = &preview.view {
         return crate::media::view(
             s,
             k,
             project,
-            &attachment.label(),
+            &attachment.path,
             &attachment.content,
             viewport,
         );
@@ -345,6 +350,7 @@ pub(crate) fn preview_view(preview: &Preview, s: &Workspace, k: &Kit) -> El {
             )
             .max_h((count as f32 * 20.0 + 26.0).max(64.0)),
         )
+        .into()
 }
 
 pub(crate) fn preview_title(preview: &Preview) -> &str {

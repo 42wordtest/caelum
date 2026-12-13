@@ -1,12 +1,17 @@
 use super::{Options, Provider, ProviderRuntime, Reply, SessionKey, Summary};
 use crate::application::{Attachment, AttachmentKind, ExportFormat, ForkBoundary};
 
+#[cfg(all(test, unix))]
+mod tests;
+
 impl ProviderRuntime {
     pub(super) fn send_prompt(
         &self,
         key: &SessionKey,
         prompt: &str,
         options: &Options,
+        skills: &[String],
+        message_id: Option<&str>,
     ) -> Result<Reply, String> {
         let excerpt = crate::application::split_context(prompt).0;
         let mut checkpoint = self
@@ -42,13 +47,13 @@ impl ProviderRuntime {
                         .map_err(|e| e.to_string())?;
                 }
                 self.opencode
-                    .send_prompt_with_options(
+                    .send_with_skills(
                         &key.scope.project,
                         &key.id,
                         prompt,
-                        None,
-                        options.model.as_deref(),
-                        options.effort.as_deref(),
+                        message_id,
+                        (options.model.as_deref(), options.effort.as_deref()),
+                        skills,
                     )
                     .map_err(|e| e.to_string())
             }

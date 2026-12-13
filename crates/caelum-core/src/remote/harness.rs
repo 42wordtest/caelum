@@ -34,7 +34,8 @@ impl VmProvider {
         }
     }
 
-    pub(crate) fn native(self) -> Option<crate::application::Provider> {
+    /// The provider used by this harness's native session lane, if it has one.
+    pub fn native(self) -> Option<crate::application::Provider> {
         use crate::application::Provider;
         match self {
             Self::Codex => Some(Provider::Codex),
@@ -191,6 +192,11 @@ pub struct Line {
     pub tool_detail: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub tool_source: Option<Box<super::ToolSource>>,
+    /// When this step first appeared in the live feed, in milliseconds.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub started_at: Option<u64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub ended_at: Option<u64>,
     pub speaker: Speaker,
     pub text: String,
     pub partial: bool,
@@ -202,9 +208,18 @@ impl Line {
             key: None,
             tool_detail: None,
             tool_source: None,
+            started_at: None,
+            ended_at: None,
             speaker,
             text: text.into(),
             partial: false,
+        }
+    }
+
+    pub(crate) fn finish_step(&mut self) {
+        if self.started_at.is_some() {
+            self.ended_at
+                .get_or_insert_with(crate::application::presentation::now);
         }
     }
 }
@@ -235,14 +250,16 @@ impl Thread {
             .unwrap_or(checkout)
     }
 
-    pub fn is_blank(&self) -> bool {
+    /// A local editor ID can be allocated before the first prompt is sent.
+    pub fn is_unsent(&self) -> bool {
         self.continuation().is_none()
-            && self.model.is_none()
-            && self.effort.is_none()
             && self.conversation().is_none()
             && self.turn() == &Turn::Idle
             && self.lines.is_empty()
-            && self.draft.is_empty()
+    }
+
+    pub fn is_blank(&self) -> bool {
+        self.is_unsent() && self.model.is_none() && self.effort.is_none() && self.draft.is_empty()
     }
 
     /// A handoff replaces the checkout's initial empty editor without parking a phantom row.
@@ -313,6 +330,20 @@ impl Thread {
                     })
                     .flatten()
             });
+        // A response snapshot can gain several tools at different times.
+        // Time each live step once, including when the same page is replayed.
+        if matches!(line.speaker, Speaker::Tool(_) | Speaker::ReasoningSummary) {
+            if let Some(i) = update {
+                line.started_at = current[i].started_at;
+                line.ended_at = current[i].ended_at;
+            }
+            if line.speaker == Speaker::Tool(ToolState::Running) || line.partial {
+                line.started_at
+                    .get_or_insert_with(crate::application::presentation::now);
+            } else {
+                line.finish_step();
+            }
+        }
         if let Some(i) = update {
             let old = &mut current[i];
             // A repeated snapshot must not reopen an already finished tool.

@@ -1,20 +1,31 @@
 use rune::{El, Key, KeyEvent, ScrollSpec, Tx, col, row};
 use rune_kit::{Kit, ScrollBar};
 
-use crate::context::EditMenu;
 use crate::live::{live, live_mut};
 use crate::ui::Button;
 use crate::{Workspace, quiet_button, ui};
+use crate::{checkouts::checkout_query, ui::picker::matches_terms};
 
+use super::{Mode, State};
 use crate::live::Live;
 use crate::panels::Screen;
 use caelum_protocol::{GitWorktree, ProjectInfo};
+
+pub(super) mod picker;
+mod switch;
+
+pub(crate) use picker::{overlay as picker_overlay, shown as picker_shown, toggle_projects};
+pub(super) use switch::local as select_checkout;
 
 pub fn open_launcher(s: &mut Workspace) {
     open(live_mut(s));
 }
 
 pub(crate) fn open(l: &mut Live) {
+    if l.panels.screen == Screen::Home {
+        picker::open_picker(l, Some("home-destination-trigger".into()));
+        return;
+    }
     l.refresh_installed_providers();
     let preferred = crate::split::composer_target(l)
         .map(|i| &l.app.sessions[i].scope)
@@ -27,14 +38,12 @@ pub(crate) fn open(l: &mut Live) {
     } else {
         available[0]
     };
-    l.panels.open_palette(super::State {
-        destinations: true,
-        ..super::State::new()
-    });
+    l.panels.open_palette(State::new(Mode::NewSession));
+    remember_first(l);
 }
 
 pub(crate) fn shown(l: &Live) -> bool {
-    l.panels.palette().is_some_and(|p| p.destinations)
+    l.panels.palette().is_some_and(State::shows_destinations)
 }
 
 fn resolved_launch_provider(l: &crate::live::Live) -> caelum_core::application::Provider {
@@ -46,13 +55,41 @@ fn resolved_launch_provider(l: &crate::live::Live) -> caelum_core::application::
     }
 }
 
-pub(super) fn view(s: &Workspace, k: &Kit, state: &super::State) -> El {
+fn search(state: &State, k: &Kit) -> El {
+    let (label, placeholder) = if matches!(state.mode, Mode::Projects(_)) {
+        ("Find a project, worktree or VM", "Search…")
+    } else {
+        (
+            "Find session destination",
+            "Find a project, worktree or machine…",
+        )
+    };
+    ui::picker::filter(
+        ui::picker::input(&state.query, label, placeholder, k)
+            .autofocus()
+            .on_input_key(on_key),
+        "launch-search",
+        &state.query,
+        |s| Some(&mut live_mut(s).panels.palette_mut()?.query),
+        |s, tx| {
+            if let Some(state) = live_mut(s).panels.palette_mut()
+                && let Mode::Projects(picker) = &mut state.mode
+            {
+                picker.reset_for_search();
+            }
+            remember_first(live_mut(s));
+            tx.scroll_to_instant("launcher-projects-scroll", 0., 0.);
+        },
+        k,
+    )
+}
+
+pub(super) fn view(s: &Workspace, k: &Kit, state: &State) -> El {
     let l = live(s);
-    let mut body = col().w_full().min_h(0.0).gap(12.0);
+    let mut body = col().w_full().min_h(0.0).shrink().gap(12.0);
     let available = l.app.available_providers(None);
     let launch_provider = resolved_launch_provider(l);
-    let home = crate::home::is_home(s);
-    if !home && available.len() > 1 {
+    if available.len() > 1 {
         let mut provider_tabs = ui::segmented_track();
         for provider in available {
             provider_tabs = provider_tabs.child(
@@ -70,51 +107,35 @@ pub(super) fn view(s: &Workspace, k: &Kit, state: &super::State) -> El {
             .child(provider_tabs);
         body = body.child(providers);
     }
-    body = body.child(
-        ui::field(
-            &state.query,
-            "Find session destination",
-            "Find a project, worktree or VM…",
-            k,
-        )
-        .edit_menu_changed(
-            "launch-search",
-            |s| Some(&mut live_mut(s).panels.palette_mut()?.query),
-            |s, tx| {
-                if let Some(p) = live_mut(s).panels.palette_mut() {
-                    p.active = 0;
-                }
-                tx.scroll_to_instant("launcher-projects-scroll", 0., 0.);
-            },
-        )
-        .on_input_key(on_key),
-    );
+    body = body.child(search(state, k)).child(ui::divider(k));
     let results = Results::new(l, &state.query.text);
-    let active = results.choices.get(state.active);
+    let active = focused_index(state, &results.choices).map(|i| &results.choices[i]);
+    let machines = crate::remote::launcher_ssh_group(
+        k,
+        results.choices.iter().filter_map(Choice::ssh),
+        active.and_then(Choice::ssh).map(|(id, _)| id),
+    );
     let mut projects = col().w_full().gap(12.0);
     let selected = crate::checkouts::navigation_path(l);
-    if results.general {
+    // Hold the centred dialog steady as the list narrows, including zero results.
+    let height = rune::memo::window_layout("launcher-projects-scroll")
+        .filter(|_| !state.query.text.is_empty())
+        .map(|rect| rect[3]);
+    if results.groups.is_empty() && machines.is_none() {
         projects = projects.child(
-            ui::choice(
-                "General",
-                "Continue without a project",
-                selected.is_none(),
-                k,
-            )
-            .key("launch-general")
-            .fill(focus_fill(active == Some(&Choice::General), k))
-            .on_press(|s: &mut Workspace| crate::home::select_destination(live_mut(s), None)),
+            col()
+                .w_full()
+                .h(height.unwrap_or(48.))
+                .center()
+                .child(ui::caption("No matching destinations", k))
+                .key("launcher-empty")
+                .role("status")
+                .label("No matching destinations"),
         );
-    }
-    if results.groups.is_empty() && !results.general {
-        projects = projects.child(ui::empty(
-            "No matching destinations",
-            "Try another name or open a folder.",
-            k,
-        ));
     }
     for Group {
         project,
+        matched_branch,
         trees,
         vms,
     } in results.groups
@@ -123,75 +144,82 @@ pub(super) fn view(s: &Workspace, k: &Kit, state: &super::State) -> El {
         let tree_project = path.clone();
         let manage_project = path.clone();
         let remote_project = crate::remote::launch_source_for(l, &path).to_owned();
+        let project_row = crate::context::project(
+            row()
+                .w_full()
+                .gap(4.0)
+                .pr(6.0)
+                .radius(6.0)
+                .fill(focus_fill(
+                    matches!(active, Some(Choice::Project(p)) if p == &project.path),
+                    k,
+                ))
+                .center_y()
+                .child(
+                    ui::choice(
+                        &project.name,
+                        &format!(
+                            "{} · {}",
+                            matched_branch.unwrap_or("Project folder"),
+                            project.path
+                        ),
+                        selected == Some(&path),
+                        k,
+                    )
+                    .disabled(!l.app.checkout_available(&project.path))
+                    .fill(rune::Color::TRANSPARENT)
+                    .on_press(move |s: &mut Workspace| launch(s, &path))
+                    .h(48.0)
+                    .grow(1.0)
+                    .min_w(0.0)
+                    .key(crate::code_view::source_key(&project.path, "launch")),
+                )
+                .child(
+                    quiet_button(&ui::SERVER, "Run on remote machine…")
+                        .on_press(move |s: &mut Workspace| {
+                            crate::remote::open(s, Some(remote_project.clone()))
+                        })
+                        .build(k)
+                        .key(crate::code_view::source_key(&project.path, "launch-remote")),
+                )
+                .child(
+                    quiet_button(&ui::BRANCH, "Create worktree for this project")
+                        .on_press(move |s: &mut Workspace| {
+                            crate::worktree::open(
+                                s,
+                                tree_project.clone(),
+                                resolved_launch_provider(live(s)),
+                            )
+                        })
+                        .build(k)
+                        .label(format!("Create worktree for {}", project.name))
+                        .key(crate::code_view::source_key(
+                            &project.path,
+                            "launch-worktree",
+                        )),
+                )
+                .child(
+                    quiet_button(&ui::MORE, "Manage this project's worktrees")
+                        .on_press(move |s: &mut Workspace| {
+                            live_mut(s).panels.set_overlay(None);
+                            crate::checkouts::manage(s, manage_project.clone())
+                        })
+                        .build(k)
+                        .key(crate::code_view::source_key(
+                            &project.path,
+                            "launch-manage-worktrees",
+                        )),
+                ),
+            project.path.clone(),
+            crate::code_view::source_key(&project.path, "launch"),
+        );
         let mut group = col()
             .w_full()
             .gap(2.0)
             .role("group")
             .label(format!("Session destinations for {}", project.name))
-            .key(crate::code_view::source_key(&path, "launch-group"))
-            .child(
-                row()
-                    .w_full()
-                    .gap(4.0)
-                    .pr(6.0)
-                    .radius(6.0)
-                    .fill(focus_fill(active == Some(&Choice::Local(&project.path)), k))
-                    .center_y()
-                    .child(
-                        ui::choice(
-                            &project.name,
-                            &format!("Project folder · {}", project.path),
-                            selected == Some(&path),
-                            k,
-                        )
-                        .disabled(!l.app.checkout_available(&project.path))
-                        .fill(rune::Color::TRANSPARENT)
-                        .on_press(move |s: &mut Workspace| launch(s, &path))
-                        .h(50.0)
-                        .grow(1.0)
-                        .min_w(0.0)
-                        .key(crate::code_view::source_key(&project.path, "launch")),
-                    )
-                    .child(
-                        quiet_button(&ui::SERVER, "Run on remote machine…")
-                            .on_press(move |s: &mut Workspace| {
-                                crate::remote::open(s, remote_project.clone())
-                            })
-                            .build(k)
-                            .key(crate::code_view::source_key(&project.path, "launch-remote")),
-                    )
-                    .child(
-                        quiet_button(&ui::BRANCH, "Create worktree for this project")
-                            .on_press(move |s: &mut Workspace| {
-                                crate::worktree::open(
-                                    s,
-                                    tree_project.clone(),
-                                    if crate::home::is_home(s) {
-                                        live(s).app.home_provider()
-                                    } else {
-                                        resolved_launch_provider(live(s))
-                                    },
-                                )
-                            })
-                            .build(k)
-                            .label(format!("Create worktree for {}", project.name))
-                            .key(crate::code_view::source_key(
-                                &project.path,
-                                "launch-worktree",
-                            )),
-                    )
-                    .child(
-                        quiet_button(&ui::MORE, "Manage this project's worktrees")
-                            .on_press(move |s: &mut Workspace| {
-                                crate::checkouts::manage(s, manage_project.clone())
-                            })
-                            .build(k)
-                            .key(crate::code_view::source_key(
-                                &project.path,
-                                "launch-manage-worktrees",
-                            )),
-                    ),
-            );
+            .key(crate::code_view::source_key(&project.path, "launch-group"))
+            .child(project_row);
         if !trees.is_empty() {
             let mut children = col()
                 .w_full()
@@ -201,22 +229,16 @@ pub(super) fn view(s: &Workspace, k: &Kit, state: &super::State) -> El {
             for (checkout, tree) in trees {
                 let path = checkout.path.clone();
                 let name = tree.map_or(checkout.name.as_str(), crate::checkouts::name);
-                let detail = tree.map_or(checkout.path.as_str(), |t| {
-                    t.branch.as_deref().unwrap_or("Detached HEAD")
-                });
+                let detail = branch(&l.app, &checkout.path, tree).unwrap_or(&checkout.path);
                 let key = crate::code_view::source_key(&checkout.path, "launch");
                 let choice = ui::choice(name, detail, selected == Some(&path), k)
                     .fill(focus_fill(
-                        active == Some(&Choice::Local(&checkout.path)),
+                        matches!(active, Some(Choice::Local(p)) if p == &checkout.path),
                         k,
                     ))
                     .disabled(!l.app.checkout_available(&checkout.path))
-                    .h(46.0)
-                    .label(if home {
-                        format!("Use {} / {name} for this draft", project.name)
-                    } else {
-                        format!("New session in {} / {name}", project.name)
-                    })
+                    .h(48.0)
+                    .label(format!("New session in {} / {name}", project.name))
                     .help(&checkout.path)
                     .on_press(move |s: &mut Workspace| launch(s, &path))
                     .key(&key);
@@ -233,7 +255,7 @@ pub(super) fn view(s: &Workspace, k: &Kit, state: &super::State) -> El {
             &project.path,
             vms,
             active.and_then(|choice| match choice {
-                Choice::Vm(id) => Some(*id),
+                Choice::Vm(id) => Some(id.as_str()),
                 _ => None,
             }),
         ));
@@ -242,16 +264,18 @@ pub(super) fn view(s: &Workspace, k: &Kit, state: &super::State) -> El {
         }
         projects = projects.child(group);
     }
+    let viewport = col().w_full().shrink().min_h(0.).max_h(300.);
+    let viewport = if let Some(height) = height {
+        viewport.h(height)
+    } else {
+        viewport
+    };
     body.child(
-        col()
-            .w_full()
-            .shrink()
-            .min_h(0.0)
-            .max_h(300.0)
+        viewport
             .scroll(ScrollSpec {
                 stick_bottom: false,
             })
-            .child(projects)
+            .child(projects.children(machines))
             .key("launcher-projects-scroll")
             .scroll_bar(k),
     )
@@ -259,6 +283,7 @@ pub(super) fn view(s: &Workspace, k: &Kit, state: &super::State) -> El {
     .child({
         row()
             .w_full()
+            .center_y()
             .gap(8.0)
             .child(
                 Button::new("Open folder…")
@@ -266,57 +291,124 @@ pub(super) fn view(s: &Workspace, k: &Kit, state: &super::State) -> El {
                     .build(k)
                     .key("launch-open-folder"),
             )
-            .child(rune::el().grow(1.0))
+            .child(
+                ui::caption("↑↓ Navigate · ↵ Open · Esc Close", k)
+                    .key("launcher-hints")
+                    .align(rune::Align::Center)
+                    .truncate()
+                    .grow(1.0)
+                    .min_w(0.0),
+            )
             .child(crate::remote::create_button(k))
     })
 }
 
 fn launch(s: &mut Workspace, path: &str) {
     let l = live_mut(s);
-    if l.panels.screen == Screen::Home {
-        crate::home::select_destination(l, Some(path));
-        return;
-    }
-    if !l.app.select_checkout(path) {
+    if !matches!(
+        l.panels.palette(),
+        Some(State {
+            mode: Mode::NewSession,
+            ..
+        })
+    ) || !l.app.checkout_available(path)
+    {
         return;
     }
     let provider = resolved_launch_provider(l);
-    l.app.project_draft(caelum_core::application::Scope {
+    let index = l.app.project_draft_slot(caelum_core::application::Scope {
         project: path.into(),
         provider,
     });
     l.sync_editors();
     l.panels.clear_routes();
     l.panels.set_overlay(None);
-    l.panels.screen = Screen::Conversation;
-    l.focus();
+    crate::split::choose_session(l, index);
 }
 
-#[derive(PartialEq)]
-enum Choice<'a> {
+#[derive(Clone, PartialEq, Eq)]
+pub(super) enum Choice {
     General,
-    Local(&'a str),
-    Vm(&'a str),
+    Project(String),
+    Local(String),
+    Vm(String),
+    Ssh(String, Option<String>),
+}
+
+impl Choice {
+    fn ssh(&self) -> Option<(&str, Option<&str>)> {
+        match self {
+            Self::Ssh(id, folder) => Some((id, folder.as_deref())),
+            _ => None,
+        }
+    }
+
+    fn key(&self) -> String {
+        match self {
+            Self::General => "launch-general".to_owned(),
+            Self::Project(path) | Self::Local(path) => crate::code_view::source_key(path, "launch"),
+            Self::Vm(id) => format!("launch-vm-{id}"),
+            Self::Ssh(id, _) => format!("launch-ssh-{id}"),
+        }
+    }
+}
+
+fn machines(l: &Live, query: &str) -> impl Iterator<Item = Choice> {
+    crate::remote::matching_ssh_machines(l, query)
+        .map(|hit| Choice::Ssh(hit.id.to_owned(), hit.checkout.map(str::to_owned)))
+}
+
+// Remember the highlighted result even before the first arrow press. A host
+// or checkout refresh must not silently change where Enter will open a draft.
+fn remember_first(l: &mut Live) {
+    let Some(state) = l.panels.palette() else {
+        return;
+    };
+    let first = match &state.mode {
+        Mode::Projects(picker) => picker.first_choice(l, &state.query.text),
+        Mode::NewSession => Results::new(l, &state.query.text)
+            .choices
+            .into_iter()
+            .next(),
+        _ => return,
+    };
+    l.panels.palette_mut().unwrap().destination = first;
+}
+
+fn focused_index(state: &State, choices: &[Choice]) -> Option<usize> {
+    match &state.destination {
+        Some(choice) => choices.iter().position(|c| c == choice),
+        None => (!choices.is_empty()).then_some(0),
+    }
+}
+
+pub(super) fn branch<'a>(
+    app: &'a caelum_core::application::Workspace,
+    path: &str,
+    tree: Option<&'a GitWorktree>,
+) -> Option<&'a str> {
+    match tree {
+        Some(t) => Some(crate::checkouts::worktree_branch(app, t)),
+        None => crate::checkouts::branch_label(app, path),
+    }
 }
 
 struct Group<'a> {
     project: &'a ProjectInfo,
+    matched_branch: Option<&'a str>,
     trees: Vec<(&'a ProjectInfo, Option<&'a GitWorktree>)>,
     vms: Vec<String>,
 }
 
 struct Results<'a> {
-    general: bool,
     groups: Vec<Group<'a>>,
-    choices: Vec<Choice<'a>>,
+    choices: Vec<Choice>,
 }
 
 impl<'a> Results<'a> {
     fn new(l: &'a Live, query: &str) -> Self {
         let query = query.trim().to_lowercase();
-        let matches = |s: String| s.to_lowercase().contains(&query);
-        let general = l.panels.screen == Screen::Home && "general".contains(&query);
-        let mut choices: Vec<_> = general.then_some(Choice::General).into_iter().collect();
+        let mut choices = Vec::new();
         let mut groups = Vec::new();
         for project in l
             .app
@@ -324,9 +416,12 @@ impl<'a> Results<'a> {
             .iter()
             .filter(|p| l.app.group_path(&p.path) == p.path)
         {
-            let parent = matches(format!("{} {}", project.name, project.path));
-            if parent && l.app.checkout_available(&project.path) {
-                choices.push(Choice::Local(&project.path));
+            let terms = checkout_query(&query, project);
+            let matched_branch = crate::checkouts::branch_label(&l.app, &project.path)
+                .filter(|branch| !terms.is_empty() && matches_terms(&terms, &[branch]));
+            let main = terms.is_empty() || matched_branch.is_some();
+            if main && l.app.checkout_available(&project.path) {
+                choices.push(Choice::Project(project.path.clone()));
             }
             let managed: Vec<_> = l.app.managed_worktrees(&project.path).collect();
             let saved = l.app.projects.iter().filter(|p| {
@@ -340,53 +435,54 @@ impl<'a> Results<'a> {
                 .map(|t| (&t.project, Some(t)))
                 .chain(saved.map(|p| (p, None)))
                 .filter(|(p, t)| {
-                    parent
-                        || matches(format!(
-                            "{} {} {}",
-                            p.path,
+                    matches_terms(
+                        &terms,
+                        &[
+                            &p.path,
                             t.map_or(p.name.as_str(), crate::checkouts::name),
-                            t.and_then(|t| t.branch.as_deref()).unwrap_or_default()
-                        ))
+                            branch(&l.app, &p.path, *t).unwrap_or_default(),
+                        ],
+                    )
                 })
                 .collect();
             choices.extend(
                 trees
                     .iter()
                     .filter(|(p, _)| l.app.checkout_available(&p.path))
-                    .map(|(p, _)| Choice::Local(&p.path)),
+                    .map(|(p, _)| Choice::Local(p.path.clone())),
             );
             let mut vms = Vec::new();
             for (id, checkout) in &l.app.remote.saved.checkouts {
+                if checkout.ssh_machine_id().is_some() {
+                    continue;
+                }
                 if let caelum_core::remote::Phase::Ready { machine, branch } = &checkout.phase
                     && l.app.group_path(&checkout.source.project) == project.path
-                    && (parent
-                        || matches(format!(
-                            "{} {branch} {}",
-                            machine.name, checkout.source.repository
-                        )))
+                    && matches_terms(
+                        &terms,
+                        &[&machine.name, branch, &checkout.source.repository],
+                    )
                 {
                     if !matches!(
                         l.app.remote.jobs.get(id),
                         Some(caelum_core::remote::Job::Deleting(_))
                     ) {
-                        choices.push(Choice::Vm(id));
+                        choices.push(Choice::Vm(id.clone()));
                     }
                     vms.push(id.clone());
                 }
             }
-            if parent || !trees.is_empty() || !vms.is_empty() {
+            if main || !trees.is_empty() || !vms.is_empty() {
                 groups.push(Group {
                     project,
+                    matched_branch,
                     trees,
                     vms,
                 });
             }
         }
-        Self {
-            general,
-            choices,
-            groups,
-        }
+        choices.extend(machines(l, &query));
+        Self { choices, groups }
     }
 }
 
@@ -403,42 +499,55 @@ pub(super) fn on_key(s: &mut Workspace, ev: &KeyEvent, tx: &mut Tx) -> bool {
     let Some(state) = l.panels.palette() else {
         return false;
     };
+    if matches!(state.mode, Mode::Projects(_)) {
+        return picker::on_key(s, ev, tx);
+    }
     if ev.key == Key::Enter && tx.focused().is_some_and(|key| key != "launch-search") {
         return false;
     }
-    let results = Results::new(l, &state.query.text);
-    let count = results.choices.len();
-    if count == 0 {
-        return matches!(ev.key, Key::Enter | Key::Up | Key::Down);
+    if !matches!(ev.key, Key::Enter | Key::Up | Key::Down) {
+        return false;
     }
-    let current = state.active.min(count - 1);
+    let choices = Results::new(l, &state.query.text).choices;
+    navigate(s, ev, tx, &choices, |s, choice| match choice {
+        Choice::Local(path) | Choice::Project(path) => launch(s, path),
+        Choice::Vm(id) => crate::remote::new_session(s, id),
+        Choice::Ssh(id, folder) => crate::remote::show_ssh_match(s, id, folder.as_deref()),
+        Choice::General => unreachable!("General is only available on Home"),
+    })
+}
+
+fn navigate(
+    s: &mut Workspace,
+    ev: &KeyEvent,
+    tx: &mut Tx,
+    choices: &[Choice],
+    activate: fn(&mut Workspace, &Choice),
+) -> bool {
+    let state = live(s).panels.palette().unwrap();
+    let count = choices.len();
+    if count == 0 {
+        return true;
+    }
+    let current = focused_index(state, choices);
     let next = match ev.key {
-        Key::Down => (current + 1) % count,
-        Key::Up => (current + count - 1) % count,
+        Key::Down => current.map_or(0, |i| (i + 1) % count),
+        Key::Up => (current.unwrap_or(0) + count - 1) % count,
         Key::Enter => {
-            if !tx.key_repeat() {
-                match &results.choices[current] {
-                    Choice::General => crate::home::select_destination(live_mut(s), None),
-                    Choice::Local(path) => {
-                        let path = (*path).to_owned();
-                        launch(s, &path);
-                    }
-                    Choice::Vm(id) => {
-                        let id = (*id).to_owned();
-                        crate::remote::new_session(s, &id);
-                    }
-                }
+            if !tx.key_repeat()
+                && let Some(i) = current
+            {
+                activate(s, &choices[i]);
             }
             return true;
         }
         _ => return false,
     };
-    let key = match &results.choices[next] {
-        Choice::General => "launch-general".to_owned(),
-        Choice::Local(path) => crate::code_view::source_key(path, "launch"),
-        Choice::Vm(id) => format!("launch-vm-row-{id}"),
+    let key = match &choices[next] {
+        Choice::Vm(id) if matches!(state.mode, Mode::NewSession) => format!("launch-vm-row-{id}"),
+        other => other.key(),
     };
-    live_mut(s).panels.palette_mut().unwrap().active = next;
+    live_mut(s).panels.palette_mut().unwrap().destination = Some(choices[next].clone());
     tx.focus("launch-search", false);
     tx.scroll_center_in_instant("launcher-projects-scroll", key);
     true

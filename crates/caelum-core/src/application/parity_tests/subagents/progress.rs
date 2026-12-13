@@ -1,6 +1,204 @@
 use super::*;
 
 #[test]
+fn inbox_result_finishes_a_renamed_join_once_before_delivery_or_history_replay() {
+    let payload = json!({
+        "description": "Route image file reads",
+        "metadata": {"source":"subagent", "childID":"ses_child", "state":"completed"},
+        "text": "<background-result kind=\"subagent\" sessionID=\"ses_child\" state=\"completed\" description=\"Route image file reads\">\nReused the snapshots.\n</background-result>"
+    });
+    for snapshot in [false, true] {
+        let mut app = workspace();
+        let conversation = &mut app.sessions[0].conversation;
+        conversation.history(Provider::OpenCode, &[launch("first", 1000)], false);
+        conversation.apply(
+            Provider::OpenCode,
+            "session.tool.called",
+            &json!({"id":"join", "name":"subagent", "_created":1200,
+                "input":{"description":"Reuse encoded image snapshots","sessionID":"ses_child"}}),
+        );
+        let mut item = json!({"type":"synthetic", "payload":payload});
+        if snapshot {
+            app.refresh_inbox(0);
+            let inbox = app.commands().pop().unwrap().0;
+            item["id"] = "msg_done".into();
+            item["time"] = json!({"created":2500});
+            item["sessionID"] = "another".into();
+            let mut owned = item.clone();
+            owned["sessionID"] = "session-0".into();
+            item["payload"]["metadata"]["state"] = "error".into();
+            app.apply(Event::Completed(inbox, Ok(Reply::Inbox(vec![owned, item]))));
+        } else {
+            app.apply(opencode(
+                "session.inbox.enqueued",
+                json!({
+                    "sessionID":"session-0", "inboxID":"msg_done", "_created":2500, "item":item
+                }),
+            ));
+        }
+        let entries = &app.sessions[0].conversation.entries;
+        assert_eq!(entries.len(), 2);
+        assert!(entries.iter().all(Entry::complete));
+        assert!(entries[0].output.is_empty());
+        assert_eq!(entries[1].metadata["ended"], 2500);
+        assert_eq!(entries[1].status(), "completed");
+        assert_eq!(entries[1].output, "Reused the snapshots.");
+        assert!(!app.stop_subagent(0, "opencode-tool-join"));
+        assert_eq!(app.stop_all_subagents(0), 0);
+
+        let mut done = payload.clone();
+        done["id"] = "msg_done".into();
+        done["time"] = json!({"created":4000});
+        done["type"] = "synthetic".into();
+        let conversation = &mut app.sessions[0].conversation;
+        conversation.history(Provider::OpenCode, &[launch("next", 3000)], false);
+        let mut delivery = payload.clone();
+        delivery["_event_id"] = "evt_done".into();
+        delivery["_created"] = 4000.into();
+        let activity = conversation.activity;
+        conversation.apply(Provider::OpenCode, "session.synthetic", &delivery);
+        assert_eq!(conversation.activity, activity);
+        done["text"] = "".into();
+        conversation.history(Provider::OpenCode, &[done], true);
+        assert_eq!(conversation.entries.len(), 3);
+        assert_eq!(conversation.entries[1].output, "Reused the snapshots.");
+        assert_eq!(conversation.entries[1].metadata["ended"], 2500);
+        assert!(!conversation.entries[2].complete());
+    }
+}
+
+#[test]
+fn a_child_execution_can_end_without_an_open_child_or_a_parent_report() {
+    let mut app = workspace();
+    app.sessions[0].conversation.history(
+        Provider::OpenCode,
+        &[launch("first", 1000), launch("join", 1200)],
+        false,
+    );
+    app.sessions[0].conversation.set_working(true);
+    let end = |at| {
+        opencode(
+            "session.execution.succeeded",
+            json!({
+                "sessionID":"ses_child", "_created":at
+            }),
+        )
+    };
+    let mut other = end(2000);
+    if let Event::OpenCode(event) = &mut other {
+        event.project_path = "/another".into();
+    }
+    app.apply(other);
+    app.questions.push(caelum_protocol::QuestionPrompt {
+        provider: "opencode".into(),
+        project_path: "/project".into(),
+        session_id: "ses_child".into(),
+        request_id: "request".into(),
+        title: "Which checkout?".into(),
+        fields: vec![],
+    });
+    app.apply(end(1800));
+    assert!(!app.sessions[0].conversation.entries[0].complete());
+    app.questions.clear();
+    app.apply(end(2000));
+    assert!(app.sessions[0].working());
+    assert_eq!(app.sessions.len(), 2);
+    let entries = &app.sessions[0].conversation.entries;
+    assert!(entries.iter().all(Entry::complete));
+    assert_eq!(entries[1].metadata["ended"], 2000);
+    app.sessions[0].conversation.history(
+        Provider::OpenCode,
+        &[launch("join", 1200), launch("next", 3000)],
+        false,
+    );
+    app.apply(end(2000));
+    let mut report = result("msg_done", 2100, "completed");
+    report["sessionID"] = "session-0".into();
+    app.apply(opencode("session.synthetic", report));
+    let entries = &app.sessions[0].conversation.entries;
+    assert_eq!(entries[1].output, "Found the café handler.");
+    assert!(!entries[2].complete());
+    app.apply(opencode(
+        "session.execution.interrupted",
+        json!({
+            "sessionID":"ses_child", "_created":4000
+        }),
+    ));
+    assert_eq!(
+        app.sessions[0].conversation.entries[2].status(),
+        "cancelled"
+    );
+}
+
+fn child_history(app: &mut Workspace, working: bool, ended: u64) -> Event {
+    let (request, key) = app
+        .commands()
+        .into_iter()
+        .find_map(|(id, c)| match c {
+            Command::Resume(key) => Some((id, key)),
+            _ => None,
+        })
+        .unwrap();
+    let summary = Summary {
+        key,
+        title: "Worker".into(),
+        updated_at: Some(ended),
+        working,
+        parent_id: Some("session-0".into()),
+        options: Options::default(),
+    };
+    let page = serde_json::from_value(json!({
+        "isWorking":working, "data":[{"id":"msg_idle","type":"idle","outcome":"failed","time":{"created":ended}}]
+    })).unwrap();
+    Event::Completed(request, Ok(Reply::Resumed(summary, page)))
+}
+
+#[test]
+fn inspecting_a_child_recovers_only_a_current_terminal_execution() {
+    for (working, ended, expected) in [
+        (true, 2000, "running"),
+        (false, 500, "running"),
+        (false, 2000, "error"),
+    ] {
+        let mut app = workspace();
+        app.sessions[0]
+            .conversation
+            .history(Provider::OpenCode, &[launch("task", 1000)], false);
+        app.peek_subagent(0, "opencode-tool-task").unwrap();
+        let history = child_history(&mut app, working, ended);
+        app.apply(history);
+        assert_eq!(app.sessions[0].conversation.entries[0].status(), expected);
+    }
+}
+
+#[test]
+fn a_resumed_worker_ignores_stale_history_and_an_old_execution_end() {
+    let mut app = workspace();
+    app.sessions[0]
+        .conversation
+        .history(Provider::OpenCode, &[launch("task", 1000)], false);
+    let child = app.peek_subagent(0, "opencode-tool-task").unwrap();
+    let history = child_history(&mut app, false, 2000);
+    app.apply(opencode(
+        "session.execution.started",
+        json!({"sessionID":"ses_child","_created":3000}),
+    ));
+    app.apply(history);
+    app.apply(opencode(
+        "session.execution.succeeded",
+        json!({"sessionID":"ses_child","_created":2000}),
+    ));
+    assert!(app.sessions[child].working());
+    assert!(!app.sessions[0].conversation.entries[0].complete());
+    app.apply(opencode(
+        "session.execution.failed",
+        json!({"sessionID":"ses_child","_created":4000}),
+    ));
+    assert!(!app.sessions[child].working());
+    assert_eq!(app.sessions[0].conversation.entries[0].status(), "error");
+}
+
+#[test]
 fn structured_progress_after_parent_settlement_restores_the_child_without_waking_the_parent() {
     let start = launch("task", 1000);
     let mut pending = start.clone();

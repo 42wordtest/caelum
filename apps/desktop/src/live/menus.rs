@@ -1,6 +1,7 @@
 use rune::{El, col, icon, row, text};
-use rune_kit::{ButtonVariant, Dialog, Kit, Placement, glyphs};
+use rune_kit::{ButtonVariant, Dialog, Kit, Placement, ScrollBar, glyphs};
 
+use crate::checkouts::session_machine;
 use crate::ui::Button;
 use crate::{Workspace, quiet_button, ui};
 
@@ -11,257 +12,10 @@ pub fn new_general_session(s: &mut Workspace) {
     l.schedule();
     l.reveal_new_session();
     let provider = l.app.preferences.default_provider;
-    let index = l.app.new_general_session(provider);
+    let index = l.app.new_background_general_session(provider);
     l.sync_editors();
-    l.drafts[index].focused = true;
-    l.menu = None;
     l.attach_menu = None;
-    l.panels.screen = crate::panels::Screen::Conversation;
-}
-
-fn session_action_row(
-    title: &str,
-    detail: &str,
-    glyph: &'static rune::Icon,
-    danger: bool,
-    disabled: bool,
-    k: &Kit,
-) -> El {
-    let ink = if danger { k.c.danger.fg } else { k.c.text_base };
-    let icon_ink = if danger {
-        k.c.danger.fg
-    } else {
-        k.c.icon_muted
-    };
-    k.interactive(
-        row()
-            .w_full()
-            .min_h(40.0)
-            .px(10.0)
-            .py(6.0)
-            .gap(10.0)
-            .center_y()
-            .radius(6.0)
-            .child(icon(glyph, 14.0).color(icon_ink).a11y_hidden())
-            .child(
-                col()
-                    .grow(1.0)
-                    .min_w(0.0)
-                    .gap(2.0)
-                    .child(text(title).font(k.ty.ui_medium).color(ink).truncate())
-                    .children((!detail.is_empty()).then(|| ui::caption(detail, k).truncate())),
-            ),
-    )
-    .role("menuitem")
-    .label(title)
-    .description(detail)
-    .disabled(disabled)
-    .focusable(!disabled)
-    .focus_highlight(k.c.hover)
-    .focus_ring(1.5, 0.0, k.c.border_focus)
-    .opacity(if disabled { 0.5 } else { 1.0 })
-}
-
-fn session_actions(s: &Workspace, k: &Kit) -> El {
-    let live = live(s);
-    let Some(index) = live.session_menu else {
-        return col();
-    };
-    let session = &live.app.sessions[index];
-    let refresh_disabled = session.remote_id.is_none() || session.loading() || session.submitting();
-    let owner = session.key();
-    let mut content = col()
-        .w_full()
-        .gap(4.0)
-        .child(ui::popup_header(&session.title, None, None, k))
-        .children((!session.archived()).then(|| {
-            session_action_row(
-                if session.pinned {
-                    "Unpin session"
-                } else {
-                    "Pin session"
-                },
-                if session.pinned {
-                    "Return this session to normal ordering"
-                } else {
-                    "Keep this session at the top of Sessions"
-                },
-                &ui::PIN,
-                false,
-                false,
-                k,
-            )
-            .on_press(move |s: &mut Workspace| {
-                live_mut(s).app.toggle_pin(index);
-                close_session_menu(s);
-            })
-            .key("pin-session")
-        }))
-        .children(owner.map(|owner| {
-            session_action_row("Rename session…", "", &ui::EDIT, false, false, k)
-                .on_press_tx(move |s, tx| {
-                    close_session_menu(s);
-                    if super::live(s).app.sessions[index].key().as_ref() == Some(&owner) {
-                        crate::commands::rename::from_row(
-                            s,
-                            index,
-                            crate::commands::rename::Place::Row,
-                            tx,
-                        );
-                    }
-                })
-                .key("rename-session")
-        }))
-        .child(
-            session_action_row(
-                "Refresh session",
-                if session.loading() {
-                    "Reconnecting and loading history…"
-                } else if session.remote_id.is_none() {
-                    "Available after your first message"
-                } else {
-                    "Reconnect and load the latest history"
-                },
-                &ui::REFRESH,
-                false,
-                refresh_disabled,
-                k,
-            )
-            .on_press(move |s: &mut Workspace| {
-                live_mut(s).app.refresh_session(index);
-                close_session_menu(s);
-            })
-            .key("refresh-history"),
-        );
-    if session.scope.provider == caelum_core::application::Provider::OpenCode
-        && let Some(id) = caelum_core::remote::native::checkout_id(&session.scope.project)
-        && live
-            .app
-            .remote
-            .saved
-            .checkouts
-            .get(id)
-            .is_some_and(|checkout| checkout.opencode_runner)
-    {
-        let enabled = live.app.can_open_vm_session(id);
-        let id = id.to_owned();
-        content = content.child(
-            session_action_row(
-                "ChatGPT sign-in on VM",
-                "Use this VM's OpenCode service; your local login stays unchanged",
-                &ui::SERVER,
-                false,
-                !enabled,
-                k,
-            )
-            .on_press(move |s: &mut Workspace| {
-                close_session_menu(s);
-                crate::remote::login::open_for(s, &id);
-            })
-            .key("vm-chatgpt-login"),
-        );
-    }
-    if session.unbound {
-        let can_attach = live.app.can_attach_to_project(index);
-        content = content.child(
-            session_action_row(
-                "Attach to project…",
-                if can_attach {
-                    "Bind this general chat to a project or worktree"
-                } else {
-                    "Finish active work before attaching to a project"
-                },
-                &ui::FOLDER,
-                false,
-                !can_attach,
-                k,
-            )
-            .on_press(move |s: &mut Workspace| {
-                close_session_menu(s);
-                let l = live_mut(s);
-                l.app.select(index);
-                l.panels.screen = crate::panels::Screen::Conversation;
-                l.attach_menu = Some(index);
-            })
-            .key("attach-session-project"),
-        );
-    }
-    let archive_disabled = archive_disabled(live, index);
-    content = content
-        .child(
-            session_action_row(
-                "Split vertical",
-                "Open this session side-by-side",
-                &rune_kit::shell::INSPECTOR,
-                false,
-                false,
-                k,
-            )
-            .on_press(move |s: &mut Workspace| {
-                crate::split::open_session(s, index, crate::split::SplitOrientation::Vertical);
-                close_session_menu(s);
-            })
-            .key("split-session-vertical"),
-        )
-        .child(
-            session_action_row(
-                "Split horizontal",
-                "Open this session stacked below",
-                &rune_kit::shell::INSPECTOR,
-                false,
-                false,
-                k,
-            )
-            .on_press(move |s: &mut Workspace| {
-                crate::split::open_session(s, index, crate::split::SplitOrientation::Horizontal);
-                close_session_menu(s);
-            })
-            .key("split-session-horizontal"),
-        );
-    content = content.child(
-        session_action_row(
-            if session.archived() {
-                "Restore session"
-            } else {
-                "Archive session"
-            },
-            if archive_disabled {
-                "Finish active work, requests and queued messages first"
-            } else {
-                "Keep its history and return to it later"
-            },
-            &ui::ARCHIVE,
-            false,
-            archive_disabled,
-            k,
-        )
-        .on_press(move |s: &mut Workspace| {
-            let archived = crate::live::live(s).app.sessions[index].archived();
-            live_mut(s).archive(index, !archived);
-        })
-        .key("archive-session"),
-    );
-    if session.archived() {
-        content = content.child(ui::divider(k)).child(
-            session_action_row(
-                if session.deleting() {
-                    "Deleting session…"
-                } else {
-                    "Delete permanently…"
-                },
-                "Delete this session and its provider history",
-                &glyphs::CLOSE,
-                true,
-                archive_disabled || session.deleting(),
-                k,
-            )
-            .on_press(move |s: &mut Workspace| {
-                live_mut(s).request_delete_session(index);
-            })
-            .key("delete-session"),
-        );
-    }
-    content
+    crate::split::choose_session(l, index);
 }
 
 impl Live {
@@ -296,24 +50,20 @@ pub(crate) fn archive_disabled(live: &Live, index: usize) -> bool {
         })
 }
 
-pub fn close_session_menu(s: &mut Workspace) {
-    let l = live_mut(s);
-    if let Some(index) = l.session_menu.take() {
-        l.focus_key = Some(format!("session-actions-{index}"));
-    }
-}
-
 pub fn overlays(s: &Workspace, k: &Kit, layers: &mut Vec<El>) {
-    super::sidebar::overlays(s, k, layers);
     let l = live(s);
     if let Some(index) = l.app.last_archived() {
         let session = &l.app.sessions[index];
+        let heading = session_machine(l, &session.scope.project).map_or_else(
+            || "Session archived".to_owned(),
+            |machine| format!("Session archived on {machine}"),
+        );
         let width =
             rune::memo::window_layout("main-pane").map_or(480.0, |r| (r[2] - 32.0).min(480.0));
         let toast = row()
             .key("archive-toast")
             .role("status")
-            .label("Session archived")
+            .label(&heading)
             .w(width)
             .padding(10.0)
             .gap(10.0)
@@ -326,11 +76,17 @@ pub fn overlays(s: &Workspace, k: &Kit, layers: &mut Vec<El>) {
                     .min_w(0.0)
                     .gap(3.0)
                     .child(
-                        text("Session archived")
+                        text(&heading)
                             .font(k.ty.ui_medium)
-                            .color(k.c.text_base),
+                            .color(k.c.text_base)
+                            .truncate()
+                            .help_when_truncated(heading),
                     )
-                    .child(ui::caption(&session.title, k).truncate())
+                    .child(
+                        ui::caption(&session.title, k)
+                            .truncate()
+                            .help_when_truncated(&session.title),
+                    )
                     .children(
                         session
                             .error
@@ -370,22 +126,16 @@ pub fn overlays(s: &Workspace, k: &Kit, layers: &mut Vec<El>) {
         let bottom = rune::memo::window_layout("message-composer")
             .zip(rune::memo::window_layout("shell"))
             .map_or(18.0, |(composer, shell)| shell[3] - composer[1] + 12.0);
-        layers.push(rune_kit::popover::raised(k, toast, ui::POPUP_RADIUS).pin(
-            Some(x),
-            None,
-            None,
-            Some(bottom),
-        ));
-    }
-    if let Some(index) = l.session_menu {
-        ui::popup(
-            "session-menu",
-            &format!("session-actions-{index}"),
-            session_actions(s, k).w(300.0),
-            Placement::BottomStart,
-            close_session_menu,
-            k,
-            layers,
+        layers.push(
+            rune_kit::popover::raised(k, toast, ui::POPUP_RADIUS)
+                .transition(
+                    rune::Transition::offset(0.0, 6.0).combined(rune::Transition::opacity()),
+                )
+                .transition_motion(
+                    rune::Curve::tween(0.14, rune::Easing::EASE_OUT),
+                    rune::Curve::tween(0.10, rune::Easing::EASE_IN),
+                )
+                .pin(Some(x), None, None, Some(bottom)),
         );
     }
     attach_project_overlay(s, k, layers);
@@ -450,7 +200,7 @@ fn attach_project_overlay(s: &Workspace, k: &Kit, layers: &mut Vec<El>) {
     ui::popup(
         "attach-project-menu",
         "attach-project",
-        content,
+        content.role("menu").focus_group(),
         Placement::BottomStart,
         |s: &mut Workspace| live_mut(s).attach_menu = None,
         k,
@@ -478,26 +228,56 @@ fn attach_folder(index: usize, tx: &mut rune::Tx) {
 }
 
 pub fn delete_confirmation(s: &Workspace, k: &Kit, layers: &mut Vec<El>) {
-    let Some(index) = live(s).delete_confirmation else {
+    let l = live(s);
+    let Some(index) = l.delete_confirmation else {
+        worktree_confirmation(l, k, layers);
         return;
     };
-    let Some(session) = live(s).app.sessions.get(index) else {
+    let Some(session) = l.app.sessions.get(index) else {
         return;
     };
-    let title = session.title.clone();
-    let description = if session.remote_id.is_some() {
-        format!(
-            "Delete “{title}”, its provider history and any child sessions? This cannot be undone."
+    let title = &session.title;
+    let machine = session_machine(l, &session.scope.project);
+    let (subject, kind, contents) = if session.remote_id.is_some() {
+        let location = machine.map_or_else(String::new, |m| format!(" on {m}"));
+        let provider = session.scope.provider.name();
+        (
+            format!("“{title}”{location}"),
+            format!("the session{location}"),
+            format!("its {provider} history and any child sessions"),
         )
     } else {
-        format!(
-            "Permanently remove “{title}” and its unsent draft and attachments? This cannot be undone."
+        let target = machine.map_or_else(String::new, |m| format!(" for {m}"));
+        (
+            format!("the unsent draft “{title}”{target}"),
+            format!("the unsent draft{target}"),
+            "its attachments".into(),
         )
     };
-    Dialog::new("delete-session", "Delete session permanently?")
+    // The kit header is single-line. Keep long titles and hosts intact in the wrapping body.
+    const WIDTH: f32 = 460.;
+    let shell = rune::memo::window_layout("shell");
+    let width = shell.map_or(WIDTH, |r| WIDTH.min(r[2] - 32.));
+    let heading = format!("Delete {subject}?");
+    let (heading, description) = if !heading.contains(['\n', '\r'])
+        && rune::text::measure(&heading, &[], k.ty.ui_medium, None).0 <= width - 64.
+    {
+        (
+            heading,
+            format!("This removes {contents}. This cannot be undone."),
+        )
+    } else {
+        (
+            "Delete session permanently?".into(),
+            format!(
+                "This removes {kind}, including {contents}. This cannot be undone.\n\n“{title}”"
+            ),
+        )
+    };
+    Dialog::new("delete-session", heading)
         .open(true)
         .click_outside(false)
-        .width(460.0)
+        .width(width)
         .fit()
         .on_close(|s: &mut Workspace| live_mut(s).cancel_delete_session())
         .child(
@@ -507,12 +287,21 @@ pub fn delete_confirmation(s: &Workspace, k: &Kit, layers: &mut Vec<El>) {
                 .px(16.0)
                 .pb(16.0)
                 .child(
-                    text(description)
-                        .key("delete-session-description")
-                        .font(k.ty.ui.lh(20.0))
-                        .color(k.c.text_muted)
-                        .wrap()
-                        .w_full(),
+                    col()
+                        .w_full()
+                        .max_h(shell.map_or(320., |r| (r[3] - 160.).clamp(60., 320.)))
+                        .scroll(rune::ScrollSpec {
+                            stick_bottom: false,
+                        })
+                        .child(
+                            text(description)
+                                .key("delete-session-description")
+                                .font(k.ty.ui.lh(20.0))
+                                .color(k.c.text_muted)
+                                .wrap()
+                                .w_full(),
+                        )
+                        .scroll_bar(k),
                 )
                 .child(
                     row()
@@ -528,12 +317,102 @@ pub fn delete_confirmation(s: &Workspace, k: &Kit, layers: &mut Vec<El>) {
                         )
                         .child(
                             crate::ui::Button::new("Delete permanently")
-                                .variant(ButtonVariant::Contrast)
+                                .variant(ButtonVariant::Danger)
                                 .on_press(move |s: &mut Workspace| {
                                     live_mut(s).confirm_delete_session(index)
                                 })
                                 .build(k)
                                 .key("confirm-delete-session"),
+                        ),
+                ),
+        )
+        .build(k, layers);
+}
+
+fn worktree_confirmation(l: &Live, k: &Kit, layers: &mut Vec<El>) {
+    let Some((request, changes)) = l.app.worktree_discard() else {
+        return;
+    };
+    let branch = match &changes.branch {
+        Some(branch) => format!("{branch} · branch and commits kept"),
+        None => format!(
+            "Detached HEAD · {}",
+            changes.head_oid.get(..12).unwrap_or(&changes.head_oid)
+        ),
+    };
+    let warning = if changes.ignored_only {
+        "Deleting this worktree permanently removes its ignored files."
+    } else {
+        "Deleting this worktree permanently discards uncommitted changes, untracked files and ignored files."
+    };
+    let cancel = move |s: &mut Workspace| live_mut(s).app.answer_worktree_discard(request, false);
+    Dialog::new(format!("discard-worktree-{request}"), "Delete worktree?")
+        .open(true)
+        .click_outside(false)
+        .width(460.)
+        .fit()
+        .on_close(cancel)
+        .child(
+            col()
+                .w_full()
+                .shrink()
+                .min_h(0.)
+                .gap(16.)
+                .px(16.)
+                .pb(16.)
+                .child(
+                    col()
+                        .w_full()
+                        .shrink()
+                        .min_h(0.)
+                        .gap(4.)
+                        .scroll(rune::ScrollSpec {
+                            stick_bottom: false,
+                        })
+                        .child(
+                            text(branch)
+                                .font(k.ty.ui_medium)
+                                .color(k.c.text_base)
+                                .w_full()
+                                .wrap(),
+                        )
+                        .child(
+                            ui::metadata(&changes.path, k)
+                                .wrap()
+                                .w_full()
+                                .selectable(true),
+                        )
+                        .child(
+                            text(warning)
+                                .mt(8.)
+                                .font(k.ty.ui.lh(20.))
+                                .color(k.c.text_muted)
+                                .wrap()
+                                .w_full(),
+                        )
+                        .scroll_bar(k),
+                )
+                .child(
+                    row()
+                        .w_full()
+                        .justify_end()
+                        .gap(8.)
+                        .child(
+                            Button::new("Cancel")
+                                .variant(ButtonVariant::GhostMuted)
+                                .on_press(cancel)
+                                .build(k)
+                                .autofocus()
+                                .key("cancel-discard-worktree"),
+                        )
+                        .child(
+                            Button::new("Discard and delete")
+                                .variant(ButtonVariant::Danger)
+                                .on_press(move |s: &mut Workspace| {
+                                    live_mut(s).app.answer_worktree_discard(request, true)
+                                })
+                                .build(k)
+                                .key("confirm-discard-worktree"),
                         ),
                 ),
         )

@@ -2,6 +2,55 @@ use super::*;
 use caelum_protocol::ProviderChoices;
 
 #[test]
+fn new_thread_keeps_only_the_displayed_draft_and_claims_only_unused_slots() {
+    let mut app = Workspace::default();
+    let scope = scope(Provider::Codex, "/project");
+    let displayed = app.new_session(scope.clone());
+    let named = app.new_session(scope.clone());
+    let typed = app.new_session(scope.clone());
+    let spare = app.new_session(scope.clone());
+    let indented = app.new_session(scope.clone());
+    app.sessions[displayed].draft = "Keep my draft".into();
+    app.sessions[named].title = "Review the provider adapters".into();
+    app.sessions[typed].draft = "Someone else's unsent work".into();
+    app.sessions[indented].draft = "\n    ".into();
+
+    app.select(displayed);
+    assert_eq!(app.new_thread(scope.clone(), Some(displayed)), displayed);
+
+    app.sessions[displayed].remote_id = Some("displayed-thread".into());
+    app.select(displayed);
+    assert_eq!(app.new_thread(scope.clone(), Some(displayed)), spare);
+    assert_eq!(app.sessions[named].title, "Review the provider adapters");
+    assert_eq!(app.sessions[typed].draft, "Someone else's unsent work");
+
+    app.sessions[spare].remote_id = Some("spare-thread".into());
+    app.select(displayed);
+    let fresh = app.new_thread(scope.clone(), Some(displayed));
+    assert_eq!(fresh, app.sessions.len() - 1);
+    assert_ne!(fresh, named);
+    assert_ne!(fresh, typed);
+    assert_ne!(fresh, indented);
+    assert_eq!(app.sessions[indented].draft, "\n    ");
+}
+
+#[test]
+fn new_thread_keeps_a_split_displayed_draft_without_selecting_it() {
+    let mut app = Workspace::default();
+    let scope = scope(Provider::Codex, "/project");
+    let primary = app.new_session(scope.clone());
+    let secondary = app.new_session(scope.clone());
+    app.sessions[primary].draft = "Hidden primary work".into();
+    app.sessions[secondary].draft = "Focused secondary work".into();
+    app.select(primary);
+
+    assert_eq!(app.new_thread(scope.clone(), Some(secondary)), secondary);
+    assert_eq!(app.selected, Some(primary));
+    assert_eq!(app.sessions[primary].draft, "Hidden primary work");
+    assert_eq!(app.sessions[secondary].draft, "Focused secondary work");
+}
+
+#[test]
 fn refresh_open_sessions_refreshes_every_open_active_session_only() {
     let mut app = Workspace::default();
     app.projects.extend([
@@ -113,6 +162,53 @@ fn refresh_open_sessions_reloads_catalogues_for_each_open_scope_once() {
         app.sessions[first].options.model.as_deref(),
         Some("saved-model")
     );
+}
+
+#[test]
+fn agent_updates_during_discovery_coalesce_for_the_owning_checkout() {
+    let mut app = Workspace::default();
+    let owner = scope(Provider::OpenCode, "/worktree");
+    let update = |path: &str| {
+        Event::OpenCode(OpenCodeEvent {
+            project_path: path.into(),
+            event_type: "agent.updated".into(),
+            data: json!({}),
+            id: None,
+            created: None,
+            location: None,
+        })
+    };
+    let catalogue = ProviderChoices {
+        models: vec![],
+        agents: vec![],
+        subagents: vec![],
+        default_model: None,
+    };
+    app.choices
+        .insert(scope(Provider::Codex, "/other"), catalogue.clone());
+    app.refresh_choices_for(owner.clone());
+    let first = app
+        .commands()
+        .into_iter()
+        .find_map(|(id, command)| {
+            matches!(command, Command::Choices(s) if s == owner).then_some(id)
+        })
+        .unwrap();
+    app.apply(update("/other"));
+    app.apply(update("/worktree"));
+    app.apply(update("/worktree"));
+    assert!(app.commands().is_empty());
+    app.apply(Event::Completed(
+        first,
+        Ok(Reply::Choices(catalogue.clone())),
+    ));
+    let commands = app.commands();
+    let [(next, Command::Choices(target))] = commands.as_slice() else {
+        panic!("expected one follow-up agent catalogue");
+    };
+    assert_eq!(target, &owner);
+    app.apply(Event::Completed(*next, Ok(Reply::Choices(catalogue))));
+    assert!(app.commands().is_empty());
 }
 
 #[test]

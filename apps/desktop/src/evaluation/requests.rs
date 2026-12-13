@@ -1,10 +1,63 @@
 use crate::live::Live;
 use caelum_core::{
-    application::{Command, Event, Reply},
+    application::{Command, Event, Provider, QueuedPrompt, Reply, Session},
     templates::{Catalog, Target, Template},
 };
 use caelum_protocol::{ApprovalPrompt, ApprovalRule, QuestionPrompt};
 use serde_json::json;
+
+pub(super) fn composer_queue(session: &mut Session, name: &str) {
+    if name == "composer-inbox" {
+        session.remote_id = Some("ses_fixture".into());
+        session.conversation.set_working(true);
+        let items = [
+            "Keep the sidebar open when I switch projects.",
+            "Check the keyboard shortcuts in Overview.",
+            "Make sure the draft survives switching between two worktrees on different machines.",
+            "Try a long file name in the inspector.",
+            "Show me the changes in light mode.",
+            "Update the screenshots in the desktop guide.",
+            "Summarize the changes for the pull request.",
+        ]
+        .into_iter()
+        .enumerate()
+        .map(|(i, text)| json!({"id":format!("inbox-{i}"),"type":"user","payload":{"text":text}}))
+        .collect::<Vec<_>>();
+        session.inbox.snapshot(session.inbox.revision, &items);
+    } else if matches!(
+        name,
+        "composer-queued" | "composer-queue-error" | "composer-queue-waiting"
+    ) {
+        session.conversation.set_working(name == "composer-queued");
+        session.queue = [
+            "Review keyboard focus and session switching.",
+            "Check attachments and multiline drafts.",
+        ]
+        .map(|text| QueuedPrompt {
+            skills: Vec::new(),
+            provider_command: false,
+            text: text.into(),
+            options: session.options.clone(),
+        })
+        .into();
+        if name == "composer-queue-error" {
+            session.pause_queue();
+            session.error = Some("The provider is unavailable. Resume when it reconnects.".into());
+        } else if name == "composer-queue-waiting" {
+            use caelum_core::application::{AutoResumeReason, QueueState, WaitingResume};
+            let reset = caelum_core::application::presentation::now() + 14 * 60_000;
+            session.queue_state = QueueState::Waiting(WaitingResume {
+                attempt: 1,
+                reason: AutoResumeReason::RateLimited {
+                    reset_at_ms: Some(reset),
+                },
+                resume_at_ms: reset,
+                retries: 0,
+                detail: "The current model has reached its usage limit.".into(),
+            });
+        }
+    }
+}
 
 pub(super) fn scene(l: &mut Live, project: &str, name: &str) -> bool {
     if matches!(name, "commands" | "prompt-templates") {
@@ -20,8 +73,51 @@ pub(super) fn scene(l: &mut Live, project: &str, name: &str) -> bool {
         };
         return true;
     }
-    if !matches!(name, "questions" | "approval" | "approval-rules") {
+    if !matches!(
+        name,
+        "questions" | "approval" | "approval-rules" | "approval-floating"
+    ) {
         return false;
+    }
+    if name == "approval-floating" {
+        l.app.select(0);
+        l.app.sessions[0].remote_id = Some("thread-active".into());
+        l.app.sessions[1].scope.project = "/projects/rune".into();
+        l.app.sessions[1].scope.provider = Provider::OpenCode;
+        l.app.sessions[1].title = "Restore keyboard focus".into();
+        l.app.sessions[1].remote_id = Some("thread-rune".into());
+        l.app.sessions[2].title = "Verify the release build".into();
+        l.app.sessions[2].remote_id = Some("thread-release".into());
+        l.app.projects.push(caelum_protocol::ProjectInfo {
+            name: "rune".into(),
+            path: "/projects/rune".into(),
+        });
+        l.app.approvals = vec![
+            ApprovalPrompt {
+                provider: "opencode".into(),
+                project_path: "/projects/rune".into(),
+                session_id: Some("thread-rune".into()),
+                request_id: "floating-rune".into(),
+                summary: "Run the focused keyboard tests?".into(),
+                description: "Command: cargo test -p rune --lib keyboard_focus -- --nocapture"
+                    .into(),
+                attempt: "floating-rune-attempt".into(),
+                repeatable: Some(ApprovalRule::ExactCommand(
+                    "cargo test -p rune --lib keyboard_focus -- --nocapture".into(),
+                )),
+            },
+            ApprovalPrompt {
+                provider: "opencode".into(),
+                project_path: "/projects/rune".into(),
+                session_id: Some("thread-rune".into()),
+                request_id: "floating-rune-clippy".into(),
+                summary: "Lint the focused keyboard tests?".into(),
+                description: "Command: cargo clippy -p rune --lib -- -D warnings".into(),
+                attempt: "floating-rune-clippy-attempt".into(),
+                repeatable: None,
+            },
+        ];
+        return true;
     }
     l.app.sessions[0].remote_id = Some("thread-fixture".into());
     l.app.sessions[0].conversation = Default::default();

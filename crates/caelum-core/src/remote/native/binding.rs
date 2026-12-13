@@ -1,17 +1,29 @@
-use super::{commands, NativeTarget};
+use super::{commands, Host, NativeTarget};
 use crate::application::{Command, Event, Reply, Task, TaskReply};
 
-/// The saved checkout ID names a Boat account/machine/repository. A VM path alone
-/// cannot distinguish two machines (or a local checkout with the same path).
+/// The saved checkout ID names a machine and repository, or a personal SSH
+/// machine and physical root. A VM path alone cannot distinguish two machines
+/// (or a local checkout with the same path).
 pub fn project_key(checkout: &str) -> String {
-    format!("boat://checkout/{checkout}")
+    let scheme = if checkout.starts_with("ssh-") {
+        "ssh"
+    } else {
+        "boat"
+    };
+    format!("{scheme}://checkout/{checkout}")
 }
 pub fn checkout_id(project: &str) -> Option<&str> {
-    project.strip_prefix("boat://checkout/")?.split('/').next()
+    checkout_path(project)?.split('/').next()
+}
+
+fn checkout_path(project: &str) -> Option<&str> {
+    project
+        .strip_prefix("boat://checkout/")
+        .or_else(|| project.strip_prefix("ssh://checkout/"))
 }
 
 pub fn lane(project: &str) -> Option<&str> {
-    let path = project.strip_prefix("boat://checkout/")?;
+    let path = checkout_path(project)?;
     Some(
         path.split_once("/opencode/")
             .map_or(path, |(_, worker)| &path[..path.len() - worker.len() - 1]),
@@ -25,6 +37,7 @@ pub fn runner_project(project: &str) -> bool {
 pub struct Binding {
     pub project: String,
     root: String,
+    host: Host,
 }
 
 impl Binding {
@@ -36,6 +49,7 @@ impl Binding {
         Ok(Self {
             project: project_key(checkout),
             root: target.root()?,
+            host: target.machine.host,
         })
     }
 
@@ -50,7 +64,8 @@ impl Binding {
             | Command::SetSubagentModel { scope: s, .. }
             | Command::SetOrchestratorPreset { scope: s, .. }
             | Command::Start(s, _)
-            | Command::Commands(s) => Some(&mut s.project),
+            | Command::Commands(s)
+            | Command::Skills(s) => Some(&mut s.project),
             Command::Inbox(k)
             | Command::Enqueue(k, ..)
             | Command::RemoveQueued(k, _)
@@ -96,11 +111,19 @@ impl Binding {
     }
 
     pub fn outgoing(&self, mut command: Command) -> Result<Command, String> {
-        self.unbind(Self::owner(&mut command).ok_or("Missing VM command owner.")?)?;
-        if !commands::admitted(&command, &self.root, runner_project(&self.project)) {
-            return Err("This action is not available on the VM checkout.".into());
+        self.unbind(Self::owner(&mut command).ok_or("Missing remote command owner.")?)?;
+        if !commands::admitted(
+            &command,
+            &self.root,
+            runner_project(&self.project),
+            self.host,
+        ) {
+            return Err("This action is not available on this remote checkout.".into());
         }
-        if let Command::Task(Task::Worktrees { directory, .. }) = &mut command {
+        if let Command::Task(
+            Task::Worktrees { directory, .. } | Task::CreateWorktree { directory, .. },
+        ) = &mut command
+        {
             directory.clear();
         }
         Ok(command)
@@ -180,8 +203,26 @@ impl Binding {
                 }
                 updates.retain_mut(|u| self.bind(&mut u.project_path).is_ok());
             }
-            // Sibling paths reported by Git on a VM are not laptop projects.
+            // Only the verified checkout's branch catalogue crosses SSH. A
+            // sibling directory must never enter local worktree discovery.
+            Reply::Task(TaskReply::SshBranches {
+                listing,
+                checked_out,
+            }) => {
+                if self.host != Host::Ssh
+                    || !listing.worktrees.is_empty()
+                    || !checked_out.values().all(|root| super::valid_root(root))
+                {
+                    return Err("Unexpected SSH branch response.".into());
+                }
+                self.bind(&mut listing.project.path)?;
+            }
             Reply::Task(TaskReply::Worktrees(list)) => *list = None,
+            Reply::Task(TaskReply::SshWorktree(root))
+                if self.host != Host::Ssh || !super::valid_root(root) =>
+            {
+                return Err("Unexpected SSH worktree response.".into())
+            }
             Reply::Task(TaskReply::Worktree(_)) | Reply::Remote(_) | Reply::Snapshot(_) => {
                 return Err("Unexpected VM response.".into())
             }

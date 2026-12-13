@@ -1,7 +1,7 @@
 //! Merge provider history snapshots with the conversation's live stream.
-use std::collections::{BTreeMap, HashMap, HashSet};
+use std::collections::{BTreeMap, HashMap, HashSet, VecDeque};
 
-use super::super::AttachmentKind;
+use super::super::{AttachmentKind, Provider};
 use super::{Conversation, Entry, EntryKind};
 
 pub(super) fn put_single(conversation: &mut Conversation, entry: Entry) {
@@ -40,11 +40,23 @@ pub(super) fn subagent_relevant(entry: &Entry) -> bool {
         || crate::application::subagents::child_id(entry).is_some()
 }
 
-pub(super) fn merge(conversation: &mut Conversation, mut history: Vec<Entry>, older: bool) {
+pub(super) fn merge_history(
+    conversation: &mut Conversation,
+    provider: Provider,
+    history: Vec<Entry>,
+    older: bool,
+) {
+    if provider == Provider::Codex && !older {
+        reconcile_codex_ids(&mut conversation.entries, &history);
+    }
+    merge(conversation, history, older);
+}
+
+fn merge(conversation: &mut Conversation, mut history: Vec<Entry>, older: bool) {
     let mut live = std::mem::take(&mut conversation.entries);
     let mut before = conversation.handoff_rows(&mut live, &mut history);
     let ids: HashSet<_> = history.iter().map(|entry| entry.id.as_str()).collect();
-    let optimistic = if older || !live.iter().any(|entry| entry.optimistic()) {
+    let optimistic = if older || !live.iter().any(needs_adoption) {
         BTreeMap::new()
     } else {
         adoptions(&live, &history)
@@ -172,6 +184,78 @@ fn acp_live_matches(snapshot: &Entry, live: &Entry) -> bool {
         && (snapshot.text.starts_with(&live.text) || live.text.starts_with(&snapshot.text))
 }
 
+/// Codex legacy history renumbers live provider item IDs as `item-N`. Adopt
+/// those IDs in turn order so the normal history merge keeps the live metadata.
+fn reconcile_codex_ids(live: &mut [Entry], history: &[Entry]) {
+    let numbered = |entry: &Entry| {
+        entry.id.strip_prefix("codex-item-").is_some_and(|suffix| {
+            !suffix.is_empty() && suffix.bytes().all(|byte| byte.is_ascii_digit())
+        })
+    };
+    if live.is_empty() || !history.iter().any(numbered) {
+        return;
+    }
+    let live_ids: HashSet<&str> = live.iter().map(|entry| entry.id.as_str()).collect();
+    let history_ids: HashSet<&str> = history.iter().map(|entry| entry.id.as_str()).collect();
+    let mut turns: HashMap<&str, VecDeque<usize>> = HashMap::new();
+    for (index, entry) in live.iter().enumerate() {
+        if entry.previous_thread.is_none()
+            && entry.complete()
+            && entry.id.starts_with("codex-")
+            && !numbered(entry)
+            && !history_ids.contains(entry.id.as_str())
+        {
+            if let Some(turn) = entry.metadata["turnId"]
+                .as_str()
+                .filter(|id| !id.is_empty())
+            {
+                turns.entry(turn).or_default().push_back(index);
+            }
+        }
+    }
+    let mut aliases = Vec::new();
+    for snapshot in history
+        .iter()
+        .filter(|e| numbered(e) && !live_ids.contains(e.id.as_str()))
+    {
+        let Some(candidates) = snapshot.metadata["turnId"]
+            .as_str()
+            .and_then(|id| turns.get_mut(id))
+        else {
+            continue;
+        };
+        if let Some(position) = candidates
+            .iter()
+            .position(|&i| same_codex_item(&live[i], snapshot))
+        {
+            aliases.push((candidates[position], &snapshot.id));
+            candidates.drain(..=position);
+        }
+    }
+    for (index, id) in aliases {
+        live[index].id.clone_from(id);
+    }
+}
+
+fn same_codex_item(live: &Entry, snapshot: &Entry) -> bool {
+    if snapshot.kind() != live.kind() {
+        return false;
+    }
+    match snapshot.kind() {
+        EntryKind::User | EntryKind::Assistant | EntryKind::Reasoning | EntryKind::Compaction => {
+            !snapshot.text.is_empty() && snapshot.text == live.text
+        }
+        EntryKind::Tool => snapshot.name == live.name && snapshot.input == live.input,
+        EntryKind::Status => false,
+    }
+}
+
+// Prompts with an assigned OpenCode ID already participate in the normal
+// ID merge. Matching their content could consume another client's send.
+fn needs_adoption(entry: &Entry) -> bool {
+    entry.optimistic() && !entry.id.starts_with("opencode-")
+}
+
 fn adoptions(live: &[Entry], history: &[Entry]) -> BTreeMap<usize, usize> {
     let positions: HashMap<_, _> = live
         .iter()
@@ -186,7 +270,7 @@ fn adoptions(live: &[Entry], history: &[Entry]) -> BTreeMap<usize, usize> {
         .iter()
         .enumerate()
         .rev()
-        .filter(|(_, e)| e.optimistic())
+        .filter(|(_, e)| needs_adoption(e))
     {
         if let Some((history_index, byte_end)) = merged_acp {
             if let Some(pos) = acp_merged_match(&history[history_index], entry, byte_end) {
@@ -376,13 +460,20 @@ fn merge_entry(mut snapshot: Entry, mut current: Entry) -> Entry {
             snapshot_entry(snapshot)
         };
     }
-    if snapshot.background() && snapshot.complete() && !current.complete() {
+    if snapshot.background() && snapshot.complete() && snapshot.id.starts_with("opencode-shell-") {
+        super::shells::merge_result(&mut snapshot, &current);
+        merge_missing_metadata(&mut snapshot.metadata, &current.metadata);
+    } else if snapshot.background() && snapshot.complete() && !current.complete() {
         merge_missing_metadata(&mut snapshot.metadata, &current.metadata);
     } else {
         overlay_metadata(&mut snapshot.metadata, &current.metadata);
     }
     if snapshot.complete() {
-        if snapshot.kind() == EntryKind::Tool && snapshot.output.is_empty() {
+        if snapshot.kind() == EntryKind::User && current.optimistic() && snapshot.media.is_empty() {
+            // An inbox receipt confirms the ID, but may omit or resize the
+            // images. Keep the submitted attachments until history supplies media.
+            snapshot.text = current.text;
+        } else if snapshot.kind() == EntryKind::Tool && snapshot.output.is_empty() {
             snapshot.output = current.output;
         } else if snapshot.kind() == EntryKind::Compaction {
             let same_status = snapshot.status() == current.status();

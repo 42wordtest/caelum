@@ -69,19 +69,22 @@ impl Session {
     }
 }
 
+pub(crate) fn is_runner(l: &Live, id: &str) -> bool {
+    l.app
+        .remote
+        .saved
+        .checkouts
+        .get(id)
+        .is_some_and(|c| c.opencode_runner && !c.is_personal(id))
+}
+
 fn runner_id(l: &Live) -> Option<String> {
     let id = if l.panels.screen == Screen::Remote {
         l.app.remote.saved.selected.clone()?
     } else {
         checkout_id(l.app.active_project.as_deref()?)?.to_owned()
     };
-    l.app
-        .remote
-        .saved
-        .checkouts
-        .get(&id)
-        .filter(|c| c.opencode_runner)
-        .map(|_| id)
+    is_runner(l, &id).then_some(id)
 }
 
 fn runner_project(id: &str) -> String {
@@ -94,9 +97,7 @@ pub(crate) fn target(l: &Live) -> Option<String> {
 
 pub(crate) fn open_for(s: &mut Workspace, id: &str) {
     let l = live_mut(s);
-    if !l.app.remote.saved.checkouts.get(id).is_some_and(|c| {
-        c.opencode_runner && matches!(c.phase, caelum_core::remote::Phase::Ready { .. })
-    }) {
+    if !is_runner(l, id) || !l.app.can_open_vm_session(id) {
         return;
     }
     if !l
@@ -133,20 +134,6 @@ pub(crate) fn close(s: &mut Workspace) {
     l.focus();
 }
 
-fn retry(s: &mut Workspace, id: &str) {
-    let l = live_mut(s);
-    let project = runner_project(id);
-    l.remote.login.sessions.remove(id);
-    l.remote
-        .login
-        .sessions
-        .insert(id.into(), Session::starting(project.clone()));
-    l.app.task(Task::VmChatGptLoginStart { project });
-    l.remote.login.open = Some(id.into());
-    l.panels.set_overlay(Some(Screen::VmLogin));
-    l.schedule();
-}
-
 pub(crate) fn observe_command(l: &mut Live, request: u64, command: &Command) {
     let Command::Task(task) = command else {
         return;
@@ -178,19 +165,6 @@ pub(crate) fn observe_command(l: &mut Live, request: u64, command: &Command) {
             }
         }
         _ => {}
-    }
-}
-
-pub(crate) fn submit_failed(l: &mut Live, request: u64, error: &str) {
-    if let Some(session) = l
-        .remote
-        .login
-        .sessions
-        .values_mut()
-        .find(|session| session.request == Some(request) && session.phase.active())
-    {
-        session.request = None;
-        session.phase = Phase::Failed(error.into());
     }
 }
 
@@ -285,7 +259,8 @@ pub(crate) fn poll(l: &mut Live, tx: &mut Tx) -> bool {
     let mut wake = false;
     for session in l.remote.login.sessions.values_mut() {
         if session.phase.active()
-            && let Some(Status::Disconnected(error)) = l.native.status(&session.project)
+            && let Some(lane) = caelum_core::remote::native::lane(&session.project)
+            && let Some(Status::Disconnected(error)) = l.native.status(lane)
         {
             session.request = None;
             session.phase = Phase::Failed(error.clone());
@@ -491,7 +466,7 @@ pub(crate) fn view(s: &Workspace, k: &Kit) -> El {
                 actions = actions.child(
                     ui::Button::new("Try again")
                         .variant(ButtonVariant::Contrast)
-                        .on_press(move |s: &mut Workspace| retry(s, &retry_id))
+                        .on_press(move |s: &mut Workspace| open_for(s, &retry_id))
                         .build(k)
                         .key("vm-login-retry"),
                 );

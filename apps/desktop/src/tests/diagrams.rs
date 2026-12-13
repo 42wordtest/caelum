@@ -12,7 +12,7 @@ fn diagram_count(rt: &Runtime<Workspace>) -> usize {
         .count()
 }
 
-fn diagram_runtime() -> (Runtime<Workspace>, mpsc::Receiver<()>) {
+pub(super) fn diagram_runtime() -> (Runtime<Workspace>, mpsc::Receiver<()>) {
     let mut rt = live_runtime();
     let (send, done) = mpsc::channel();
     rt.update(|s, _| {
@@ -31,7 +31,11 @@ fn canvas_image(rt: &Runtime<Workspace>) -> [f32; 4] {
         .rect
 }
 
-fn wait_for_diagrams(rt: &mut Runtime<Workspace>, done: &mpsc::Receiver<()>, count: usize) {
+pub(super) fn wait_for_diagrams(
+    rt: &mut Runtime<Workspace>,
+    done: &mpsc::Receiver<()>,
+    count: usize,
+) {
     let deadline = Instant::now() + Duration::from_secs(15);
     loop {
         advance(rt, 0.1);
@@ -184,6 +188,15 @@ fn transcript_diagram_can_show_source_copy_either_form_and_zoom() {
         1,
         "appending prose must not hide a settled diagram"
     );
+    // Streaming follows the newest text. Bring the diagram toolbar back into
+    // view before using it, including when the thread tabs take another row.
+    let toolbar_action = rt
+        .elements()
+        .into_iter()
+        .find(|e| !e.exiting && e.label.as_deref() == Some("Expand diagram"))
+        .and_then(|e| e.key)
+        .expect("mounted diagram toolbar");
+    reveal(&mut rt, &toolbar_action);
     press(&mut rt, "Copy diagram source");
     assert_eq!(
         clipboard.text().as_deref().map(String::as_str),

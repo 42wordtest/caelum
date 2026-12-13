@@ -1,4 +1,5 @@
-use crate::remote::boat::checkout_quote as quote;
+use super::{diagnostic_text, read_diagnostic};
+use crate::remote::{boat::checkout_quote as quote, Host};
 use crate::{database::WorkspaceDatabase, github::cache::Cache, remote::native::NativeTarget};
 use std::{
     collections::HashMap,
@@ -67,7 +68,7 @@ pub(crate) struct Access {
 impl Access {
     pub(crate) fn side_codex(&self, root: &str) -> Result<std::process::Command, String> {
         if root != self.root || !self.live.load(std::sync::atomic::Ordering::Acquire) {
-            return Err("The side question belongs to a disconnected VM checkout.".into());
+            return Err("The side question belongs to a disconnected checkout.".into());
         }
         let mut cmd = self.channel(&[]).into_std();
         let root = quote(root);
@@ -104,6 +105,14 @@ impl Access {
             shutdown,
         }
     }
+    pub(in crate::remote::native) fn host_kind(&self) -> Host {
+        self.metadata
+            .as_ref()
+            .map_or(Host::Boat, |m| m.target.machine.host)
+    }
+    pub(in crate::remote::native) fn personal_destination(&self) -> Option<&str> {
+        (self.host_kind() == Host::Ssh).then_some(self.host.as_str())
+    }
     pub(in crate::remote::native) fn channel(&self, options: &[&str]) -> Command {
         let mut cmd = Command::new("ssh");
         cmd.args(["-F", "/dev/null", "-S"])
@@ -124,6 +133,19 @@ impl Access {
         self.shutdown.send_replace(true);
     }
 
+    /// A terminal uses this already verified master instead of carrying an identity
+    /// or host key of its own.
+    pub(crate) fn terminal_launch(
+        &self,
+    ) -> Result<crate::remote::native::terminal::Launch, String> {
+        crate::remote::native::terminal::Launch::for_access(
+            &self.socket,
+            &self.host,
+            &self.root,
+            &self.live,
+        )
+    }
+
     pub(in crate::remote::native) async fn bounded<T>(
         &self,
         duration: Duration,
@@ -131,12 +153,12 @@ impl Access {
     ) -> Result<T, String> {
         let mut closing = self.shutdown.subscribe();
         if *closing.borrow() {
-            return Err("The VM connection closed.".into());
+            return Err("The SSH connection closed.".into());
         }
         tokio::select! {
-            _ = closing.changed() => Err("The VM connection closed.".into()),
+            _ = closing.changed() => Err("The SSH connection closed.".into()),
             result = tokio::time::timeout(duration, operation) => {
-                result.unwrap_or_else(|_| Err("VM file access timed out.".into()))
+                result.unwrap_or_else(|_| Err("Remote file access timed out.".into()))
             }
         }
     }
@@ -158,7 +180,7 @@ impl Access {
         input: Option<&[u8]>,
     ) -> Result<Vec<u8>, String> {
         if !self.live.load(std::sync::atomic::Ordering::Acquire) {
-            return Err("The VM connection closed.".into());
+            return Err("The SSH connection closed.".into());
         }
         let mut child = self
             .channel(&[])
@@ -174,10 +196,10 @@ impl Access {
         let stderr = child.stderr.take().expect("piped stderr");
         let mut closing = self.shutdown.subscribe();
         if *closing.borrow() {
-            return Err("The VM connection closed.".into());
+            return Err("The SSH connection closed.".into());
         }
         tokio::select! {
-            _ = closing.changed() => Err("The VM connection closed.".into()),
+            _ = closing.changed() => Err("The SSH connection closed.".into()),
             result = tokio::time::timeout(Duration::from_secs(35), async {
                 let mut stdin = child.stdin.take();
                 let send = async move {
@@ -194,7 +216,7 @@ impl Access {
                         .await
                         .map_err(|e| e.to_string())?;
                     if data.len() > limit {
-                        return Err("VM output exceeds the preview limit.".into());
+                        return Err("Remote output exceeds the preview limit.".into());
                     }
                     Ok(data)
                 };
@@ -212,15 +234,15 @@ impl Access {
                     }
                 };
                 if !status.code().is_some_and(|c| codes.contains(&c)) {
-                    let detail = diagnostic(&diagnostics);
+                    let detail = diagnostic_text(&diagnostics);
                     return Err(if detail.is_empty() {
-                        format!("VM command failed ({status}).")
+                        format!("SSH command failed ({status}).")
                     } else {
-                        format!("VM command failed ({status}): {detail}")
+                        format!("SSH command failed ({status}): {detail}")
                     });
                 }
                 Ok(data)
-            }) => result.map_err(|_| String::from("VM command timed out."))?
+            }) => result.map_err(|_| String::from("SSH command timed out."))?
         }
     }
 
@@ -235,10 +257,10 @@ impl Access {
         self.forwards
             .send(ForwardMsg::Ensure { remote, reply })
             .await
-            .map_err(|_| "The VM connection closed.".to_owned())?;
+            .map_err(|_| "The SSH connection closed.".to_owned())?;
         result
             .await
-            .map_err(|_| "The VM connection closed.".to_owned())?
+            .map_err(|_| "The SSH connection closed.".to_owned())?
     }
 
     pub(crate) fn codex(&self) -> Result<String, String> {
@@ -307,7 +329,7 @@ async fn run_forwarder(
                     let result = if let Some(port) = forwards.get(&remote) {
                         Ok(*port)
                     } else if forwards.len() >= 8 {
-                        Err("The provider listener has changed repeatedly. Reconnect to the VM.".into())
+                        Err("The provider listener has changed repeatedly. Reconnect over SSH.".into())
                     } else {
                         match tokio::net::TcpListener::bind(("127.0.0.1", 0))
                             .await
@@ -441,29 +463,4 @@ fn spawn_forward_listener(
         retired.send_replace(true);
         let _ = forwards.send(ForwardMsg::Release { remote, local }).await;
     });
-}
-
-fn diagnostic(bytes: &[u8]) -> String {
-    String::from_utf8_lossy(bytes)
-        .chars()
-        .filter(|c| !c.is_control() || *c == ' ')
-        .take(512)
-        .collect::<String>()
-        .trim()
-        .to_owned()
-}
-
-async fn read_diagnostic(
-    mut reader: impl tokio::io::AsyncRead + Unpin,
-) -> std::io::Result<Vec<u8>> {
-    let mut saved = Vec::new();
-    let mut buffer = [0; 1024];
-    loop {
-        let read = reader.read(&mut buffer).await?;
-        if read == 0 {
-            return Ok(saved);
-        }
-        let remaining = 8192usize.saturating_sub(saved.len());
-        saved.extend_from_slice(&buffer[..read.min(remaining)]);
-    }
 }

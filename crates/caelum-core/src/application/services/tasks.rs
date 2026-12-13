@@ -87,6 +87,10 @@ pub enum Task {
     Git {
         project: String,
     },
+    SwitchBranch {
+        project: String,
+        branch: String,
+    },
     Diff {
         project: String,
         path: String,
@@ -99,6 +103,10 @@ pub enum Task {
         project: String,
         tree_oid: String,
         expected_worktree: Option<String>,
+        /// `None` restores the whole checkpoint diff; `Some` keeps other edits.
+        paths: Option<Vec<String>>,
+        /// Turn-recorded patches. When present, Undo verifies every after-image first.
+        edits: Option<Vec<crate::checkpoints::TurnEdit>>,
     },
     Worktrees {
         project: String,
@@ -113,6 +121,9 @@ pub enum Task {
     RemoveWorktree {
         project: String,
         path: String,
+        /// Only the local user can confirm discarding a freshly inspected checkout.
+        #[serde(skip)]
+        discard: Option<crate::worktrees::WorktreeChanges>,
     },
     RenameWorktree {
         project: String,
@@ -206,6 +217,7 @@ pub enum TaskReply {
     Templates(Vec<crate::templates::Template>),
     ProjectConfig(Option<crate::project_config::ProjectConfig>),
     Shell(String),
+    ShellEnded(crate::opencode::ShellEnd, String),
     #[serde(skip)]
     Updates(UpdateCheck),
     #[serde(skip)]
@@ -229,6 +241,18 @@ pub enum TaskReply {
     CheckpointRestored(Vec<String>),
     Worktrees(Option<GitWorktrees>),
     Worktree(GitWorktree),
+    #[serde(skip)]
+    WorktreeChanges(crate::worktrees::WorktreeChanges),
+    /// Branches checked out elsewhere on this host are navigation choices,
+    /// never filesystem paths for the laptop's worktree manager.
+    #[serde(skip)]
+    SshBranches {
+        listing: GitWorktrees,
+        checked_out: BTreeMap<String, String>,
+    },
+    /// A new physical directory on the request's SSH host, never a local project.
+    #[serde(skip)]
+    SshWorktree(String),
     WorktreeLifecycle(WorktreeLifecycleSnapshot),
     WorktreePruned(WorktreePruneReport),
     Discovered(Option<GitHubPullRequest>),
@@ -240,6 +264,6 @@ pub enum TaskReply {
     ReviewWritten(GitHubReviewWriteResult),
     CheckLogs(GitHubCheckLogs),
     #[serde(skip)]
-    Preferences(Preferences),
+    Preferences(Box<Preferences>),
     Done,
 }

@@ -26,6 +26,26 @@ pub enum SessionScope {
     CurrentProject,
 }
 
+impl Session {
+    pub fn display_title(&self) -> &str {
+        if self.title.trim().is_empty() {
+            "Untitled session"
+        } else {
+            &self.title
+        }
+    }
+
+    /// The saved origin is still available when the parent is archived or not yet loaded.
+    pub fn child_source(&self) -> Option<String> {
+        use caelum_protocol::SessionOrigin;
+        match self.origin.as_ref()? {
+            SessionOrigin::PullRequestCheck { pr_number, .. } => Some(format!("PR #{pr_number}")),
+            SessionOrigin::Subagent { .. } => Some("Subagent".into()),
+            SessionOrigin::Orchestration { .. } => None,
+        }
+    }
+}
+
 impl Workspace {
     pub fn discover_open_sessions(&mut self) {
         let scopes: Vec<_> = self
@@ -43,6 +63,15 @@ impl Workspace {
         }
     }
 
+    /// Show paired SSH sessions with their project while it is open. Files,
+    /// Git and providers still use the separate SSH checkout, even in Home.
+    pub fn session_group<'a>(&'a self, path: &'a str) -> &'a str {
+        let source = self
+            .ssh_source(path)
+            .filter(|source| self.projects.iter().any(|p| p.path == *source));
+        self.group_path(source.unwrap_or(path))
+    }
+
     /// A VM has its own checkout, but its feed scope belongs to the source project group.
     pub fn feed_project<'a>(&'a self, filter: Option<&'a str>) -> Option<&'a str> {
         filter
@@ -55,15 +84,22 @@ impl Workspace {
                     Some(self.remote.saved.checkouts.get(id)?.source.project.as_str())
                 })
             })
-            .map(|p| self.group_path(p))
+            .map(|p| self.session_group(p))
     }
 
     /// Shared scope for the session feed and its pull requests, including linked checkouts.
     pub fn feed_includes_project(&self, path: &str, project: Option<&str>) -> bool {
         self.project_is_open(path)
             && match self.feed_project(project) {
-                Some(project) => self.group_path(path) == project,
-                None => self.preferences.session_scope == SessionScope::AllProjects,
+                Some(project) => self.session_group(path) == project,
+                // A personal checkout needs no local project group; keep it
+                // visible when the current project filter has nothing to name.
+                None => {
+                    self.preferences.session_scope == SessionScope::AllProjects
+                        || self
+                            .native_checkout(path)
+                            .is_some_and(|c| c.ssh_machine_id().is_some())
+                }
             }
     }
 
@@ -143,38 +179,115 @@ impl Workspace {
         query: &'a str,
         archived: bool,
     ) -> impl Iterator<Item = (usize, &'a Session)> + 'a {
+        // Pre-index subagent children in a single pass instead of calling `subagent_parent`
+        // (which is O(S * E)) for every session in the filter below.
+        let needs_subagent_scan = self.sessions.iter().any(|s| {
+            !s.forgotten()
+                && s.archived() == archived
+                && !s.is_subagent()
+                && s.remote_id
+                    .as_deref()
+                    .is_some_and(crate::application::subagents::valid_id)
+        });
+        let hidden_subagents: std::collections::HashSet<(&super::Scope, &str)> =
+            if needs_subagent_scan {
+                let mut set = std::collections::HashSet::new();
+                for parent in &self.sessions {
+                    if parent.forgotten() || parent.archived() {
+                        continue;
+                    }
+                    for entry in &parent.conversation.entries {
+                        if let Some(id) = crate::application::subagents::child_id(entry) {
+                            let scope = parent.previous_scope(entry).unwrap_or(&parent.scope);
+                            if parent.scope != *scope || parent.remote_id.as_deref() != Some(id) {
+                                set.insert((scope, id));
+                            }
+                        }
+                    }
+                }
+                set
+            } else {
+                std::collections::HashSet::new()
+            };
         self.sessions
             .iter()
             .enumerate()
-            .filter(move |(index, session)| {
+            .filter(move |(_, session)| {
                 !session.forgotten()
-                    && !matches!(
-                        session.origin,
-                        Some(caelum_protocol::SessionOrigin::Subagent { .. })
-                    )
-                    && self.subagent_parent(*index).is_none()
+                    && !session.is_subagent()
+                    && !session
+                        .remote_id
+                        .as_deref()
+                        .is_some_and(|id| hidden_subagents.contains(&(&session.scope, id)))
                     && session.archived() == archived
                     && ((session.unbound && include_unbound) || includes(&session.scope.project))
-                    && (query.is_empty()
-                        || format!(
-                            "{} {} {} {} {} {}",
-                            session.title,
-                            session.scope.provider.as_str(),
-                            session.scope.project,
-                            if session.unbound {
-                                "General"
-                            } else {
-                                self.projects
-                                    .iter()
-                                    .find(|p| p.path == self.group_path(&session.scope.project))
-                                    .map_or("", |p| &p.name)
-                            },
-                            self.session_branch(session).unwrap_or_default(),
-                            self.session_worktree(session).unwrap_or_default(),
-                        )
-                        .to_lowercase()
-                        .contains(query))
+                    && self.session_matches(session, query)
             })
+    }
+
+    /// Search the same names as the thread row and the full SSH details behind it.
+    pub fn session_matches(&self, session: &Session, lowercase_query: &str) -> bool {
+        if lowercase_query.is_empty() {
+            return true;
+        }
+        let path = &session.scope.project;
+        let project = if session.unbound {
+            "General"
+        } else {
+            let group = self.session_group(path);
+            self.projects
+                .iter()
+                .find(|p| p.path == group)
+                .map_or("", |p| p.name.as_str())
+        };
+        let checkout = self.native_checkout(path);
+        let machine = match checkout {
+            Some(c) if c.ssh_machine_id().is_some() => "SSH",
+            Some(_) => "VM",
+            None => "",
+        };
+        let address = checkout
+            .and_then(|c| c.ssh_machine_id())
+            .and_then(|id| self.remote.saved.ssh_machines.get(id))
+            .map(|m| m.display_address())
+            .unwrap_or_default();
+        let mut fields = format!(
+            "{} {} {path} {project} {} {} {machine} {} {address} {} {}",
+            session.display_title(),
+            session.scope.provider.as_str(),
+            self.session_branch(session).unwrap_or_default(),
+            self.session_worktree(session).unwrap_or_default(),
+            checkout.map_or("", |c| c.title()),
+            checkout.and_then(|c| c.root.as_deref()).unwrap_or_default(),
+            checkout.map_or("", |c| &c.source.repository),
+        );
+        if let Some(source) = session.child_source() {
+            fields.push_str(" child ");
+            fields.push_str(&source);
+            if let Some(caelum_protocol::SessionOrigin::PullRequestCheck { check_name, .. }) =
+                &session.origin
+            {
+                fields.push(' ');
+                fields.push_str(check_name);
+            }
+        }
+        let fields = fields.to_lowercase();
+        lowercase_query
+            .split_whitespace()
+            .all(|term| fields.contains(term))
+    }
+
+    /// SSH worktree discovery can finish before Git status for this provider lane.
+    pub fn ssh_worktree_branch(&self, project: &str) -> Option<&str> {
+        let checkout = self.services.checkouts.get(project)?;
+        if checkout.ssh_worktrees.is_empty() {
+            return None;
+        }
+        let root = self.native_checkout(project)?.root.as_deref()?;
+        checkout
+            .ssh_worktrees
+            .iter()
+            .find_map(|(branch, path)| (path == root).then_some(branch.as_str()))
     }
 
     pub fn session_branch<'a>(&'a self, session: &'a Session) -> Option<&'a str> {
@@ -186,6 +299,9 @@ impl Workspace {
                 .and_then(|checkout| checkout.git.as_ref())
             {
                 return git.branch.as_deref();
+            }
+            if let Some(branch) = self.ssh_worktree_branch(&session.scope.project) {
+                return Some(branch);
             }
         }
         session
@@ -216,6 +332,9 @@ impl Workspace {
     pub fn session_worktree<'a>(&'a self, session: &'a Session) -> Option<&'a str> {
         let path = &session.scope.project;
         if let Some(checkout) = self.native_checkout(path) {
+            if checkout.ssh_machine_id().is_some() {
+                return checkout.personal_folder();
+            }
             return Some(checkout.title());
         }
         if self.group_path(path) == path {
@@ -252,7 +371,12 @@ impl Workspace {
             if !self.project_is_open(&checkout.source.project) {
                 continue;
             }
+            let personal = checkout.ssh_machine_id().is_some();
             for thread in checkout.threads() {
+                // Native personal sessions record their own activity.
+                if personal {
+                    continue;
+                }
                 record(thread.last_activity, &mut days, &mut prior);
             }
         }

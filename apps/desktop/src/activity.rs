@@ -9,38 +9,50 @@ use caelum_core::application::{
     presentation::{Outcome, Tool, now},
 };
 use rune::{El, col, icon, row, text};
-use rune_kit::{ButtonVariant, Kit, ScrollBar, glyphs, syntax};
+use rune_kit::{ButtonVariant, Kit, ScrollBar, glyphs};
+
+mod detail;
+pub(crate) mod group;
+use detail::Part;
 
 pub fn session_activity(
     s: &Workspace,
     index: usize,
 ) -> Option<caelum_core::application::presentation::Activity> {
-    let app = &live(s).app;
+    let l = live(s);
+    let app = &l.app;
     let session = &app.sessions[index];
     let input = app.needs_input(session);
     let activity = caelum_core::application::presentation::activity(session, input);
-    let running = caelum_core::application::subagents::running(&session.conversation.entries);
     use caelum_core::application::presentation::{Activity, ActivityKind};
-    if running > 0
-        && !session.submitting()
+    if !session.submitting()
         && !session.disconnected
         && activity
             .as_ref()
             .is_none_or(|a| matches!(a.kind, ActivityKind::Working | ActivityKind::Background))
-        && !session
-            .conversation
-            .entries
-            .iter()
-            .rev()
-            .take_while(|e| e.kind() != EntryKind::User)
-            .any(|e| !e.complete() && !e.background())
+        && let Some((waiting, running)) = crate::subagents::active_counts(s, index)
+        && session.conversation.foreground_entry().is_none()
     {
+        let noun = if waiting + running == 1 {
+            "subagent"
+        } else {
+            "subagents"
+        };
+        let label = if waiting == 0 {
+            format!("{running} {noun} running")
+        } else if running == 0 {
+            format!("{waiting} {noun} waiting")
+        } else {
+            format!("{waiting} waiting · {running} running")
+        };
         Some(Activity {
-            kind: ActivityKind::Background,
-            label: format!(
-                "{running} subagent{} running",
-                if running == 1 { "" } else { "s" }
-            ),
+            kind: if waiting == 0 {
+                ActivityKind::Background
+            } else {
+                ActivityKind::Input
+            },
+            compact: None,
+            label,
         })
     } else {
         activity
@@ -66,9 +78,15 @@ pub fn indicator(
         .min_h(24.0)
         .gap(6.0)
         .center_y()
-        .help(format!("{} · {}", agent.unwrap_or("Agent"), activity.label))
+        .help(format!(
+            "{} · {}",
+            agent.map_or("Agent", crate::select::agent_label),
+            activity.label
+        ))
         .child(if activity.kind == ActivityKind::Thinking {
             icon(&ui::BRAIN, 14.0).color(color)
+        } else if !waiting {
+            ui::busy_icon(&ui::MATRIX, 12.0, k).a11y_hidden()
         } else {
             rune::el()
                 .size(5.0, 5.0)
@@ -89,10 +107,7 @@ pub fn indicator(
         })
 }
 
-pub fn shells(s: &Workspace, k: &Kit, index: usize) -> El {
-    crate::shells::view(s, k, index)
-}
-
+#[allow(clippy::too_many_arguments)]
 pub fn tool(
     s: &Workspace,
     k: &Kit,
@@ -100,13 +115,14 @@ pub fn tool(
     index: usize,
     entries: &[Entry],
     prefix: &str,
+    density: theme::Density,
 ) -> El {
     let entry = &entries[0];
-    if let Some(task) = caelum_core::application::subagents::Subagent::from_entry(entry) {
-        if entries.len() > 1 {
-            return crate::subagents::batch_view(s, k, index, entries);
-        }
-        return crate::subagents::view(s, k, index, entry, &task);
+    if entry.name == "subagent"
+        && entry.kind() == EntryKind::Tool
+        && let Some(view) = crate::subagents::view(s, k, index, entries)
+    {
+        return view;
     }
     let presentation = Tool::from_entry(entry, now());
     let row_id = live(s).app.sessions[index].transcript_id(entry);
@@ -117,10 +133,13 @@ pub fn tool(
     let open = if patch { preview } else { expanded };
     let running = presentation.outcome == Outcome::Running;
     let reasoning = entry.kind() == EntryKind::Reasoning;
-    let has_details = !presentation.output.is_empty()
+    // A search scope can be a directory. It isn't a file result to open.
+    let files = !patch && presentation.name != "Search" && !presentation.paths.is_empty();
+    let has_details = presentation.command.is_some()
+        || !presentation.output.is_empty()
         || !presentation.error.is_empty()
         || !presentation.details.is_empty()
-        || (!patch && !presentation.paths.is_empty())
+        || files
         || (reasoning && !presentation.summary.is_empty());
     let can_expand = patch || has_details;
     let summary = if patch {
@@ -128,11 +147,28 @@ pub fn tool(
             .patches
             .get(&(index, id.clone()))
             .map_or(presentation.paths.len().max(1), |p| p.diff.files().len());
-        format!("{count} file{}", if count == 1 { "" } else { "s" })
+        // Only the file count needs a path tooltip, not the gap before the timing.
+        row().child(
+            ui::caption(
+                format!("{count} file{}", if count == 1 { "" } else { "s" }),
+                k,
+            )
+            .truncate()
+            .min_w(0.)
+            .help(&presentation.summary),
+        )
     } else if reasoning && expanded {
-        String::new()
+        rune::el()
     } else {
-        presentation.summary.clone()
+        text(&presentation.summary)
+            .font(if presentation.name == "Run" {
+                k.ty.mono
+            } else {
+                k.ty.small
+            })
+            .color(k.c.text_muted)
+            .help_when_truncated(&presentation.summary)
+            .truncate()
     };
     let glyph = match presentation.name.as_str() {
         "Run" => &ui::TERMINAL,
@@ -149,6 +185,7 @@ pub fn tool(
         .child(
             icon(glyph, 15.0)
                 .color(k.c.icon_muted)
+                .group_color(k.c.icon_base)
                 .key(format!("tool-icon-{index}-{row_id}")),
         )
         .child(if running {
@@ -168,54 +205,22 @@ pub fn tool(
                 .font(k.ty.small_medium)
                 .color(k.c.text_base)
         })
-        .child(
-            text(summary)
-                .font(if presentation.name == "Run" {
-                    k.ty.mono
-                } else {
-                    k.ty.small
-                })
-                .color(k.c.text_muted)
-                .help(&presentation.summary)
-                .truncate()
-                .grow(1.0)
-                .min_w(0.0),
-        );
-    let state = match presentation.outcome {
-        Outcome::Failure => "Failed",
-        Outcome::Interrupted => "Interrupted",
-        _ => "",
-    };
-    header = header.child(
-        ui::caption(format!("{state} {}", presentation.timing).trim(), k).color(match presentation
-            .outcome
-        {
-            Outcome::Failure => k.c.danger.fg,
-            Outcome::Interrupted => k.c.warning.fg,
-            _ => k.c.text_muted,
-        }),
-    );
-    if !running {
-        header = header.child(ui::outcome(presentation.outcome, k));
-    }
+        .child(summary.grow(1.0).min_w(0.0));
+    header = detail::status(header, &presentation, k);
     if can_expand {
         header = header.child(ui::disclosure(open, k));
     }
     let header = header
-        .py(7.0)
+        .py(density.tool_py)
         .px(6.0)
-        .radius(7.0)
+        .radius(if density.compact() { 6.0 } else { 7.0 })
         .grow(1.0)
         .min_w(0.0)
         .label(format!("{} {}", presentation.name, presentation.summary))
-        .description(if running { "Running" } else { state })
         .key(format!("tool-{index}-{row_id}"));
     let header = if can_expand {
-        k.interactive(header)
-            .role("button")
+        ui::inline_action(header, k)
             .expanded(open)
-            .focusable(true)
-            .focus_ring(1.5, 0.0, k.c.border_focus)
             .on_press_tx(move |s: &mut Workspace, tx| {
                 tx.keep_on_screen(format!("tool-{index}-{id}"));
                 let set = if patch {
@@ -231,7 +236,7 @@ pub fn tool(
         header.role("group")
     };
     let mut heading = row().w_full().center_y().gap(4.0).child(header);
-    if expanded && !patch && presentation.paths.len() == 1 {
+    if expanded && files && presentation.paths.len() == 1 {
         let path = presentation.paths[0].clone();
         heading = heading.child(
             quiet_button(&ui::EXTERNAL, "Open file")
@@ -263,27 +268,14 @@ pub fn tool(
             .key(format!("tool-details-{index}-{row_id}")),
         );
     }
-    let mut content = col().w_full().gap(6.0).child(heading);
-    if !presentation.details.is_empty()
-        && (expanded
-            || matches!(
-                presentation.outcome,
-                Outcome::Failure | Outcome::Interrupted
-            ))
-    {
+    let mut content = col().w_full().gap(density.tool_gap).child(heading);
+    if expanded && !presentation.details.is_empty() {
         content = content.child(ui::caption(presentation.details.join(" · "), k).pl(27.0));
-    }
-    if !expanded && !presentation.error.is_empty() {
-        content = content.child(
-            ui::caption(&presentation.error, k)
-                .color(k.c.danger.fg)
-                .pl(27.0),
-        );
     }
     if !expanded
         && presentation.outcome == Outcome::Running
         && presentation.name == "Run"
-        && !entry.output.is_empty()
+        && !presentation.output.is_empty()
     {
         let recent = presentation
             .output
@@ -368,13 +360,22 @@ pub fn tool(
                                                 file_owner.1
                                             )),
                                     )
-                                    .child(
-                                        quiet_button(&glyphs::COPY, "Copy patch")
-                                            .on_press_tx(move |_: &mut Workspace, tx| {
-                                                tx.copy(copy.clone())
+                                    .child({
+                                        let copy_key =
+                                            format!("copy-patch-{index}-{}-{file}", file_owner.1);
+                                        let feedback_key = copy_key.clone();
+                                        crate::copy_feedback::button(s, &copy_key, "Copy patch")
+                                            .on_press_tx(move |s: &mut Workspace, tx| {
+                                                crate::copy_feedback::text(
+                                                    s,
+                                                    tx,
+                                                    feedback_key.clone(),
+                                                    copy.clone(),
+                                                );
                                             })
-                                            .build(&kit),
-                                    )
+                                            .build(&kit)
+                                            .key(copy_key)
+                                    })
                             }
                         })
                         .build(s, &palette)
@@ -465,7 +466,7 @@ pub fn tool(
                 .pl(27.0),
             );
         } else {
-            if !patch && presentation.paths.len() > 1 {
+            if files && presentation.paths.len() > 1 {
                 let mut paths = row().gap(6.0);
                 for path in &presentation.paths {
                     let path = path.clone();
@@ -481,11 +482,10 @@ pub fn tool(
                 content =
                     content.child(col().w_full().pl(27.0).scroll_x().child(paths.self_start()));
             }
-            if !presentation.error.is_empty() {
-                content = content.child(tool_output(s, k, index, entry, &presentation, true));
-            }
-            if !presentation.output.is_empty() && presentation.output != presentation.error {
-                content = content.child(tool_output(s, k, index, entry, &presentation, false));
+            for part in [Part::Command, Part::Error, Part::Output] {
+                if !part.value(&presentation).is_empty() {
+                    content = content.child(tool_output(s, k, index, entry, &presentation, part));
+                }
             }
         }
     }
@@ -515,19 +515,10 @@ pub(crate) fn output_rail(body: El, color: rune::Color) -> El {
     )
 }
 
-fn tool_output(
-    s: &Workspace,
-    k: &Kit,
-    index: usize,
-    entry: &Entry,
-    tool: &Tool,
-    error: bool,
-) -> El {
-    let (name, value) = if error {
-        ("Error", &tool.error)
-    } else {
-        ("Output", &tool.output)
-    };
+fn tool_output(s: &Workspace, k: &Kit, index: usize, entry: &Entry, tool: &Tool, part: Part) -> El {
+    let name = part.name();
+    let value = part.value(tool);
+    let error = part == Part::Error;
     let row_id = live(s).app.sessions[index].transcript_id(entry);
     let key = format!("tool-output-{index}-{row_id}-{name}");
     let full_id = format!("{row_id}:{name}");
@@ -537,19 +528,22 @@ fn tool_output(
     let displayed = if let Some(end) = cutoff.filter(|_| !full) {
         &value[..value[..end].rfind('\n').filter(|i| *i > 0).unwrap_or(end)]
     } else {
-        value.as_str()
+        value
     };
     let language = (!error && tool.name == "Read" && tool.paths.len() == 1)
         .then(|| std::path::Path::new(&tool.paths[0]).extension()?.to_str())
         .flatten();
-    let spans = syntax::SyntaxTheme::from_kit(k).spans(&syntax::highlight(language, displayed), 0);
+    let spans = crate::live::rows_cache::highlight(k, language, displayed);
     let entry_id = entry.id.clone();
+    let copy_key = format!("{key}-copy");
+    let feedback_key = copy_key.clone();
     let mut body = col().w_full().gap(4.0).child(
         col()
             .w_full()
             .min_h(24.0)
             .pr(32.0)
             .children(error.then(|| ui::caption("Error", k).color(k.c.danger.fg)))
+            .children((part == Part::Command).then(|| ui::caption(name, k)))
             .child(
                 col()
                     .key(format!("{key}-scroll"))
@@ -573,17 +567,26 @@ fn tool_output(
                     .scroll_bar(k),
             )
             .child(
-                quiet_button(&glyphs::COPY, &format!("Copy {}", name.to_lowercase()))
-                    .on_press_tx(move |s: &mut Workspace, tx| {
-                        let entries = &live(s).app.sessions[index].conversation.entries;
-                        if let Some(e) = entries.iter().rev().find(|e| e.id == entry_id) {
-                            let t = Tool::from_entry(e, 0);
-                            tx.copy(if error { t.error } else { t.output });
-                        }
-                    })
-                    .build(k)
-                    .key(format!("{key}-copy"))
-                    .pin(None, Some(0.0), Some(0.0), None),
+                crate::copy_feedback::button(
+                    s,
+                    &copy_key,
+                    &format!("Copy {}", name.to_lowercase()),
+                )
+                .on_press_tx(move |s: &mut Workspace, tx| {
+                    let entries = &live(s).app.sessions[index].conversation.entries;
+                    if let Some(e) = entries.iter().rev().find(|e| e.id == entry_id) {
+                        let t = Tool::from_entry(e, 0);
+                        crate::copy_feedback::text(
+                            s,
+                            tx,
+                            feedback_key.clone(),
+                            part.value(&t).to_owned(),
+                        );
+                    }
+                })
+                .build(k)
+                .key(copy_key)
+                .pin(None, Some(0.0), Some(0.0), None),
             ),
     );
     let lines = value.lines().count();
@@ -668,7 +671,10 @@ pub fn compaction(
         .child(if outcome == Outcome::Running {
             ui::busy_text(title, k.ty.small_medium, k)
         } else {
-            text(title).font(k.ty.small_medium).color(k.c.text_muted)
+            text(title)
+                .font(k.ty.small_medium)
+                .color(k.c.text_muted)
+                .group_color(k.c.text_base)
         });
     if outcome != Outcome::Running {
         label = label.child(ui::outcome(outcome, k));
@@ -677,13 +683,10 @@ pub fn compaction(
         label = label.child(ui::disclosure(expanded, k));
     }
     let label = if has_summary {
-        k.interactive(label.px(8.0).py(6.0).radius(6.0))
-            .role("button")
+        ui::inline_action(label.px(8.0).py(6.0).radius(6.0), k)
             .label(title)
             .description("Compaction summary")
-            .focusable(true)
             .expanded(expanded)
-            .focus_ring(1.0, 0.0, k.c.border_focus)
             .on_press_tx(move |s: &mut Workspace, tx| {
                 tx.keep_on_screen(format!("compaction-{index}-{id}"));
                 let set = &mut live_mut(s).expanded;

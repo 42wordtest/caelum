@@ -204,7 +204,24 @@ impl Workspace {
             })
     }
 
-    fn provider_event(&mut self, path: &str, provider: Provider, method: &str, data: &Value) {
+    pub(super) fn provider_event(
+        &mut self,
+        path: &str,
+        provider: Provider,
+        method: &str,
+        data: &Value,
+    ) {
+        if provider == Provider::OpenCode && matches!(method, "shell.exited" | "shell.deleted") {
+            self.shell_event(path, method, data);
+            return;
+        }
+        if provider == Provider::OpenCode && method == "agent.updated" {
+            self.agents_updated(Scope {
+                project: path.into(),
+                provider,
+            });
+            return;
+        }
         if provider == Provider::OpenCode && method == "session.moved" {
             self.opencode_moved(path, data);
             return;
@@ -248,6 +265,10 @@ impl Workspace {
                 .or(data["session"]["id"].as_str()),
             Provider::Antigravity => data["sessionId"].as_str(),
         };
+        let mut outcome = method.strip_prefix("session.execution.").filter(|state| {
+            provider == Provider::OpenCode
+                && matches!(*state, "succeeded" | "failed" | "interrupted")
+        });
         let mut completed = Vec::new();
         let mut shells_completed = Vec::new();
         let mut titles_completed = Vec::new();
@@ -267,10 +288,18 @@ impl Workspace {
                     first_disconnect && (session.working() || self.selected == Some(index));
                 if first_disconnect {
                     session.cancel_history_read();
+                    if provider == Provider::OpenCode {
+                        session.shell_revision += 1;
+                        if let Some(owner) = session.key() {
+                            for shell in &session.shells {
+                                self.services.invalidate_shell(&owner, &shell.id);
+                            }
+                        }
+                    }
                 }
                 session.revision += 1;
                 session.conversation.set_working(false);
-                session.queue_paused = true;
+                session.pause_queue();
                 session.disconnected = true;
                 session.error = Some(
                     "Provider disconnected. Refresh this session to reconnect and recover history."
@@ -284,13 +313,13 @@ impl Workspace {
             if id.is_none() || session.remote_id.as_deref() != id {
                 continue;
             }
-            if provider == Provider::OpenCode
-                && method == "session.execution.failed"
+            if (outcome == Some("failed") || (outcome.is_some() && session.is_subagent()))
                 && session
                     .conversation
                     .failure
                     .is_stale(data["_created"].as_u64())
             {
+                outcome = None;
                 continue;
             }
             if let Some(id) = data["_event_id"].as_str() {
@@ -310,33 +339,11 @@ impl Workspace {
                 }
             }
             if method == "session.shell.started" {
-                session.shell_revision += 1;
-                if let (Some(id), Some(command), Some(started_at)) = (
-                    data["shell"]["id"].as_str(),
-                    data["shell"]["command"].as_str(),
-                    data["shell"]["time"]["started"].as_u64(),
-                ) {
-                    if !session.shells.iter().any(|s| s.id == id)
-                        && !session
-                            .conversation
-                            .entries
-                            .iter()
-                            .any(|e| e.id == format!("opencode-shell-{id}") && e.complete())
-                    {
-                        session
-                            .shells
-                            .push(caelum_protocol::OpenCodeBackgroundShell {
-                                id: id.into(),
-                                command: command.into(),
-                                started_at,
-                            });
-                    }
-                }
+                session.shell_started(&data["shell"]);
             }
-            if let Some(shell) =
-                crate::application::conversation::shells::completed_id(method, data)
-            {
-                session.shell_revision += 1;
+            let finished_shell =
+                crate::application::conversation::shells::completed_id(method, data);
+            if let Some(shell) = finished_shell {
                 let entry_id = format!("opencode-shell-{shell}");
                 if session
                     .conversation
@@ -346,15 +353,6 @@ impl Workspace {
                     || session.shells.iter().any(|s| s.id == shell)
                 {
                     shells_completed.push(index);
-                }
-                session.shells.retain(|s| s.id != shell);
-                if let (Some(checkout), Some(remote)) = (
-                    self.services.checkouts.get_mut(&session.scope.project),
-                    &session.remote_id,
-                ) {
-                    checkout
-                        .shell_output
-                        .remove(&(remote.clone(), shell.to_owned()));
                 }
             }
             session.revision += 1;
@@ -372,6 +370,14 @@ impl Workspace {
                 );
             }
             session.conversation.apply(provider, method, data);
+            if let Some(id) = finished_shell {
+                session.retire_shell(
+                    &mut self.services,
+                    id,
+                    &crate::opencode::ShellEnd::Released,
+                    "",
+                );
+            }
             let model = match method {
                 "turn/started" | "antigravity/turnStarted" | "session.execution.started" => session
                     .pending_prompt()
@@ -432,7 +438,7 @@ impl Workspace {
             ) || (method == "turn/completed" && !data["turn"]["error"].is_null())
                 || (method == "antigravity/turnCompleted" && !data["error"].is_null())
             {
-                session.queue_paused = true;
+                session.pause_queue();
             }
             if was_working && !session.working() && session.loaded() && !awaiting_question {
                 completed.push(index);
@@ -472,14 +478,15 @@ impl Workspace {
                 session.title_state.note_live_rename(self.next_request);
             }
         }
+        // A parent can be open even if the child has never been selected.
+        if let (Some(child), Some(outcome), Some(at)) = (id, outcome, data["_created"].as_u64()) {
+            self.subagent_finished(path, child, outcome, at);
+        }
         for row in records {
             self.record_usage(row);
         }
         for index in completed {
-            let is_subagent = matches!(
-                self.sessions[index].origin,
-                Some(caelum_protocol::SessionOrigin::Subagent { .. })
-            );
+            let is_subagent = self.sessions[index].is_subagent();
             let waiting_on_subagents = self.sessions[index].scope.provider == Provider::OpenCode
                 && crate::application::subagents::running(
                     &self.sessions[index].conversation.entries,

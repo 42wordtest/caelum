@@ -25,7 +25,12 @@ pub enum Command {
     #[serde(skip)]
     Remote(crate::remote::Operation),
     Inbox(SessionKey),
-    Enqueue(SessionKey, String, String),
+    Enqueue(
+        SessionKey,
+        String,
+        String,
+        #[serde(default, skip_serializing_if = "Vec::is_empty")] Vec<String>,
+    ),
     RemoveQueued(SessionKey, String),
     Generate(SessionKey, String),
     #[serde(skip)]
@@ -56,6 +61,7 @@ pub enum Command {
     #[serde(skip)]
     Save(Store, std::sync::Arc<Snapshot>),
     Commands(Scope),
+    Skills(Scope),
     Shells(SessionKey),
     Archive(SessionKey, bool),
     DeleteSession(SessionKey),
@@ -90,7 +96,13 @@ pub enum Command {
     History(SessionKey, Option<String>),
     HandoffChat(SessionKey),
     CodexControlHistory(SessionKey, crate::application::HistoryAction),
-    Send(SessionKey, String, Options),
+    Send(
+        SessionKey,
+        String,
+        Options,
+        #[serde(default)] Vec<String>,
+        #[serde(default, skip_serializing_if = "Option::is_none")] Option<String>,
+    ),
     RunOpenCodeCommand(SessionKey, String, Options),
     Cancel(SessionKey),
     Approve(ApprovalPrompt, ApprovalDecision),
@@ -121,6 +133,7 @@ pub enum Reply {
     #[serde(skip)]
     Snapshot(Option<Box<Snapshot>>),
     Commands(Vec<caelum_protocol::OpenCodeCommandInfo>),
+    Skills(Vec<crate::opencode::Skill>),
     Shells(Vec<caelum_protocol::OpenCodeBackgroundShell>),
     Details(caelum_protocol::SessionDetails),
     Project(ProjectInfo),
