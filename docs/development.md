@@ -32,6 +32,12 @@ with the repository's pinned development tools on the builder. For Linux
 packaging, use `nova --no-artifacts make app` or specify the desired AppImage
 with `--artifact`.
 
+On macOS, set `CAELUM_DEV_BUILDER=nova` to compile `make dev` and `make cli-run`
+on your default builder using the pinned Nix toolchain. Use a builder matching
+your Mac. Nova retrieves the debug executable; signing, registration, project
+selection and launch happen locally. A failed build stops the launch. Use
+`make dev CAELUM_DEV_BUILDER=local` to compile locally for one invocation.
+
 Use `cargo run --locked -p caelum-desktop -- --design-fixture` for an offline UI,
 or `--evaluation-workload` for the long-history/concurrent-stream fixture. Use
 `CAELUM_STATE=/absolute/path/to/isolated/workspace.json` for live development with
