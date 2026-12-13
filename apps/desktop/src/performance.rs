@@ -43,6 +43,8 @@ impl BetweenDraws {
 
 #[derive(Clone, Copy)]
 struct Frame {
+    seq: u64,
+    gpu_us: Option<u32>,
     damage: Option<u8>,
     before: BetweenDraws,
     at: Instant,
@@ -54,6 +56,15 @@ struct Frame {
 }
 
 impl Frame {
+    fn gpu_exceeds_lead(self) -> Option<bool> {
+        let gpu = Duration::from_micros(self.gpu_us?.into());
+        Some(
+            self.target?
+                .checked_duration_since(self.at)
+                .is_none_or(|lead| gpu > lead),
+        )
+    }
+
     fn work(self) -> f64 {
         self.update + self.encode
     }
@@ -63,7 +74,7 @@ impl Frame {
 struct History {
     // Metal completion reports arrive asynchronously, sometimes before the
     // corresponding encoded callback. Window them by receipt time.
-    presentations: VecDeque<(Instant, Option<u32>, Option<i32>)>,
+    presentations: VecDeque<(Instant, u64, Option<u32>, Option<i32>)>,
     pending: BetweenDraws,
     frames: VecDeque<Frame>,
     nodes: usize,
@@ -130,6 +141,7 @@ impl Monitor {
                 observation,
                 FrameObservation::GateSkip(_)
                     | FrameObservation::Encoded(_)
+                    | FrameObservation::GpuTime(_)
                     | FrameObservation::PresentedTime(_)
             ) {
                 return;
@@ -139,12 +151,22 @@ impl Monitor {
             if h.paused {
                 return;
             }
+            if let FrameObservation::GpuTime(sample) = observation {
+                if let Some(f) = h.frames.iter_mut().rev().find(|f| f.seq == sample.seq) {
+                    f.gpu_us = Some(sample.gpu_us);
+                }
+                return;
+            }
             if let FrameObservation::PresentedTime(p) = observation {
                 if h.presentations.len() == FRAMES {
                     h.presentations.pop_front();
                 }
-                h.presentations
-                    .push_back((Instant::now(), p.present_dt_us, p.target_lag_us));
+                h.presentations.push_back((
+                    Instant::now(),
+                    p.seq,
+                    p.present_dt_us,
+                    p.target_lag_us,
+                ));
                 return;
             }
             if let FrameObservation::GateSkip(code) = observation {
@@ -167,6 +189,8 @@ impl Monitor {
                     h.frames.pop_front();
                 }
                 h.frames.push_back(Frame {
+                    seq: event.seq(),
+                    gpu_us: event.gpu_stats().and_then(|gpu| gpu.gpu_us),
                     damage: event.gpu_stats().map(|gpu| gpu.damage_pct),
                     before: std::mem::take(&mut h.pending),
                     at: event.at(),
@@ -265,6 +289,8 @@ impl Monitor {
         for i in 0..240 {
             let at = now - Duration::from_secs_f64((239 - i) as f64 / 120.);
             h.frames.push_back(Frame {
+                seq: i,
+                gpu_us: None,
                 damage: None,
                 before: BetweenDraws::default(),
                 at,
@@ -292,6 +318,11 @@ impl Monitor {
 
 #[derive(Default)]
 struct Snapshot {
+    gpu_p95: Option<f64>,
+    timed: usize,
+    exceeds: usize,
+    long_timed: usize,
+    long_exceeds: usize,
     partial: usize,
     gpu_frames: usize,
     present_p95: Option<f64>,
@@ -338,22 +369,36 @@ impl Snapshot {
         let mut gaps = Vec::with_capacity(n.min(120));
         let mut intervals = Vec::new();
         let mut lags = Vec::new();
-        for &(at, interval, lag) in h.presentations.iter().rev() {
+        for &(at, seq, interval, lag) in h.presentations.iter().rev() {
             if now.saturating_duration_since(at) >= Duration::from_secs(1) {
                 break;
             }
             intervals.extend(interval);
             lags.extend(lag);
+            if let (Some(dt), Some(ms)) = (interval, h.budget)
+                && f64::from(dt) > ms * 1500.
+                && let Some(frame) = h.frames.iter().rev().find(|f| f.seq == seq)
+                && let Some(exceeds) = frame.gpu_exceeds_lead()
+            {
+                out.long_timed += 1;
+                out.long_exceeds += usize::from(exceeds);
+            }
         }
         out.present_p95 = p95_ms(&mut intervals);
         out.lag_p95 = p95_ms(&mut lags);
         let mut previous: Option<&Frame> = None;
+        let mut gpu_times = Vec::new();
         let mut peak = first;
         let mut update = 0.;
         let mut encode = 0.;
         for f in &h.frames {
             if now.saturating_duration_since(f.at) < Duration::from_secs(1) {
                 out.fps += 1;
+                gpu_times.extend(f.gpu_us);
+                if let Some(exceeds) = f.gpu_exceeds_lead() {
+                    out.timed += 1;
+                    out.exceeds += usize::from(exceeds);
+                }
                 if let Some(damage) = f.damage {
                     out.gpu_frames += 1;
                     out.partial += usize::from(damage < 100);
@@ -396,6 +441,7 @@ impl Snapshot {
             }
             work.push(f.work());
         }
+        out.gpu_p95 = p95_ms(&mut gpu_times);
         out.average = [Some(update / n as f64), Some(encode / n as f64)];
         // Include idle gaps. A draw rate alone can't distinguish a short
         // burst at panel refresh from continuous but slow redraws.
@@ -432,11 +478,16 @@ impl Monitor {
         let [g50, g95] = snap.gaps.map(number);
         let [stale, submit, target, drain, unchanged, skipped, unknown] = snap.reasons;
         let display = format!(
-            "GPU (last second): {}/{} partial redraws · presentation gap p95 {} ms · target lag p95 {} ms",
+            "GPU (last second): {}/{} partial redraws · presentation gap p95 {} ms · target lag p95 {} ms\nGPU work p95 {} ms · longer than time from encode to target: {}/{} timed draws · {}/{} timed long presentation gaps",
             snap.partial,
             snap.gpu_frames,
             number(snap.present_p95),
-            number(snap.lag_p95)
+            number(snap.lag_p95),
+            number(snap.gpu_p95),
+            snap.exceeds,
+            snap.timed,
+            snap.long_exceeds,
+            snap.long_timed
         );
         let over = snap
             .budget
