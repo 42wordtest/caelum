@@ -12,6 +12,7 @@ blake3 = "1"
 bytemuck = { version = "1.25", features = ["derive"] }
 chrono = { version = "0.4", default-features = false, features = ["clock"] }
 mermaid-svg = "0.8"
+procwatch = { git = "https://github.com/anomalyco/rune", rev = "9df3a862e74dde8a28dbb5eb638a07664e41a6db" }
 portable-pty = "0.9"
 pulldown-cmark = { version = "0.13", default-features = false }
 regex = "1"

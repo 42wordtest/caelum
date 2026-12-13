@@ -684,6 +684,7 @@ dependencies = [
  "objc2-foundation 0.3.2",
  "objc2-user-notifications 0.3.2",
  "portable-pty",
+ "procwatch",
  "pulldown-cmark",
  "regex",
  "resvg",
@@ -3456,6 +3457,14 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "985e7ec9bb745e6ce6535b544d84d6cd6f7ad8bd711c398938ae983b91a766d9"
 dependencies = [
  "unicode-ident",
+]
+
+[[package]]
+name = "procwatch"
+version = "0.1.0"
+source = "git+https://github.com/anomalyco/rune?rev=9df3a862e74dde8a28dbb5eb638a07664e41a6db#9df3a862e74dde8a28dbb5eb638a07664e41a6db"
+dependencies = [
+ "libc",
 ]
 
 [[package]]

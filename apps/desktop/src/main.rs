@@ -22,6 +22,7 @@ mod notifications;
 mod overview;
 mod palette;
 mod panels;
+mod performance;
 mod questions;
 mod remote;
 mod runner;
@@ -766,6 +767,7 @@ fn view(s: &Workspace, cx: &mut Cx<Workspace>) -> El {
                 .a11y_hidden()
         }))
         .child(body)
+        .children(performance::view(s, &k, window_width))
         .children(
             s.live
                 .as_ref()
