@@ -49,6 +49,9 @@ def summarize(records):
         kind, phase, label = row["kind"], row["phase"], row["label"]
         at = row["at_us"]
         key = (kind, row["id"])
+        if kind == "display":
+            # Frame sequences and independent pacing events share no ID space.
+            continue
         if kind == "workload":
             workload_events[label] += row["value"]
             continue

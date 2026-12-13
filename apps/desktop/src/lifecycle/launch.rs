@@ -42,7 +42,7 @@ pub(crate) fn run() {
             _ => args.push(arg),
         }
     }
-    let _capture = std::env::var_os("CAELUM_LATENCY_TRACE")
+    let mut capture = std::env::var_os("CAELUM_LATENCY_TRACE")
         .filter(|path| !path.is_empty())
         .and_then(|path| {
             match caelum_core::diagnostics::Capture::start(std::path::Path::new(&path)) {
@@ -63,7 +63,16 @@ pub(crate) fn run() {
     );
     let mut monitor = crate::performance::Monitor::default();
     let (gate, observe) = monitor.observer();
-    let app = app.on_frame_observation_when(gate, observe);
+    let profile_scroll = caelum_core::diagnostics::enabled()
+        && matches!(latency_workload, Some(latency::Scenario::Scroll { .. }));
+    let app = if profile_scroll {
+        app.on_frame_observation_when(rune::FrameGate::new(true), move |event| {
+            latency::presentation(&event);
+            observe(event);
+        })
+    } else {
+        app.on_frame_observation_when(gate, observe)
+    };
     let app = if caelum_core::diagnostics::enabled() {
         app.on_frame_encoded(latency::encoded)
     } else {
@@ -85,6 +94,7 @@ pub(crate) fn run() {
     let notifications = notifications::State::connect(handle.clone(), production);
     let restart = crate::updates::RestartSlot::default();
     let restart_slot = restart.clone();
+    let replay_capture = latency_workload.and_then(|_| capture.take());
     app.init(move || {
         let mut state = if let Some(scenario) = latency_workload {
             latency::workspace(scenario)
@@ -98,6 +108,7 @@ pub(crate) fn run() {
             home::workspace(project)
         };
         if let Some(live) = &mut state.live {
+            live.latency.capture = replay_capture;
             live.notifications = notifications;
             live.updates.restart = restart_slot;
         }

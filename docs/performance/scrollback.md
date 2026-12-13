@@ -19,6 +19,26 @@ registered.
 
 ## Workload and measurement boundaries
 
+Traced native scroll runs enable Rune's frame observer. The phase report joins
+actual presentation intervals and signed target lag to drawn frames by sequence,
+even when the callback arrives in a later phase. Positive lag means the frame
+appeared after its scheduled target; it is not input latency or queue depth.
+Missing timing samples stay missing. Gate counts are individual events received
+during the phase, unlike the monitor's count of long gaps containing each event.
+
+On a 120 Hz Mac, a default `AutoVsync` replay recorded 1,918 draws in the
+16 active seconds. Of 1,914 reported presentation intervals, two exceeded
+12.5 ms. Both directions had 8.33 ms p99 intervals and 16.67 ms p95 target
+lag. The trace accounted for all 19,251 records. This fixed-step fixture
+does not reproduce the frequency of drains seen during interactive scrolling.
+
+An exploratory FIFO / immediate / double-buffered FIFO comparison in forward
+and reverse order favored ordinary FIFO for cadence. Immediate reduced target
+lag but had 267–282 intervals over 12.5 ms per run; double buffering had
+62–67 versus one for FIFO. These initial counts used callback receipt times
+between the first and last workload events and predated the trace footer fix,
+so they are directional only. Keep the default presentation policy.
+
 The [native latency runner](native-latency.md#long-session-scrollback) now supports
 `scroll` and `scroll-streaming`. Both use a selected 3,000-entry history containing
 variable-length Markdown, Unicode, code and tool calls, with every third tool
