@@ -4,7 +4,6 @@ use caelum_core::application::{Provider, Scope};
 
 #[test]
 fn provider_settings_keep_main_and_subagent_choices_aligned_above_the_fold() {
-    let _fonts = rune::text::with_families("Inter", "OpenMono");
     for size in [(704., 620.), (800., 620.), (1512., 982.)] {
         let mut rt = design_runtime("provider-agents", size);
         let agent = element(&rt, "Default agent-trigger").rect;

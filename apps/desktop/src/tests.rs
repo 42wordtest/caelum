@@ -179,7 +179,9 @@ pub(crate) fn design_runtime(scene: &str, size: (f32, f32)) -> Runtime<Workspace
     if !crate::home::scene(&mut state, scene) {
         crate::evaluation::scene(&mut state, scene);
     }
-    let mut rt = Runtime::new(state, app.view, size, Env::new(true, 1.0));
+    // Match the desktop's font metrics even when the host has no Inter or OpenMono.
+    let text = rune::text::TextSystem::new(app.fonts, app.families);
+    let mut rt = Runtime::with_text(state, app.view, size, Env::new(true, 1.0), text);
     rt.poll = app.poll;
     rt.on_key = app.on_key;
     advance(&mut rt, 0.4);

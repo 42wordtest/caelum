@@ -465,7 +465,7 @@ fn inline_patch_code_uses_the_code_font_at_every_density() {
 
     let mut rt = design_runtime("patch-multi", (800.0, 620.0));
     let code = "restore_owned_draft();";
-    let mut fonts = TextSystem::new(&[], rt.font_families());
+    let mut fonts = TextSystem::new(spec().fonts, rt.font_families());
     let mono = rune::TextStyle::new(13.0, 400.0).mono().lh(20.0);
     let layout = fonts.layout_rich(code, &[], mono, 1.0, None);
     let expected = resolved_family_of(&TextLayout::Single(layout)).unwrap();
