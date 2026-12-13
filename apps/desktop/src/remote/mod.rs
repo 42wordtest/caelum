@@ -5,6 +5,7 @@ mod create;
 mod handoff;
 mod inspection;
 mod launcher;
+pub(crate) mod login;
 pub(crate) mod native;
 mod personal;
 mod picker;
@@ -76,6 +77,7 @@ pub(crate) struct State {
     mounted: Option<(String, setup::Dock)>,
     review: changes::Panel,
     checked_deadlines: std::collections::HashSet<(caelum_core::remote::MachineId, i64)>,
+    pub(crate) login: login::State,
 }
 
 impl State {

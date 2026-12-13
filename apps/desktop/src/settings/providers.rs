@@ -201,6 +201,16 @@ pub(super) fn providers(s: &Workspace, k: &Kit, layers: &mut Vec<El>) -> El {
     .build(k, layers);
     let model = model_picker.trigger(k);
     if provider == Provider::OpenCode {
+        if let Some(id) = caelum_core::remote::native::checkout_id(&scope.project)
+            && crate::remote::login::is_runner(crate::live::live(s), id)
+        {
+            body = body.child(setting_row(
+                "ChatGPT sign-in on VM",
+                "",
+                crate::remote::login::settings_control(s, k, id),
+                k,
+            ));
+        }
         let agent_scope = scope.clone();
         let mut agents = vec!["Provider default".into()];
         if let Some(choices) = choices {
