@@ -132,7 +132,9 @@ fn gpu_home_animates_without_commits_and_stops_for_motion_theme_and_navigation()
     bg.light.wait().unwrap();
     advance(&mut rt, 0.1);
     let mut draw = Draw::new();
+    assert!(!draw.compositor.draws_own());
     let before = draw.frame(&mut rt);
+    assert!(draw.compositor.draws_own());
     assert!(draw.compositor.animating());
     let commits = rt.stats.commits;
 
@@ -172,6 +174,7 @@ fn gpu_home_animates_without_commits_and_stops_for_motion_theme_and_navigation()
     rt.set_system_reduced_motion(true);
     advance(&mut rt, 1.0);
     let still = draw.frame(&mut rt);
+    assert!(draw.compositor.draws_own());
     assert!(!draw.compositor.animating());
     advance(&mut rt, 1.0);
     assert_eq!(
@@ -185,18 +188,21 @@ fn gpu_home_animates_without_commits_and_stops_for_motion_theme_and_navigation()
     advance(&mut rt, 1.0);
     draw.frame(&mut rt);
     assert!(!draw.compositor.animating());
+    assert!(!draw.compositor.draws_own());
     assert!(rt.find("home-ascii").is_none());
 
     rt.update(|s, _| s.live.as_mut().unwrap().app.preferences.theme = "dark".into());
     advance(&mut rt, 1.0);
     draw.frame(&mut rt);
     assert!(draw.compositor.animating());
+    assert!(draw.compositor.draws_own());
     rt.update(|s, _| {
         s.live.as_mut().unwrap().panels.screen = crate::panels::Screen::Conversation;
     });
     advance(&mut rt, 1.0);
     draw.frame(&mut rt);
     assert!(!draw.compositor.animating());
+    assert!(!draw.compositor.draws_own());
     assert!(rt.find("home-ascii").is_none());
 }
 

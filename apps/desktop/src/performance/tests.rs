@@ -7,6 +7,7 @@ fn idle_time_affects_fps_but_not_frame_work_or_spike_attribution() {
     for i in 0..FRAMES {
         let at = now - Duration::from_secs(u64::from(i < FRAMES - 1) * 5);
         h.frames.push_back(Frame {
+            damage: None,
             before: BetweenDraws::default(),
             at,
             started: at,
@@ -35,6 +36,7 @@ fn draw_cadence_is_independent_of_cpu_work_and_excludes_older_frames() {
     for (ago, work) in [(1200, 12), (100, 2), (92, 5), (84, 11), (51, 4)] {
         let started = now - Duration::from_millis(ago);
         history.frames.push_back(Frame {
+            damage: Some(if ago == 100 { 100 } else { 30 }),
             before: BetweenDraws::default(),
             started,
             at: started + Duration::from_millis(work),
@@ -44,7 +46,15 @@ fn draw_cadence_is_independent_of_cpu_work_and_excludes_older_frames() {
             encode: 0.,
         });
     }
+    history.presentations.extend([
+        (now - Duration::from_secs(2), Some(50_000), Some(20_000)),
+        (now, None, Some(-500)),
+        (now, Some(8_300), None),
+        (now, Some(16_700), Some(8_500)),
+    ]);
     let snap = Snapshot::new(&history, now);
+    assert_eq!((snap.partial, snap.gpu_frames), (3, 4));
+    assert_eq!((snap.present_p95, snap.lag_p95), (Some(16.7), Some(8.5)));
     assert_eq!((snap.fps, snap.paced, snap.over_budget), (4, 3, 1));
     assert_eq!(snap.gaps, [Some(8.), Some(33.)]);
     assert_eq!(snap.commits, 49);

@@ -43,6 +43,7 @@ impl BetweenDraws {
 
 #[derive(Clone, Copy)]
 struct Frame {
+    damage: Option<u8>,
     before: BetweenDraws,
     at: Instant,
     started: Instant,
@@ -60,6 +61,9 @@ impl Frame {
 
 #[derive(Default)]
 struct History {
+    // Metal completion reports arrive asynchronously, sometimes before the
+    // corresponding encoded callback. Window them by receipt time.
+    presentations: VecDeque<(Instant, Option<u32>, Option<i32>)>,
     pending: BetweenDraws,
     frames: VecDeque<Frame>,
     nodes: usize,
@@ -124,13 +128,23 @@ impl Monitor {
             // Ignore Rune's nested stage events without borrowing the history.
             if !matches!(
                 observation,
-                FrameObservation::GateSkip(_) | FrameObservation::Encoded(_)
+                FrameObservation::GateSkip(_)
+                    | FrameObservation::Encoded(_)
+                    | FrameObservation::PresentedTime(_)
             ) {
                 return;
             }
             let mut slot = history.borrow_mut();
             let Some(h) = slot.as_mut() else { return };
             if h.paused {
+                return;
+            }
+            if let FrameObservation::PresentedTime(p) = observation {
+                if h.presentations.len() == FRAMES {
+                    h.presentations.pop_front();
+                }
+                h.presentations
+                    .push_back((Instant::now(), p.present_dt_us, p.target_lag_us));
                 return;
             }
             if let FrameObservation::GateSkip(code) = observation {
@@ -153,6 +167,7 @@ impl Monitor {
                     h.frames.pop_front();
                 }
                 h.frames.push_back(Frame {
+                    damage: event.gpu_stats().map(|gpu| gpu.damage_pct),
                     before: std::mem::take(&mut h.pending),
                     at: event.at(),
                     started: event.started().unwrap_or(event.at()),
@@ -250,6 +265,7 @@ impl Monitor {
         for i in 0..240 {
             let at = now - Duration::from_secs_f64((239 - i) as f64 / 120.);
             h.frames.push_back(Frame {
+                damage: None,
                 before: BetweenDraws::default(),
                 at,
                 started: at,
@@ -276,6 +292,10 @@ impl Monitor {
 
 #[derive(Default)]
 struct Snapshot {
+    partial: usize,
+    gpu_frames: usize,
+    present_p95: Option<f64>,
+    lag_p95: Option<f64>,
     fps: usize,
     paced: usize,
     long_gaps: usize,
@@ -295,6 +315,12 @@ struct Snapshot {
     bars: Vec<f64>,
 }
 
+fn p95_ms(samples: &mut [impl Ord + Copy + Into<f64>]) -> Option<f64> {
+    let index = (95 * samples.len()).div_ceil(100).checked_sub(1)?;
+    let (_, value, _) = samples.select_nth_unstable(index);
+    Some((*value).into() / 1000.)
+}
+
 impl Snapshot {
     fn new(h: &History, now: Instant) -> Self {
         let n = h.frames.len();
@@ -310,6 +336,17 @@ impl Snapshot {
         out.seconds = now.saturating_duration_since(first.at).as_secs_f64();
         let mut work = Vec::with_capacity(n);
         let mut gaps = Vec::with_capacity(n.min(120));
+        let mut intervals = Vec::new();
+        let mut lags = Vec::new();
+        for &(at, interval, lag) in h.presentations.iter().rev() {
+            if now.saturating_duration_since(at) >= Duration::from_secs(1) {
+                break;
+            }
+            intervals.extend(interval);
+            lags.extend(lag);
+        }
+        out.present_p95 = p95_ms(&mut intervals);
+        out.lag_p95 = p95_ms(&mut lags);
         let mut previous: Option<&Frame> = None;
         let mut peak = first;
         let mut update = 0.;
@@ -317,6 +354,10 @@ impl Snapshot {
         for f in &h.frames {
             if now.saturating_duration_since(f.at) < Duration::from_secs(1) {
                 out.fps += 1;
+                if let Some(damage) = f.damage {
+                    out.gpu_frames += 1;
+                    out.partial += usize::from(damage < 100);
+                }
                 out.paced += usize::from(f.target.is_some());
                 out.over_budget += usize::from(h.budget.is_some_and(|ms| f.work() > ms));
                 if let Some(prev) = previous {
@@ -390,11 +431,18 @@ impl Monitor {
         let [su, se] = snap.spike.map(number);
         let [g50, g95] = snap.gaps.map(number);
         let [stale, submit, target, drain, unchanged, skipped, unknown] = snap.reasons;
+        let display = format!(
+            "GPU (last second): {}/{} partial redraws · presentation gap p95 {} ms · target lag p95 {} ms",
+            snap.partial,
+            snap.gpu_frames,
+            number(snap.present_p95),
+            number(snap.lag_p95)
+        );
         let over = snap
             .budget
             .map_or_else(|| "—".into(), |_| snap.over_budget.to_string());
         format!(
-            "Caelum · {} drawn frames over {:.2} s · {} FPS (last second)\nLast second: frame start gaps (ms) p50 {g50}, p95 {g95} · {} display-link targets · {over} over CPU budget · {} commits between draws · {} layout nodes\nPaced gaps >1.5 refreshes (last second): {} · {} with spaced targets · {} after CPU overrun\nEvents in those gaps (overlap possible): stale {stale}, submit gap {submit}, target gap {target}, drain {drain}, unchanged {unchanged}, skipped {skipped}, none recorded {unknown}\nCPU frame work (ms): p50 {a}, p95 {b}, p99 {c}, budget {}\nUpdate / encode (ms): mean {u} / {e}, worst frame {su} / {se}\nProcess CPU {}% (100% per core), RSS {} MiB",
+            "Caelum · {} drawn frames over {:.2} s · {} FPS (last second)\nLast second: frame start gaps (ms) p50 {g50}, p95 {g95} · {} display-link targets · {over} over CPU budget · {} commits between draws · {} layout nodes\nPaced gaps >1.5 refreshes (last second): {} · {} with spaced targets · {} after CPU overrun\nEvents in those gaps (overlap possible): stale {stale}, submit gap {submit}, target gap {target}, drain {drain}, unchanged {unchanged}, skipped {skipped}, none recorded {unknown}\n{display}\nCPU frame work (ms): p50 {a}, p95 {b}, p99 {c}, budget {}\nUpdate / encode (ms): mean {u} / {e}, worst frame {su} / {se}\nProcess CPU {}% (100% per core), RSS {} MiB",
             snap.count,
             snap.seconds,
             snap.fps,
