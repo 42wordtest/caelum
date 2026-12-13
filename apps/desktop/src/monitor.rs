@@ -129,7 +129,37 @@ fn group() -> El {
 }
 
 fn value(text: impl Into<String>, k: &Kit) -> El {
-    ui::metadata(text.into(), k).color(k.c.text_base).truncate()
+    rune::text(text.into())
+        .font(k.ty.small_medium)
+        .color(k.c.text_base)
+        .truncate()
+}
+
+fn detail(label: impl Into<String>, k: &Kit) -> El {
+    rune::text(label.into())
+        .font(k.ty.small)
+        .color(k.c.text_muted)
+        .truncate()
+}
+
+fn metric(label: &str, number: impl Into<String>, k: &Kit) -> El {
+    row()
+        .items_center()
+        .gap(6.)
+        .child(detail(label, k))
+        .child(ui::metadata(number, k).color(k.c.text_base).truncate())
+}
+
+fn meter(fraction: f32, ink: rune::Color, k: &Kit) -> El {
+    let fill = fraction.clamp(0., 1.);
+    row()
+        .w_full()
+        .h(4.)
+        .radius(2.)
+        .fill(ui::tonal_fill(k))
+        .child(rune::el().w(0.).grow(fill).h(4.).radius(2.).fill(ink))
+        .child(rune::el().w(0.).grow(1. - fill))
+        .a11y_hidden()
 }
 
 fn section(prefs: &MonitorPreferences, name: &str, build: impl FnOnce() -> El) -> Option<El> {
@@ -163,7 +193,9 @@ pub(crate) fn view(s: &Workspace, k: &Kit, width: f32) -> Option<El> {
                 row()
                     .w_full()
                     .items_center()
-                    .padding(12.)
+                    .px(10.)
+                    .py(10.)
+                    .min_h(76.)
                     .gap(16.)
                     .child(context::monitor::trigger(s, k))
                     .child(content(s, l, k, prefs).w(0.).grow(1.))

@@ -4,7 +4,7 @@ use crate::{
     live::{live, live_mut},
     monitor, ui,
 };
-use rune::{El, PointerPress};
+use rune::{El, PointerPress, icon, row, text};
 use rune_kit::{Kit, glyphs};
 
 const TRIGGER: &str = "monitor-trigger";
@@ -15,13 +15,43 @@ pub(crate) fn trigger(s: &Workspace, k: &Kit) -> El {
         .iter()
         .find(|(mode, _)| *mode == current)
         .unwrap();
-    ui::Button::new(*label)
-        .icon(&glyphs::CHEVRON_DOWN)
+    let open_menu = super::is_open_for(s, TRIGGER);
+    let chevron = if open_menu {
+        &glyphs::CHEVRON_DOWN
+    } else {
+        &glyphs::CHEVRON_UP
+    };
+    let button = row()
+        .w(110.)
+        .h(32.)
+        .px(5.)
+        .gap(6.)
+        .items_center()
+        .justify_between()
+        .radius(6.)
+        .child(text(*label).font(k.ty.ui_medium).color(k.c.text_base))
+        .child(
+            icon(chevron, 14.)
+                .color(k.c.icon_muted)
+                .group_color(k.c.text_base)
+                .a11y_hidden(),
+        );
+    let button = if open_menu {
+        button.fill(ui::tonal_fill(k))
+    } else {
+        button
+    };
+    let trigger = ui::inline_action(button, k)
+        .label(*label)
+        .help("Switch monitor or customise sections")
         .on_press(|s: &mut Workspace| open(s, None))
-        .build(k)
-        .self_center()
         .key(TRIGGER)
-        .has_popup(rune::HasPopup::Menu)
+        .has_popup(rune::HasPopup::Menu);
+    row()
+        .items_center()
+        .gap(12.)
+        .child(trigger)
+        .child(rune::el().w(1.).h(36.).fill(k.c.border_weak))
 }
 
 pub(crate) fn open(s: &mut Workspace, at: Option<PointerPress>) {

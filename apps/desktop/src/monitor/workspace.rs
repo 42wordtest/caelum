@@ -1,4 +1,4 @@
-use super::{Live, MonitorPreferences, Workspace, section, value};
+use super::{Live, MonitorPreferences, Workspace, detail, section, value};
 use crate::{activity, checkouts, overview, ui};
 use caelum_core::application::{FeedSession, SessionBucket};
 use rune::{El, col, row};
@@ -58,17 +58,29 @@ pub(super) fn view(s: &Workspace, l: &Live, k: &Kit, prefs: &MonitorPreferences)
             &initial
         }
     };
-    let summary = col()
-        .gap(4.)
-        .child(value(format!("{waiting} waiting"), k))
-        .child(value(format!("{running} running"), k))
-        .child(ui::metadata(format!("{settled} settled"), k))
-        .key("monitor-overview")
-        .role("button")
-        .label("Open Overview")
-        .focusable(true)
-        .on_press_tx(overview::open);
-    let mut list = col().w(0.).grow(1.).gap(3.);
+    let tally = |label, count: usize, ink| {
+        row()
+            .items_center()
+            .gap(7.)
+            .child(ui::metadata(format!("{count:>2}"), k).color(if count > 0 {
+                ink
+            } else {
+                k.c.text_muted
+            }))
+            .child(detail(label, k).group_color(k.c.text_base))
+    };
+    let summary = ui::inline_action(
+        col()
+            .gap(4.)
+            .child(tally("Waiting", *waiting, k.c.warning.fg))
+            .child(tally("Running", *running, k.c.text_base))
+            .child(tally("Settled", *settled, k.c.text_muted)),
+        k,
+    )
+    .key("monitor-overview")
+    .label("Open Overview")
+    .on_press_tx(overview::open);
+    let mut list = col().w(0.).grow(2.).gap(4.);
     for (position, (id, bucket)) in rows.iter().enumerate() {
         let (label, tone) = match bucket {
             SessionBucket::Waiting => ("Waiting", k.c.warning.fg),
@@ -97,24 +109,26 @@ pub(super) fn view(s: &Workspace, l: &Live, k: &Kit, prefs: &MonitorPreferences)
         let target = id.clone();
         let status = activity.as_deref().unwrap_or(label);
         list = list.child(
-            row()
-                .key(format!("monitor-session-{position}"))
-                .w_full()
-                .gap(8.)
-                .items_center()
-                .role("button")
-                .label(format!("{title} · {status}"))
-                .focusable(true)
-                .disabled(!id.can_open(app))
-                .on_press_tx(move |s: &mut Workspace, tx| overview::choose(s, &target, tx))
-                .child(ui::status_dot(tone))
-                .child(value(title, k).w(0.).grow(1.))
-                .children(section(prefs, "Activity", || {
-                    ui::metadata(status, k).truncate().w(0.).grow(1.)
-                }))
-                .children(section(prefs, "Machines", || {
-                    ui::metadata(machine, k).truncate().w(0.).grow(1.)
-                })),
+            ui::inline_action(
+                row()
+                    .w_full()
+                    .gap(8.)
+                    .items_center()
+                    .child(ui::status_dot(tone))
+                    .child(value(title, k).w(0.).grow(1.6))
+                    .children(section(prefs, "Activity", || {
+                        detail(status, k).group_color(k.c.text_base).w(0.).grow(1.)
+                    }))
+                    .children(section(prefs, "Machines", || {
+                        detail(&machine, k).w(0.).grow(1.1)
+                    })),
+                k,
+            )
+            .key(format!("monitor-session-{position}"))
+            .label(format!("{title} · {status}"))
+            .help(format!("{title}\n{status} · {machine}"))
+            .disabled(!id.can_open(app))
+            .on_press_tx(move |s: &mut Workspace, tx| overview::choose(s, &target, tx)),
         );
     }
     let mut dock = row().items_center().gap(20.).child(summary).child(list);
@@ -140,13 +154,18 @@ pub(super) fn view(s: &Workspace, l: &Live, k: &Kit, prefs: &MonitorPreferences)
     if !prefs.hidden_sections.contains("Machines")
         && let Some(host) = &app.services.host
     {
-        if l.window_width.get() >= 1050. {
-            dock = dock.child(ui::cpu_history(host, k));
-        }
         dock = dock.child(
             col()
                 .gap(4.)
-                .child(value("Local", k))
+                .child(
+                    row()
+                        .items_center()
+                        .gap(8.)
+                        .child(value("Local", k))
+                        .children(
+                            (l.window_width.get() >= 1050.).then(|| ui::cpu_history(host, k)),
+                        ),
+                )
                 .child(ui::metadata(format!("{:.0}% CPU", host.cpu_percent), k))
                 .child(ui::metadata(format!("{:.1} GB RAM", host.used_gb), k)),
         );

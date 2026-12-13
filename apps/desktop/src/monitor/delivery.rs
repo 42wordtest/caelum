@@ -1,6 +1,9 @@
-use super::{Live, MonitorPreferences, Workspace, group, section, value};
+use super::{Live, MonitorPreferences, Workspace, detail, group, section, value};
 use crate::{checkouts, panels, ui};
-use caelum_core::application::{MonitorKind, presentation::CheckSummary};
+use caelum_core::application::{
+    MonitorKind,
+    presentation::{CheckSummary, Outcome},
+};
 use caelum_protocol::GitHubPullRequest;
 use rune::{El, row};
 use rune_kit::Kit;
@@ -39,14 +42,15 @@ pub(super) fn view(l: &Live, k: &Kit, prefs: &MonitorPreferences) -> El {
             n => format!("{n} changed files"),
         },
     );
-    let summary = group()
-        .child(value(branch, k))
-        .child(ui::metadata(changes, k).truncate())
-        .key("monitor-changes")
-        .role("button")
-        .label("View changes")
-        .focusable(true)
-        .on_press(|s: &mut Workspace| panels::show(s, panels::Screen::Changes));
+    let summary = ui::inline_action(
+        group()
+            .child(value(branch, k).help(branch))
+            .child(detail(changes, k).group_color(k.c.text_base)),
+        k,
+    )
+    .key("monitor-changes")
+    .label("View changes")
+    .on_press(|s: &mut Workspace| panels::show(s, panels::Screen::Changes));
     let mut dock = row().gap(16.).items_center().child(summary);
     if let Some(git) = git.filter(|g| !g.changes.is_empty()) {
         dock = dock.children(section(prefs, "Files", || {
@@ -54,71 +58,92 @@ pub(super) fn view(l: &Live, k: &Kit, prefs: &MonitorPreferences) -> El {
             for (i, file) in git.changes.iter().take(3).enumerate() {
                 let path = file.path.clone();
                 let project = project.to_owned();
-                files = files.child(
-                    ui::metadata(
-                        format!("{}{} {}", file.index_status, file.worktree_status, path),
-                        k,
-                    )
-                    .truncate()
-                    .help(&path)
-                    .role("button")
-                    .label(format!("Open diff for {path}"))
-                    .key(format!("monitor-file-{i}"))
-                    .focusable(true)
-                    .on_press(move |s: &mut Workspace| {
-                        panels::show(s, panels::Screen::Changes);
-                        panels::select_change(s, project.clone(), path.clone());
-                    }),
-                );
+                let (code, ink) =
+                    panels::status_badge(&file.index_status, &file.worktree_status, k);
+                let (dir, name) = path.rsplit_once('/').unwrap_or(("", &path));
+                files =
+                    files.child(
+                        ui::inline_action(
+                            row()
+                                .w_full()
+                                .gap(6.)
+                                .items_center()
+                                .child(ui::metadata(code, k).w(15.).color(ink))
+                                .child(value(name, k))
+                                .children((!dir.is_empty() && l.window_width.get() >= 1050.).then(
+                                    || detail(dir, k).w(0.).grow(1.).group_color(k.c.text_base),
+                                )),
+                            k,
+                        )
+                        .help(&path)
+                        .label(format!("Open diff for {path}"))
+                        .key(format!("monitor-file-{i}"))
+                        .on_press(move |s: &mut Workspace| {
+                            panels::show(s, panels::Screen::Changes);
+                            panels::select_change(s, project.clone(), path.clone());
+                        }),
+                    );
             }
             files
         }));
     }
     let Some(pr) = pull_request(l, project) else {
         return dock.children(section(prefs, "Pull request", || {
-            group().child(ui::metadata("No linked pull request", k).truncate())
+            group().child(detail("No linked pull request", k))
         }));
     };
     let key = (project.to_owned(), pr.url.clone());
     let details = services.reviews.get(&key).and_then(|r| r.details());
     dock.children(section(prefs, "Pull request", || {
-        let state = if pr.is_draft {
-            "Draft"
+        let (state, ink) = if pr.is_draft {
+            ("Draft", k.c.text_muted)
         } else {
             match pr.review_decision.as_deref() {
-                Some("APPROVED") => "Approved",
-                Some("CHANGES_REQUESTED") => "Changes requested",
-                Some("REVIEW_REQUIRED") => "Review required",
-                _ => "Open",
+                Some("APPROVED") => ("Approved", k.c.success.fg),
+                Some("CHANGES_REQUESTED") => ("Changes requested", k.c.warning.fg),
+                Some("REVIEW_REQUIRED") => ("Review required", k.c.text_muted),
+                _ => ("Open", k.c.text_muted),
             }
         };
         let title = format!("#{} {}", pr.number, pr.title);
-        group()
-            .child(value(&title, k).help(&title))
-            .child(ui::metadata(state, k).truncate())
-            .children(
-                details.map(|d| {
-                    ui::metadata(format!("+{} −{}", d.additions, d.deletions), k).truncate()
-                }),
-            )
-            .key("monitor-pr")
-            .role("button")
-            .label(title)
-            .focusable(true)
-            .on_press(move |s: &mut Workspace| panels::open_review(s, key.0.clone(), key.1.clone()))
+        ui::inline_action(
+            group()
+                .grow(1.25)
+                .child(value(&title, k).help(&title))
+                .child(detail(state, k).color(ink).group_color(k.c.text_base))
+                .children(details.map(|d| {
+                    row()
+                        .gap(6.)
+                        .child(ui::metadata(format!("+{}", d.additions), k).color(k.c.success.fg))
+                        .child(ui::metadata(format!("−{}", d.deletions), k).color(k.c.danger.fg))
+                })),
+            k,
+        )
+        .key("monitor-pr")
+        .label(title)
+        .on_press(move |s: &mut Workspace| panels::open_review(s, key.0.clone(), key.1.clone()))
     }))
     .children(section(prefs, "Checks", || {
         let Some(details) = details else {
-            return group().child(ui::metadata("Checks unavailable", k).truncate());
+            return group().child(detail("Checks unavailable", k));
         };
         let summary = CheckSummary::new(details.status_check_rollup.as_deref());
+        let ink = match summary.outcome {
+            Outcome::Success => k.c.success.fg,
+            Outcome::Failure => k.c.danger.fg,
+            Outcome::Running => k.c.warning.fg,
+            _ => k.c.icon_muted,
+        };
         group()
-            .child(value(summary.title, k))
+            .grow(0.8)
             .child(
-                ui::metadata(&summary.detail, k)
-                    .truncate()
-                    .help(summary.detail),
+                row()
+                    .items_center()
+                    .gap(6.)
+                    .child(ui::status_dot(ink))
+                    .child(value(summary.title, k)),
             )
+            .child(detail(&summary.detail, k).help(summary.detail))
             .children(
                 summary
                     .first_failure

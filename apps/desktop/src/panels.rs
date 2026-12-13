@@ -40,6 +40,7 @@ pub use crate::palette::destinations::open_launcher;
 pub(crate) use appearance::State as AppearanceState;
 pub(crate) use appearance::{appearance_settings, sync as sync_appearance};
 pub use changes::select_change;
+pub(crate) use changes::status_badge;
 pub use context_breakdown::context_meter;
 pub use context_breakdown::context_pill;
 pub(crate) use context_breakdown::{compact_tokens, resolved_limit};

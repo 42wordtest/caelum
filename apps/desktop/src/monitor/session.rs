@@ -1,14 +1,14 @@
-use super::{Live, MonitorPreferences, Workspace, group, section, value};
+use super::{Live, MonitorPreferences, Workspace, detail, group, metric, section, value};
 use crate::{
     activity,
     panels::{self, Screen, compact_tokens},
     split, ui,
 };
 use caelum_core::application::{
-    EntryKind,
+    ContextLevel, EntryKind,
     presentation::{Outcome, duration, entry_outcome, now},
 };
-use rune::{El, el, row};
+use rune::{El, row};
 use rune_kit::Kit;
 
 pub(super) fn target(l: &Live) -> Option<usize> {
@@ -49,86 +49,141 @@ pub(super) fn view(s: &Workspace, l: &Live, k: &Kit, prefs: &MonitorPreferences)
             failed += usize::from(entry_outcome(entry) == Outcome::Failure);
         }
     }
-    let status = activity::session_activity(s, i).map_or_else(|| "Idle".into(), |a| a.label);
+    let status = activity::session_activity(s, i);
+    let ink = status
+        .as_ref()
+        .map_or(k.c.icon_muted, |a| ui::activity_color(a, k));
+    let label = status.map_or_else(|| "Idle".into(), |a| a.label);
     let turn = session.turn_usage(now());
     let noun = if tools == 1 { "tool" } else { "tools" };
     let mut activity = group()
-        .child(value(status, k))
-        .child(ui::metadata(format!("{tools} {noun} · {failed} failed"), k).truncate());
+        .child(
+            row()
+                .items_center()
+                .gap(6.)
+                .child(ui::status_dot(ink))
+                .child(value(&label, k).help(label)),
+        )
+        .child(
+            row()
+                .items_center()
+                .gap(6.)
+                .child(detail(format!("{tools} {noun}"), k))
+                .children(
+                    (failed > 0)
+                        .then(|| detail(format!("{failed} failed"), k).color(k.c.danger.fg)),
+                ),
+        );
     if !prefs.hidden_sections.contains("Cost")
         && let Some(cost) = turn.and_then(|t| t.cost_usd)
     {
-        activity = activity.child(ui::metadata(format!("Est. turn ${cost:.3}"), k).truncate());
+        activity = activity.child(metric("Est. cost", format!("${cost:.3}"), k));
     }
+    let heading = |name, number, ink| {
+        row()
+            .w_full()
+            .items_center()
+            .justify_between()
+            .child(value(name, k))
+            .child(ui::metadata(number, k).color(ink))
+    };
     let timing = || {
-        let mut timing = group();
-        if let Some(turn) = turn {
-            timing = timing.child(value(format!("Turn {}", duration(turn.duration_ms)), k));
-            if let Some(tokens) = turn.output.filter(|_| turn.duration_ms > 0) {
-                let rate = tokens as f64 * 1000. / turn.duration_ms as f64;
-                let help =
-                    "Reported output tokens divided by total turn time, including tools and waits";
-                timing = timing.child(
-                    ui::metadata(format!("{rate:.1} tok/s avg"), k)
-                        .truncate()
-                        .help(help),
-                );
-            }
-        }
-        if !session.working()
-            && let Some(latency) = conversation
-                .entries
-                .len()
-                .checked_sub(1)
-                .and_then(|pos| conversation.turn_latency_at(pos))
-        {
-            if turn.is_none() {
-                timing = timing.child(value(format!("Turn {}", duration(latency.total_ms)), k));
-            }
-            let detail = format!(
+        let latency = conversation
+            .entries
+            .len()
+            .checked_sub(1)
+            .filter(|_| !session.working())
+            .and_then(|pos| conversation.turn_latency_at(pos));
+        let elapsed = turn
+            .map(|t| t.duration_ms)
+            .or_else(|| latency.as_ref().map(|t| t.total_ms));
+        let mut timing = group().child(heading(
+            "Turn",
+            elapsed.map_or_else(|| "—".into(), duration),
+            k.c.text_base,
+        ));
+        if let Some(t) = latency {
+            let fraction = t.tools_ms as f32 / t.total_ms.max(1) as f32;
+            let help = format!(
                 "Thinking {} · Generation {} · Waiting {}",
-                duration(latency.thinking_ms),
-                duration(latency.generation_ms),
-                duration(latency.user_wait_ms)
+                duration(t.thinking_ms),
+                duration(t.generation_ms),
+                duration(t.user_wait_ms)
             );
-            timing = timing.child(
-                ui::metadata(format!("Tools {}", duration(latency.tools_ms)), k)
-                    .truncate()
-                    .help(detail),
-            );
-        } else if turn.is_none() {
-            timing = timing.child(ui::metadata("Turn —", k));
+            timing = timing
+                .child(super::meter(fraction, k.c.text_muted, k))
+                .child(detail(format!("Tools {}", duration(t.tools_ms)), k).help(help));
+        }
+        if let Some(t) = turn.filter(|t| t.duration_ms > 0)
+            && let Some(tokens) = t.output
+        {
+            let rate = tokens as f64 * 1000. / t.duration_ms as f64;
+            timing = timing.child(detail(format!("{rate:.1} tok/s avg"), k).help(
+                "Reported output tokens divided by total turn time, including tools and waits",
+            ));
         }
         timing
     };
     let context = || {
         let used = conversation.used_tokens;
         let limit = panels::resolved_limit(s, i);
-        let ratio = used.zip(limit).map(|(n, max)| n as f32 / max as f32);
-        let label = ratio.map_or_else(|| "Context".into(), |r| format!("Context {:.0}%", r * 100.));
+        let ratio = used.zip(limit).map(|(n, max)| n as f64 / max as f64);
+        let percent = ratio.map(|r| r * 100.);
+        let ink = match l.app.preferences.context_thresholds().level(percent) {
+            ContextLevel::Normal => k.c.text_accent,
+            ContextLevel::Warning => k.c.warning.fg,
+            ContextLevel::Critical => k.c.danger.fg,
+        };
         group()
-            .child(value(label, k))
-            .children(ratio.map(|r| {
-                let fill = r.clamp(0., 1.);
-                row()
-                    .w_full()
-                    .h(4.)
-                    .fill(ui::tonal_fill(k))
-                    .child(el().w(0.).grow(fill).h(4.).fill(k.c.text_accent))
-                    .child(el().w(0.).grow(1. - fill))
-            }))
+            .child(heading(
+                "Context",
+                percent.map_or_else(String::new, |p| format!("{p:.0}%")),
+                ink,
+            ))
+            .children(ratio.map(|r| super::meter(r as f32, ink, k)))
             .child(ui::metadata(format!("{} / {}", count(used), count(limit)), k).truncate())
     };
     let tokens = || {
         let usage = conversation.token_usage.unwrap_or_default();
-        let detail = format!("In {} · Out {}", count(usage.input), count(usage.output));
+        let peak = [usage.input, usage.output, usage.cached_input]
+            .into_iter()
+            .flatten()
+            .max()
+            .unwrap_or(0);
+        let line = |label, n: Option<u64>| {
+            row()
+                .w_full()
+                .items_center()
+                .justify_between()
+                .gap(8.)
+                .child(detail(label, k).w(44.))
+                .children(
+                    n.filter(|_| peak > 0 && l.window_width.get() >= 1050.)
+                        .map(|v| {
+                            super::meter(v as f32 / peak as f32, k.c.icon_muted, k)
+                                .w(0.)
+                                .grow(1.)
+                        }),
+                )
+                .child(
+                    row()
+                        .w(50.)
+                        .justify_end()
+                        .child(ui::metadata(count(n), k).color(k.c.text_base)),
+                )
+        };
         group()
-            .child(value("Last request", k))
-            .child(ui::metadata(detail, k).truncate())
-            .child(ui::metadata(format!("Cached {}", count(usage.cached_input)), k).truncate())
+            .help("Last request")
+            .child(line("Input", usage.input))
+            .child(line("Output", usage.output))
+            .child(line("Cached", usage.cached_input))
     };
     row()
-        .gap(16.)
+        .gap(if l.window_width.get() < 950. {
+            20.
+        } else {
+            36.
+        })
         .items_center()
         .child(activity)
         .children(section(prefs, "Timing", timing))
