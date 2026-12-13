@@ -27,6 +27,7 @@ pub fn configure(app: App<Workspace>) -> App<Workspace> {
         })
         .on_open_url(open_url)
         .on_close(|s, tx| {
+            s.performance.close();
             if let Some(live) = &mut s.live {
                 live.poll(tx);
             }

@@ -18,6 +18,33 @@ Retained transcript row identities: [transcript row-key reuse](transcript-keys.m
 Native text-shaping attribution and optimization: [system-font layout](native-text-layout.md).
 Long-session scrolling and visible-row invalidation: [scrollback](scrollback.md).
 
+## Live desktop monitor
+
+Run **Toggle performance monitor** from the command palette. Pause to hold
+the plots, reset to clear the window, or copy a numeric summary. The monitor
+doesn't capture session content. Closing it drops the frame history and stops
+the process sampler. An already scheduled wake may still fire once.
+
+- FPS counts drawn frames in the last second, including monitor updates.
+  Percentiles cover the last 600 drawn frames. Each bar retains the maximum
+  CPU work in its bucket. Idle gaps and presentation waits aren't frame work.
+- The horizontal line is the reported display budget. Update includes events,
+  view, layout and paint; encode measures CPU work submitting the frame.
+  The spike column shows both stages of the same slowest frame. This Rune
+  version doesn't expose GPU time or individual layout and paint timings.
+- CPU and resident memory cover the desktop process, sampled once a second
+  for up to 60 readings. CPU is relative to one core and can exceed 100%.
+  RSS bars show change above the minimum. A dash means unavailable.
+
+For a repeatable example, open the monitor during the 1,000-turn scroll
+workload. A macOS headless run at 1280×1000, scale 1, scrolling 16,000 points
+out and back over five seconds, showed 5.4 ms median work, 11.9 ms peak
+and RSS moving from a minimum of 84.8 to 89.1 MiB. Headless FPS follows
+the scripted frame rate. To compare the UI cost alone, run the
+`transcript_scrollback_profile` command in [scrollback](scrollback.md)
+with and without `CAELUM_PROFILE_MONITOR=1`. That runtime-only profile
+doesn't submit GPU frames or invoke the encoded-frame callback.
+
 ## Synthetic native frame measurement
 
 ```sh

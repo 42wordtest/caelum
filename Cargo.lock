@@ -627,7 +627,7 @@ checksum = "fc652a48c352aef3ea3aed32080501cf3ef6ed5da78602a020c991775b0aff04"
 
 [[package]]
 name = "caelum-cli"
-version = "0.1.259"
+version = "0.1.260"
 dependencies = [
  "caelum-core",
  "caelum-protocol",
@@ -637,7 +637,7 @@ dependencies = [
 
 [[package]]
 name = "caelum-core"
-version = "0.1.259"
+version = "0.1.260"
 dependencies = [
  "base64 0.23.1",
  "boat-sdk",
@@ -668,7 +668,7 @@ dependencies = [
 
 [[package]]
 name = "caelum-desktop"
-version = "0.1.259"
+version = "0.1.260"
 dependencies = [
  "blake3",
  "block2 0.6.2",
@@ -684,6 +684,7 @@ dependencies = [
  "objc2-foundation 0.3.2",
  "objc2-user-notifications 0.3.2",
  "portable-pty",
+ "procwatch",
  "pulldown-cmark",
  "regex",
  "resvg",
@@ -699,7 +700,7 @@ dependencies = [
 
 [[package]]
 name = "caelum-protocol"
-version = "0.1.259"
+version = "0.1.260"
 dependencies = [
  "serde",
  "serde_json",
@@ -3456,6 +3457,14 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "985e7ec9bb745e6ce6535b544d84d6cd6f7ad8bd711c398938ae983b91a766d9"
 dependencies = [
  "unicode-ident",
+]
+
+[[package]]
+name = "procwatch"
+version = "0.1.0"
+source = "git+https://github.com/anomalyco/rune?rev=9df3a862e74dde8a28dbb5eb638a07664e41a6db#9df3a862e74dde8a28dbb5eb638a07664e41a6db"
+dependencies = [
+ "libc",
 ]
 
 [[package]]

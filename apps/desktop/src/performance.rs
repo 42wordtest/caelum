@@ -1,0 +1,444 @@
+//! Per-window frame work and process-wide resource counters.
+use std::{
+    cell::RefCell,
+    collections::VecDeque,
+    rc::Rc,
+    sync::mpsc::{self, Receiver, Sender},
+    time::{Duration, Instant},
+};
+
+use crate::{Workspace, copy_feedback, quiet_button, ui};
+use rune::{El, FrameEncoded, FrameOutcome, Tx, col, el, row};
+use rune_kit::{Kit, glyphs};
+
+const FRAMES: usize = 600;
+const SECONDS: usize = 60;
+
+#[derive(Clone, Copy)]
+struct Frame {
+    at: Instant,
+    update: f64,
+    encode: f64,
+}
+
+impl Frame {
+    fn work(self) -> f64 {
+        self.update + self.encode
+    }
+}
+
+#[derive(Default)]
+struct History {
+    frames: VecDeque<Frame>,
+    budget: Option<f64>,
+    paused: bool,
+}
+
+#[derive(Default, Clone, Copy)]
+struct Process {
+    cpu: Option<f64>,
+    rss: Option<f64>,
+}
+
+// Dropping the sender interrupts the worker's wait, including on window close.
+struct Sampler {
+    _stop: Sender<()>,
+    readings: Receiver<Process>,
+}
+
+fn sample_process() -> Sampler {
+    let (stop, exit) = mpsc::channel();
+    let (send, readings) = mpsc::sync_channel(2);
+    std::thread::spawn(move || {
+        let mut previous = None;
+        loop {
+            let usage = procwatch::usage();
+            let now = Instant::now();
+            let cpu = previous.and_then(|(at, time)| {
+                let elapsed = now.duration_since(at).as_secs_f64();
+                Some(100. * usage.cpu_time?.checked_sub(time)?.as_secs_f64() / elapsed)
+            });
+            previous = usage.cpu_time.map(|t| (now, t));
+            let rss = usage.resident.map(|bytes| bytes as f64 / 1048576.);
+            let _ = send.try_send(Process { cpu, rss });
+            if exit.recv_timeout(Duration::from_secs(1)) != Err(mpsc::RecvTimeoutError::Timeout) {
+                break;
+            }
+        }
+    });
+    Sampler {
+        _stop: stop,
+        readings,
+    }
+}
+
+#[derive(Default)]
+pub(crate) struct Monitor {
+    history: Rc<RefCell<Option<History>>>,
+    sampler: Option<Sampler>,
+    process: VecDeque<Process>,
+    next: f64,
+    snapshot: Snapshot,
+}
+
+impl Monitor {
+    pub(crate) fn observer(&self) -> impl Fn(&FrameEncoded) + use<> {
+        let history = self.history.clone();
+        move |event| {
+            let mut slot = history.borrow_mut();
+            let Some(h) = slot.as_mut() else { return };
+            if h.paused || event.outcome() != FrameOutcome::Drawn {
+                return;
+            }
+            if let Some(hz) = event.refresh_hz().filter(|hz| *hz > 0.) {
+                h.budget = Some(1000. / hz);
+            }
+            if let (Some(update), Some(encode)) = (event.update_ms(), event.encode_ms()) {
+                if h.frames.len() == FRAMES {
+                    h.frames.pop_front();
+                }
+                h.frames.push_back(Frame {
+                    at: event.at(),
+                    update,
+                    encode,
+                });
+            }
+        }
+    }
+
+    pub(crate) fn close(&mut self) {
+        self.history.take();
+        self.sampler = None;
+        self.process.clear();
+        self.snapshot = Snapshot::default();
+    }
+
+    pub(crate) fn toggle(&mut self, tx: &mut Tx) {
+        if self.history.borrow().is_some() {
+            self.close();
+        } else {
+            self.history.replace(Some(History::default()));
+            self.resume(tx);
+        }
+    }
+
+    fn resume(&mut self, tx: &mut Tx) {
+        self.sampler = Some(sample_process());
+        self.next = tx.clock() + 0.25;
+        tx.wake_at(self.next);
+    }
+
+    fn pause(&mut self, tx: &mut Tx) {
+        let paused = self.sampler.take().is_some();
+        if let Some(h) = self.history.borrow_mut().as_mut() {
+            h.paused = paused;
+            self.snapshot = Snapshot::new(h, Instant::now());
+        }
+        if !paused {
+            self.resume(tx);
+        }
+    }
+
+    pub(crate) fn poll(&mut self, now: f64, tx: &mut Tx) -> bool {
+        let Some(sampler) = &self.sampler else {
+            return false;
+        };
+        if now < self.next {
+            return false;
+        }
+        for sample in sampler.readings.try_iter() {
+            if self.process.len() == SECONDS {
+                self.process.pop_front();
+            }
+            self.process.push_back(sample);
+        }
+        if let Some(h) = self.history.borrow().as_ref() {
+            self.snapshot = Snapshot::new(h, Instant::now());
+        }
+        self.next = now + 0.25;
+        tx.wake_at(self.next);
+        true
+    }
+
+    pub(crate) fn preview(&mut self) {
+        let now = Instant::now();
+        let mut h = History {
+            paused: true,
+            budget: Some(1000. / 120.),
+            ..Default::default()
+        };
+        for i in 0..240 {
+            h.frames.push_back(Frame {
+                at: now - Duration::from_secs_f64((239 - i) as f64 / 120.),
+                update: if i == 172 {
+                    17.
+                } else {
+                    1. + (i * 13 % 31) as f64 / 10.
+                },
+                encode: 1.2,
+            });
+        }
+        for i in 0..SECONDS {
+            self.process.push_back(Process {
+                cpu: Some(10. + (i * 7 % 13) as f64),
+                rss: Some(315. + i as f64 * 0.7 + (i % 9) as f64),
+            });
+        }
+        self.snapshot = Snapshot::new(&h, now);
+        self.history.replace(Some(h));
+    }
+}
+
+#[derive(Default)]
+struct Snapshot {
+    fps: usize,
+    seconds: f64,
+    count: usize,
+    budget: Option<f64>,
+    percentiles: [Option<f64>; 3],
+    average: [Option<f64>; 2],
+    spike: [Option<f64>; 2],
+    bars: Vec<f64>,
+}
+
+impl Snapshot {
+    fn new(h: &History, now: Instant) -> Self {
+        let n = h.frames.len();
+        let mut out = Self {
+            count: n,
+            budget: h.budget,
+            ..Default::default()
+        };
+        let Some(first) = h.frames.front() else {
+            return out;
+        };
+        out.seconds = now.saturating_duration_since(first.at).as_secs_f64();
+        let mut work = Vec::with_capacity(n);
+        let mut peak = first;
+        let mut update = 0.;
+        let mut encode = 0.;
+        for f in &h.frames {
+            if now.saturating_duration_since(f.at) < Duration::from_secs(1) {
+                out.fps += 1;
+            }
+            update += f.update;
+            encode += f.encode;
+            if f.work() > peak.work() {
+                peak = f;
+            }
+            work.push(f.work());
+        }
+        out.average = [Some(update / n as f64), Some(encode / n as f64)];
+        out.spike = [Some(peak.update), Some(peak.encode)];
+        // Preserve single-frame spikes even when hundreds of frames share the plot.
+        out.bars = work
+            .chunks(n.div_ceil(64))
+            .map(|chunk| chunk.iter().copied().fold(0., f64::max))
+            .collect();
+        work.sort_unstable_by(f64::total_cmp);
+        out.percentiles = [50, 95, 99].map(|p| Some(work[(p * n).div_ceil(100) - 1]));
+        out
+    }
+}
+
+#[cfg(test)]
+mod tests;
+
+fn number(value: Option<f64>) -> String {
+    value.map_or_else(|| "—".into(), |v| format!("{v:.1}"))
+}
+
+impl Monitor {
+    fn summary(&self) -> String {
+        let snap = &self.snapshot;
+        let p = self.process.back().copied().unwrap_or_default();
+        let [a, b, c] = snap.percentiles.map(number);
+        let [u, e] = snap.average.map(number);
+        let [su, se] = snap.spike.map(number);
+        format!(
+            "Caelum · {} drawn frames over {:.2} s · {} FPS (last second)\nCPU frame work (ms): p50 {a}, p95 {b}, p99 {c}, budget {}\nUpdate / encode (ms): mean {u} / {e}, worst frame {su} / {se}\nProcess CPU {}% (100% per core), RSS {} MiB",
+            snap.count,
+            snap.seconds,
+            snap.fps,
+            number(snap.budget),
+            number(p.cpu),
+            number(p.rss)
+        )
+    }
+}
+
+fn plot(values: &[f64], budget: Option<f64>, height: f32, k: &Kit) -> El {
+    let max = values
+        .iter()
+        .copied()
+        .fold(budget.unwrap_or(0.) * 1.2, f64::max);
+    let scale = |v: f64| height * (v / max.max(0.1)) as f32;
+    let width = values.len().max(12) as f32 * 4.;
+    let mut shape = rune::Shape::new().view_box(width, height);
+    for (i, &v) in values.iter().rev().enumerate() {
+        let ink = if budget.is_some_and(|b| v > b) {
+            k.c.warning.fg
+        } else {
+            k.c.text_accent
+        };
+        let x = width - (i + 1) as f32 * 4.;
+        let top = height - scale(v).max(1.);
+        shape = shape.fill(
+            [[x, top], [x + 3., top], [x + 3., height], [x, height]],
+            k.alpha(ink, 0.8),
+        );
+    }
+    if let Some(b) = budget {
+        let y = height - scale(b);
+        shape = shape.fill(
+            [[0., y], [width, y], [width, y + 1.], [0., y + 1.]],
+            k.c.text_muted,
+        );
+    }
+    rune::canvas(shape).w_full().h(height).a11y_hidden()
+}
+
+pub(crate) fn view(s: &Workspace, k: &Kit, width: f32) -> Option<El> {
+    let m = &s.performance;
+    let paused = m.history.borrow().as_ref()?.paused;
+    let snap = &m.snapshot;
+    let process = m.process.back().copied().unwrap_or_default();
+    let compact = width < 1120.;
+    let [p50, p95, p99] = snap.percentiles.map(number);
+    let label = |value: String| ui::metadata(value, k).color(k.c.text_base);
+    let frame = col()
+        .w(0.)
+        .grow(1.)
+        .gap(4.)
+        .child(label(format!(
+            "{} FPS   p50 {p50}   p95 {p95}   p99 {p99} ms",
+            snap.fps
+        )))
+        .child(plot(
+            &snap.bars,
+            snap.budget,
+            if compact { 20. } else { 42. },
+            k,
+        ))
+        .children((!compact).then(|| {
+            ui::metadata(
+                format!(
+                    "CPU frame work · {} ms budget · {} ms peak",
+                    number(snap.budget),
+                    number(snap.bars.iter().copied().reduce(f64::max))
+                ),
+                k,
+            )
+        }));
+    let stages = || {
+        let mut panel = col()
+            .w(248.)
+            .gap(5.)
+            .child(ui::metadata("Stages (ms)      Mean     Spike", k));
+        for (i, name) in ["Update", "Encode"].iter().enumerate() {
+            let ratio = snap.spike[i].unwrap_or_default()
+                / snap.spike.iter().flatten().sum::<f64>().max(0.01);
+            panel = panel.child(
+                row()
+                    .items_center()
+                    .gap(8.)
+                    .child(label(name.to_string()).w(54.))
+                    .child(
+                        el().w(54.)
+                            .h(4.)
+                            .fill(ui::tonal_fill(k))
+                            .child(el().w(54. * ratio as f32).h(4.).fill(k.c.text_accent)),
+                    )
+                    .child(label(format!(
+                        "{:>6}  {:>7}",
+                        number(snap.average[i]),
+                        number(snap.spike[i])
+                    ))),
+            );
+        }
+        panel
+    };
+    let resource = |title, values: Vec<f64>, width, caption: &str| {
+        col()
+            .w(width)
+            .gap(4.)
+            .child(label(title))
+            .child(plot(&values, None, if compact { 20. } else { 42. }, k))
+            .children((!compact).then(|| ui::metadata(caption, k)))
+    };
+    let mut memory: Vec<_> = m.process.iter().filter_map(|p| p.rss).collect();
+    let floor = memory.iter().copied().reduce(f64::min);
+    for value in &mut memory {
+        *value -= floor.unwrap_or_default();
+    }
+    let resources = row()
+        .gap(12.)
+        .child(resource(
+            format!("CPU {}%", number(process.cpu)),
+            m.process.iter().filter_map(|p| p.cpu).collect(),
+            90.,
+            "100% / core",
+        ))
+        .child(resource(
+            format!("RSS {} MiB", number(process.rss)),
+            memory,
+            136.,
+            &format!("Min {} MiB", number(floor)),
+        ));
+    let controls = row()
+        .items_center()
+        .child(
+            ui::Button::new(if paused { "Resume" } else { "Pause" })
+                .on_press_tx(|s: &mut Workspace, tx| s.performance.pause(tx))
+                .build(k)
+                .key("perf-pause"),
+        )
+        .child(
+            quiet_button(&ui::REFRESH, "Reset performance monitor")
+                .on_press_tx(move |s: &mut Workspace, tx| {
+                    s.performance.close();
+                    if paused {
+                        s.performance.history.replace(Some(History {
+                            paused,
+                            ..Default::default()
+                        }));
+                    } else {
+                        s.performance.toggle(tx);
+                    }
+                })
+                .build(k)
+                .key("perf-reset"),
+        )
+        .child(
+            copy_feedback::button(s, "perf-copy", "Copy performance snapshot")
+                .on_press_tx(|s: &mut Workspace, tx| {
+                    copy_feedback::text(s, tx, "perf-copy", s.performance.summary())
+                })
+                .build(k)
+                .key("perf-copy"),
+        )
+        .child(
+            quiet_button(&glyphs::CLOSE, "Close performance monitor")
+                .on_press(|s: &mut Workspace| s.performance.close())
+                .build(k)
+                .key("perf-close"),
+        );
+    Some(
+        col()
+            .key("performance-monitor")
+            .w_full()
+            .fill(k.c.layer_01)
+            .child(ui::divider(k))
+            .child(
+                row()
+                    .w_full()
+                    .items_center()
+                    .padding(12.)
+                    .gap(16.)
+                    .child(frame)
+                    .children((!compact).then(stages))
+                    .child(resources)
+                    .child(controls),
+            ),
+    )
+}
