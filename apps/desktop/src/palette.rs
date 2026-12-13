@@ -125,6 +125,7 @@ enum Action {
     Checkpoints,
     Usage,
     Stats,
+    Performance,
     ProviderSessions,
     Fork,
     Rename,
@@ -331,6 +332,13 @@ fn commands(s: &Workspace, entries: &mut Vec<Entry>) {
         None,
         "tokens cost metrics stats",
         Action::Stats,
+    ));
+    entries.push(Entry::cmd(
+        "Toggle performance monitor",
+        "Frame time, CPU and memory",
+        None,
+        "perf fps rendering frame time cpu memory rss",
+        Action::Performance,
     ));
     if crate::models::can_open_composer(l) {
         entries.push(Entry::cmd(

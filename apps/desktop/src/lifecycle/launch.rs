@@ -61,11 +61,15 @@ pub(crate) fn run() {
             .font_smoothing(rune::FontSmoothing::Off)
             .on_frame_drawn(live::frame_drawn),
     );
-    let app = if caelum_core::diagnostics::enabled() {
-        app.on_frame_encoded(latency::encoded)
-    } else {
-        app
-    };
+    let monitor = crate::performance::Monitor::default();
+    let observe = monitor.observer();
+    let tracing = caelum_core::diagnostics::enabled();
+    let app = app.on_frame_encoded(move |frame| {
+        if tracing {
+            latency::encoded(frame);
+        }
+        observe(frame);
+    });
     let handle = app.handle();
     let production = !fixtures && !evaluation && !design && latency_workload.is_none();
     #[cfg(target_os = "linux")]
@@ -99,6 +103,7 @@ pub(crate) fn run() {
             live.updates.restart = restart_slot;
         }
         state.handle = Some(handle);
+        state.performance = monitor;
         state
     })
     .args(args)

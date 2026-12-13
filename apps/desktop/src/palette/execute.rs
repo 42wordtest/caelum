@@ -62,6 +62,7 @@ pub(super) fn execute(s: &mut Workspace, tx: &mut Tx, action: Action) {
             }
         }
         Action::Stats => crate::commands::open_stats(s),
+        Action::Performance => s.performance.toggle(tx),
         Action::ProviderSessions => {
             if let Some(index) = crate::split::composer_target(live(s)).or(live(s).app.selected) {
                 crate::commands::sessions::open_history(s, index, tx);

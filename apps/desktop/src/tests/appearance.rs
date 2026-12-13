@@ -24,6 +24,31 @@ fn choose_palette(rt: &mut Runtime<Workspace>, query: &str) {
 }
 
 #[test]
+fn performance_monitor_docks_below_the_draft_and_copies_only_metrics() {
+    for size in [(800., 620.), (1280., 1000.)] {
+        let mut rt = design_runtime("messages", size);
+        let clipboard = rune::clipboard::memory();
+        rt.use_clipboard(&clipboard);
+        assert!(rt.find("performance-monitor").is_none());
+        choose_palette(&mut rt, "Toggle performance monitor");
+        let dock = element(&rt, "performance-monitor").rect;
+        let draft = element(&rt, "live-draft-0").rect;
+        assert!(draft[1] + draft[3] <= dock[1]);
+        assert!((dock[1] + dock[3] - size.1).abs() < 1.);
+        fill(&mut rt, "live-draft-0", "private draft");
+        click(&mut rt, "perf-pause");
+        click(&mut rt, "perf-copy");
+        let snapshot = clipboard.text().unwrap();
+        assert!(snapshot.contains("RSS") && snapshot.contains("p99"));
+        assert!(!snapshot.contains("private draft"));
+        click(&mut rt, "perf-reset");
+        click(&mut rt, "perf-pause");
+        click(&mut rt, "perf-close");
+        assert!(rt.find("performance-monitor").is_none());
+    }
+}
+
+#[test]
 fn default_submit_is_monochrome_and_contrast_moves_tokens_in_both_modes() {
     let luminance = |color: rune::Color| {
         let linear = |value: f32| {

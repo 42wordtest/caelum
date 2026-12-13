@@ -398,6 +398,7 @@ pub(crate) const SCENES: &[Scene] = &[
     ("vercel-timeline", |s| scene(s, "vercel-timeline")),
     ("usage", |s| scene(s, "usage")),
     ("stats", |s| scene(s, "stats")),
+    ("performance", |s| s.performance.preview()),
     ("stats-empty", |s| scene(s, "stats-empty")),
     ("stats-loading", |s| scene(s, "stats-loading")),
     ("stats-error", |s| scene(s, "stats-error")),
