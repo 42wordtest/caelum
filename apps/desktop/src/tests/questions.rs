@@ -318,7 +318,7 @@ fn question_choices_take_keyboard_focus_and_escape_dismisses_only_the_question()
 #[test]
 fn long_question_forms_scroll_inside_the_dock_and_keep_actions_visible() {
     for theme in ["light", "dark"] {
-        for size in [(800.0, 620.0), (1280.0, 1000.0)] {
+        for size in [(704.0, 620.0), (800.0, 620.0), (1280.0, 1000.0)] {
             let mut rt = live_runtime_size(size);
             rt.update(|s, _| {
                 s.inspector.set_open(true);
@@ -331,6 +331,10 @@ fn long_question_forms_scroll_inside_the_dock_and_keep_actions_visible() {
                 json!({"key":"answer","label":"Choose an implementation","type":"string","required":true,"options":(0..24).map(|i| json!({"value":format!("option-{i}"),"label":format!("Option {i}: a detailed answer that should wrap in narrow windows"),"description":"Keep the whole answer readable while leaving space for the conversation."})).collect::<Vec<_>>()}),
             ];
             questions(&mut rt, vec![request]);
+            assert!(
+                !element(&rt, "question-shortcuts").text_cut,
+                "{theme} {size:?}"
+            );
             for key in [
                 "question-composer",
                 "question-actions",
@@ -371,6 +375,14 @@ fn long_question_forms_scroll_inside_the_dock_and_keep_actions_visible() {
                 "{theme} {size:?}: {last:?}; viewport {:?}",
                 element(&rt, "question-fields-0-long")
             );
+            click(&mut rt, "question-submit-long");
+            advance(&mut rt, 0.3);
+            let validation = element(&rt, "question-validation-answer");
+            assert!(
+                validation.visible[3] >= validation.rect[3] - 1.,
+                "{validation:?}"
+            );
+            assert!(rt.find("question-long-answer-0").is_some());
         }
     }
 }

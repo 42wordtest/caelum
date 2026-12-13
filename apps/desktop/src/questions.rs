@@ -319,8 +319,16 @@ fn submit(s: &mut Workspace, prompt: &QuestionPrompt, dismiss: bool, tx: &mut Tx
     let checked = answer(prompt, draft);
     if !dismiss && !checked.errors.is_empty() {
         draft.status = Status::Invalid;
-        if let Some(index) = crate::split::composer_target(l) {
-            tx.scroll_to_y(scroll_key(index, prompt), 0.0);
+        if let Some(index) = crate::split::composer_target(l)
+            && let Some(name) = checked
+                .active
+                .iter()
+                .find(|name| checked.errors.contains_key(*name))
+        {
+            tx.scroll_center_in_instant(
+                scroll_key(index, prompt),
+                format!("question-validation-{name}"),
+            );
         }
         return;
     }
