@@ -61,15 +61,14 @@ pub(crate) fn run() {
             .font_smoothing(rune::FontSmoothing::Off)
             .on_frame_drawn(live::frame_drawn),
     );
-    let monitor = crate::performance::Monitor::default();
-    let observe = monitor.observer();
-    let tracing = caelum_core::diagnostics::enabled();
-    let app = app.on_frame_encoded(move |frame| {
-        if tracing {
-            latency::encoded(frame);
-        }
-        observe(frame);
-    });
+    let mut monitor = crate::performance::Monitor::default();
+    let (gate, observe) = monitor.observer();
+    let app = app.on_frame_observation_when(gate, observe);
+    let app = if caelum_core::diagnostics::enabled() {
+        app.on_frame_encoded(latency::encoded)
+    } else {
+        app
+    };
     let handle = app.handle();
     let production = !fixtures && !evaluation && !design && latency_workload.is_none();
     #[cfg(target_os = "linux")]

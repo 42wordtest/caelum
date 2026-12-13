@@ -8,7 +8,7 @@ use std::{
 };
 
 use crate::{Workspace, copy_feedback, quiet_button, ui};
-use rune::{El, FrameEncoded, FrameOutcome, Tx, col, el, row};
+use rune::{El, FrameGate, FrameObservation, FrameOutcome, Tx, col, el, row};
 use rune_kit::{Kit, glyphs};
 
 const FRAMES: usize = 600;
@@ -17,8 +17,33 @@ const SECONDS: usize = 60;
 // process sampler, while still recording every drawn frame.
 const REFRESH_SECONDS: f64 = 1.;
 
+// Several redraw attempts can occur between two draws. Count a reason only
+// once per interval, even if Rune rejected the same target repeatedly.
+#[derive(Clone, Copy, Default)]
+struct BetweenDraws {
+    stale: bool,
+    submit: bool,
+    target: bool,
+    drain: bool,
+    unchanged: bool,
+    skipped: bool,
+}
+
+impl BetweenDraws {
+    fn gate_skip(&mut self, code: &str) {
+        match code {
+            "skip_stale" => self.stale = true,
+            "skip_submit_gap" => self.submit = true,
+            "skip_target_gap" => self.target = true,
+            "skip_drain" => self.drain = true,
+            _ => {}
+        }
+    }
+}
+
 #[derive(Clone, Copy)]
 struct Frame {
+    before: BetweenDraws,
     at: Instant,
     started: Instant,
     target: Option<Instant>,
@@ -35,6 +60,7 @@ impl Frame {
 
 #[derive(Default)]
 struct History {
+    pending: BetweenDraws,
     frames: VecDeque<Frame>,
     nodes: usize,
     budget: Option<f64>,
@@ -81,6 +107,7 @@ fn sample_process() -> Sampler {
 
 #[derive(Default)]
 pub(crate) struct Monitor {
+    gate: Option<FrameGate>,
     history: Rc<RefCell<Option<History>>>,
     sampler: Option<Sampler>,
     process: VecDeque<Process>,
@@ -89,12 +116,33 @@ pub(crate) struct Monitor {
 }
 
 impl Monitor {
-    pub(crate) fn observer(&self) -> impl Fn(&FrameEncoded) + use<> {
+    pub(crate) fn observer(&mut self) -> (FrameGate, impl Fn(FrameObservation<'_>) + use<>) {
+        let gate = FrameGate::new(false);
+        self.gate = Some(gate.clone());
         let history = self.history.clone();
-        move |event| {
+        (gate, move |observation| {
+            // Ignore Rune's nested stage events without borrowing the history.
+            if !matches!(
+                observation,
+                FrameObservation::GateSkip(_) | FrameObservation::Encoded(_)
+            ) {
+                return;
+            }
             let mut slot = history.borrow_mut();
             let Some(h) = slot.as_mut() else { return };
-            if h.paused || event.outcome() != FrameOutcome::Drawn {
+            if h.paused {
+                return;
+            }
+            if let FrameObservation::GateSkip(code) = observation {
+                h.pending.gate_skip(code.as_str());
+                return;
+            }
+            let FrameObservation::Encoded(event) = observation else {
+                return;
+            };
+            if event.outcome() != FrameOutcome::Drawn {
+                h.pending.unchanged |= event.outcome() == FrameOutcome::Unchanged;
+                h.pending.skipped |= event.outcome() == FrameOutcome::Skipped;
                 return;
             }
             if let Some(hz) = event.refresh_hz().filter(|hz| *hz > 0.) {
@@ -105,6 +153,7 @@ impl Monitor {
                     h.frames.pop_front();
                 }
                 h.frames.push_back(Frame {
+                    before: std::mem::take(&mut h.pending),
                     at: event.at(),
                     started: event.started().unwrap_or(event.at()),
                     target: event.presents_at(),
@@ -113,7 +162,7 @@ impl Monitor {
                     encode,
                 });
             }
-        }
+        })
     }
 
     // Rune calls on_frame_drawn immediately after reporting the encoded frame.
@@ -128,6 +177,9 @@ impl Monitor {
     }
 
     pub(crate) fn close(&mut self) {
+        if let Some(gate) = &self.gate {
+            gate.set_enabled(false);
+        }
         self.history.take();
         self.sampler = None;
         self.process.clear();
@@ -144,6 +196,9 @@ impl Monitor {
     }
 
     fn resume(&mut self, tx: &mut Tx) {
+        if let Some(gate) = &self.gate {
+            gate.set_enabled(true);
+        }
         self.sampler = Some(sample_process());
         self.next = tx.clock() + REFRESH_SECONDS;
         tx.wake_at(self.next);
@@ -151,7 +206,11 @@ impl Monitor {
 
     fn pause(&mut self, tx: &mut Tx) {
         let paused = self.sampler.take().is_some();
+        if let Some(gate) = &self.gate {
+            gate.set_enabled(false);
+        }
         if let Some(h) = self.history.borrow_mut().as_mut() {
+            h.pending = BetweenDraws::default();
             h.paused = paused;
             self.snapshot = Snapshot::new(h, Instant::now());
         }
@@ -191,6 +250,7 @@ impl Monitor {
         for i in 0..240 {
             let at = now - Duration::from_secs_f64((239 - i) as f64 / 120.);
             h.frames.push_back(Frame {
+                before: BetweenDraws::default(),
                 at,
                 started: at,
                 target: Some(at),
@@ -221,6 +281,7 @@ struct Snapshot {
     long_gaps: usize,
     spaced_targets: usize,
     after_overrun: usize,
+    reasons: [usize; 7],
     commits: u64,
     nodes: usize,
     gaps: [Option<f64>; 2],
@@ -272,6 +333,13 @@ impl Snapshot {
                         && gap > 1.5 * ms
                     {
                         out.long_gaps += 1;
+                        let r = f.before;
+                        let reasons =
+                            [r.stale, r.submit, r.target, r.drain, r.unchanged, r.skipped];
+                        for (count, seen) in out.reasons.iter_mut().zip(reasons) {
+                            *count += usize::from(seen);
+                        }
+                        out.reasons[6] += usize::from(!reasons.contains(&true));
                         out.spaced_targets += usize::from(
                             b.saturating_duration_since(a).as_secs_f64() * 1000. > 1.5 * ms,
                         );
@@ -321,11 +389,12 @@ impl Monitor {
         let [u, e] = snap.average.map(number);
         let [su, se] = snap.spike.map(number);
         let [g50, g95] = snap.gaps.map(number);
+        let [stale, submit, target, drain, unchanged, skipped, unknown] = snap.reasons;
         let over = snap
             .budget
             .map_or_else(|| "—".into(), |_| snap.over_budget.to_string());
         format!(
-            "Caelum · {} drawn frames over {:.2} s · {} FPS (last second)\nLast second: frame start gaps (ms) p50 {g50}, p95 {g95} · {} display-link targets · {over} over CPU budget · {} commits between draws · {} layout nodes\nPaced gaps >1.5 refreshes (last second): {} · {} with spaced targets · {} after CPU overrun\nCPU frame work (ms): p50 {a}, p95 {b}, p99 {c}, budget {}\nUpdate / encode (ms): mean {u} / {e}, worst frame {su} / {se}\nProcess CPU {}% (100% per core), RSS {} MiB",
+            "Caelum · {} drawn frames over {:.2} s · {} FPS (last second)\nLast second: frame start gaps (ms) p50 {g50}, p95 {g95} · {} display-link targets · {over} over CPU budget · {} commits between draws · {} layout nodes\nPaced gaps >1.5 refreshes (last second): {} · {} with spaced targets · {} after CPU overrun\nEvents in those gaps (overlap possible): stale {stale}, submit gap {submit}, target gap {target}, drain {drain}, unchanged {unchanged}, skipped {skipped}, none recorded {unknown}\nCPU frame work (ms): p50 {a}, p95 {b}, p99 {c}, budget {}\nUpdate / encode (ms): mean {u} / {e}, worst frame {su} / {se}\nProcess CPU {}% (100% per core), RSS {} MiB",
             snap.count,
             snap.seconds,
             snap.fps,
