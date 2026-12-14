@@ -9,7 +9,7 @@ fn idle_time_affects_fps_but_not_frame_work_or_spike_attribution() {
         h.frames.push_back(Frame {
             seq: i as u64,
             gpu_us: None,
-            damage: None,
+            redraw: None,
             before: BetweenDraws::default(),
             at,
             started: at,
@@ -40,7 +40,11 @@ fn draw_cadence_is_independent_of_cpu_work_and_excludes_older_frames() {
         history.frames.push_back(Frame {
             seq: 1200 - ago,
             gpu_us: None,
-            damage: Some(if ago == 100 { 100 } else { 30 }),
+            redraw: Some(if ago >= 100 {
+                Redraw::Whole("apple tbdr size")
+            } else {
+                Redraw::Partial
+            }),
             before: BetweenDraws::default(),
             started,
             at: started + Duration::from_millis(work),
@@ -69,6 +73,7 @@ fn draw_cadence_is_independent_of_cpu_work_and_excludes_older_frames() {
     assert_eq!((snap.exceeds, snap.timed), (2, 2));
     assert_eq!((snap.long_exceeds, snap.long_timed), (1, 1));
     assert_eq!((snap.partial, snap.gpu_frames), (3, 4));
+    assert_eq!(snap.whole["apple tbdr size"], 1);
     assert_eq!((snap.present_p95, snap.lag_p95), (Some(16.7), Some(8.5)));
     assert_eq!((snap.fps, snap.paced, snap.over_budget), (4, 3, 1));
     assert_eq!(snap.gaps, [Some(8.), Some(33.)]);
