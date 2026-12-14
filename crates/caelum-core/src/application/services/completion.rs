@@ -27,6 +27,9 @@ impl Services {
         let reply = match reply {
             Ok(reply) => reply,
             Err(error) => {
+                if matches!(task, Task::SwitchBranch { .. }) {
+                    self.branch_error_deadlines.insert(task.slot(), None);
+                }
                 self.requests
                     .insert(task.slot(), requests::Slot::Failed(error.clone()));
                 if let Some((url, _)) = task.review() {

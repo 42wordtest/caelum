@@ -136,6 +136,22 @@ impl Services {
         }
     }
 
+    pub fn expire_branch_errors(&mut self, now: f64) -> (bool, Option<f64>) {
+        let mut changed = false;
+        let mut next = None;
+        self.branch_error_deadlines.retain(|slot, deadline| {
+            let remaining = *deadline.get_or_insert(now + 5.0) - now;
+            if remaining <= 0.0 {
+                self.requests.remove(slot);
+                changed = true;
+                return false;
+            }
+            next = Some(remaining.min(next.unwrap_or(remaining)));
+            true
+        });
+        (changed, next)
+    }
+
     pub(super) fn start_slot(&mut self, task: &Task, id: u64) {
         let owner = if let Some((url, head)) = task.review() {
             let key = (task.project().into(), url.into());
@@ -166,8 +182,10 @@ impl Services {
         } else {
             Owner::Independent
         };
+        let slot = task.slot();
+        self.branch_error_deadlines.remove(&slot);
         self.requests
-            .insert(task.slot(), Slot::Running(Request { id, owner }));
+            .insert(slot, Slot::Running(Request { id, owner }));
     }
 
     pub(in crate::application) fn finish_slot(&mut self, task: &Task, id: u64) -> bool {

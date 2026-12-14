@@ -348,6 +348,11 @@ pub fn poll(s: &mut Workspace, now: f64, tx: &mut Tx) -> bool {
         }
         crate::remote::native::ensure_terminal(live);
         let mut changed = live.poll(tx);
+        let (expired, next) = live.app.services.expire_branch_errors(now);
+        changed |= expired;
+        if let Some(seconds) = next {
+            tx.wake_after(Duration::from_secs_f64(seconds));
+        }
         if !live.app.window_background {
             changed |= live.subagents.tick(tick, tx);
         }

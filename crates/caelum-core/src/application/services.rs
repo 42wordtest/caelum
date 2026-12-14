@@ -578,6 +578,7 @@ pub struct Services {
     pub images: BTreeMap<(String, String), String>,
     pub revision: u64,
     requests: HashMap<String, requests::Slot>,
+    branch_error_deadlines: HashMap<String, Option<f64>>,
     pub update: Option<UpdateCheck>,
     pub updater: crate::updates::State,
     pub host: Option<crate::host_stats::HostHistory>,
