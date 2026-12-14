@@ -711,7 +711,7 @@ pub fn scene(state: &mut Workspace, name: &str) {
         return;
     }
     if name == "turn-timing" {
-        return scenes::timed_turn(state);
+        return turns::timed_turn(state);
     }
     if turns::show(state, name) {
         return;

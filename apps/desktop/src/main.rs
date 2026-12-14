@@ -18,6 +18,7 @@ mod live;
 mod media;
 mod merge;
 mod models;
+mod monitor;
 mod notifications;
 mod overview;
 mod palette;
@@ -767,7 +768,7 @@ fn view(s: &Workspace, cx: &mut Cx<Workspace>) -> El {
                 .a11y_hidden()
         }))
         .child(body)
-        .children(performance::view(s, &k, window_width))
+        .children(monitor::view(s, &k, window_width))
         .children(
             s.live
                 .as_ref()

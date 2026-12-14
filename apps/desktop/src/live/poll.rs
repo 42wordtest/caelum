@@ -148,23 +148,29 @@ impl Live {
                 crate::shells::refresh(self, index);
                 changed = true;
             }
-            if self.review_visible()
-                && connected
-                && let Some(key) = self.panels.review.clone()
-            {
+            let review = if self.review_visible() {
+                self.panels.review.clone()
+            } else {
+                crate::monitor::delivery_review(self)
+            };
+            if connected && let Some(key) = review {
                 let now = std::time::Instant::now();
-                match &self.review_refresh {
-                    Some((previous, at))
-                        if previous == &key && now.duration_since(*at).as_secs() >= 30 =>
-                    {
-                        self.app.task(caelum_core::application::Task::Details {
-                            project: key.0.clone(),
-                            url: key.1.clone(),
-                        });
-                        self.review_refresh = Some((key, now));
+                let last = self
+                    .review_refresh
+                    .as_ref()
+                    .filter(|(previous, _)| previous == &key);
+                let due = last.is_some_and(|(_, at)| now.duration_since(*at).as_secs() >= 30);
+                if due || (last.is_none() && !self.review_visible()) {
+                    let task = caelum_core::application::Task::Details {
+                        project: key.0.clone(),
+                        url: key.1.clone(),
+                    };
+                    if !self.app.services.busy(&task) {
+                        self.app.task(task);
                     }
-                    Some((previous, _)) if previous == &key => {}
-                    _ => self.review_refresh = Some((key, now)),
+                }
+                if due || last.is_none() {
+                    self.review_refresh = Some((key, now));
                 }
                 tx.wake_after(std::time::Duration::from_secs(30));
             } else {

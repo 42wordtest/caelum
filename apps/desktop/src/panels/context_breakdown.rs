@@ -631,7 +631,7 @@ fn resolved_model(s: &Workspace, index: usize) -> Option<&caelum_protocol::Provi
         .and_then(|c| c.models.iter().find(|m| Some(&m.id) == target))
 }
 
-fn resolved_limit(s: &Workspace, index: usize) -> Option<u64> {
+pub(crate) fn resolved_limit(s: &Workspace, index: usize) -> Option<u64> {
     let l = live(s);
     let session = &l.app.sessions[index];
     session
@@ -668,7 +668,7 @@ fn category_color(category: ContextCategory, k: &Kit) -> Color {
     }
 }
 
-fn compact_tokens(n: u64) -> String {
+pub(crate) fn compact_tokens(n: u64) -> String {
     if n >= 1_000_000 {
         format!("{:.1}M", n as f64 / 1_000_000.0)
     } else if n >= 1_000 {

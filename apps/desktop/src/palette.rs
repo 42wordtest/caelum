@@ -4,6 +4,7 @@ pub(crate) mod destinations;
 mod entry;
 mod execute;
 mod inspector;
+mod monitor;
 mod projects;
 mod sessions;
 mod splits;
@@ -125,7 +126,7 @@ enum Action {
     Checkpoints,
     Usage,
     Stats,
-    Performance,
+    Monitor(Option<caelum_core::application::MonitorKind>),
     ProviderSessions,
     Fork,
     Rename,
@@ -334,13 +335,7 @@ fn commands(s: &Workspace, entries: &mut Vec<Entry>) {
         "tokens cost metrics stats",
         Action::Stats,
     ));
-    entries.push(Entry::cmd(
-        "Toggle performance monitor",
-        "Frame time, CPU and memory",
-        None,
-        "perf fps rendering frame time cpu memory rss",
-        Action::Performance,
-    ));
+    monitor::commands(entries);
     if crate::models::can_open_composer(l) {
         entries.push(Entry::cmd(
             "Choose model",

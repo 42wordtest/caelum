@@ -19,6 +19,7 @@ mod turns;
 use meter::Meter;
 pub(crate) use turns::boat;
 pub(crate) use turns::Tracking;
+pub use turns::TurnUsage;
 
 type Report = (OpenCodeStats, Vec<OpenCodeStatsProject>);
 
