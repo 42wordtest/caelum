@@ -51,8 +51,10 @@ pub fn view(s: &Workspace, k: &Kit, reduced_motion: bool, layers: &mut Vec<El>) 
         .as_ref()
         .is_none_or(|artwork| artwork.id == super::backgrounds::DEFAULT);
     let background = background.children(
-        (is_default && k.dark && l.panels.overlay().is_none())
-            .then(|| super::art::view(reduced_motion)),
+        (is_default
+            && k.dark
+            && (l.panels.overlay().is_none() || crate::palette::destinations::picker_shown(l)))
+        .then(|| super::art::view(reduced_motion)),
     );
     let content = col()
         .key("home-content")
@@ -62,7 +64,13 @@ pub fn view(s: &Workspace, k: &Kit, reduced_motion: bool, layers: &mut Vec<El>) 
         .gap(if compact { 14.0 } else { 18.0 })
         .items_center()
         .child(wordmark(k, if compact { 0.4 } else { 0.5 }).key("home-wordmark"))
-        .child(composer(s, k, layers))
+        .child(
+            col()
+                .w_full()
+                .gap(6.)
+                .child(composer(s, k, layers))
+                .child(destination(s, k)),
+        )
         .children(crate::starters::home(s, k))
         .children(
             l.app
@@ -273,7 +281,6 @@ fn composer(s: &Workspace, k: &Kit, layers: &mut Vec<El>) -> El {
         .label("Start a new session")
         .w_full()
         .gap(6.0)
-        .child(destination(s, k))
         .children(
             (l.app.home.attaching > 0 || !l.app.home.draft.attachments.is_empty())
                 .then(|| attachments::view(s, k)),

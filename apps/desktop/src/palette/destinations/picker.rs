@@ -105,7 +105,13 @@ pub(crate) fn overlay(s: &Workspace, k: &Kit, layers: &mut Vec<El>) -> bool {
         let width = rect[2].clamp(PICKER_WIDTH, 420.0);
         let below = shell.map_or(800.0, |shell| shell[3]) - rect[1] - rect[3] - 20.0;
         let above = rect[1] - 20.0;
-        let max_list = (below.max(above) - 53.0).clamp(96.0, 360.0);
+        // Keep the Home draft visible when a long list can scroll below it.
+        let space = if anchor == "home-destination-trigger" && below >= 149.0 {
+            below
+        } else {
+            below.max(above)
+        };
+        let max_list = (space - 53.0).clamp(96.0, 360.0);
         ui::popup(
             "project-picker",
             anchor,
