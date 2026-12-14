@@ -214,8 +214,9 @@ as **Running cargo test --workspace**, and elapsed time when available.
 If the action doesn’t fit, hover over it to read the rest.
 Click anywhere on the [group row](design/previews/rune-dark-work-fold-live-hover.png)
 or focus it and press Space to [see each step](design/previews/rune-light-work-fold-expanded.png),
-including live output. Failed and interrupted calls, background commands and
-subagents stay separate.
+including live output. [Failed calls and retries](design/previews/rune-dark-work-fold-failed-small.png)
+stay in the same group. Interrupted calls, background commands and subagents
+stay separate.
 
 To [show every step inline](design/previews/rune-light-work-fold-off.png), turn
 off **Group tool calls and thoughts** in [Settings → Appearance](design/previews/rune-dark-settings.png).
@@ -223,8 +224,8 @@ Caelum remembers this choice across local, SSH and VM conversations.
 
 Each step shows its status and timing. Active labels use a quiet left-to-right
 shimmer. The heading shows the command, filename or query. Successful commands show a tick.
-[Multiline commands](design/previews/rune-dark-work-fold-exit-small.png) show a
-short invocation and elapsed time. [Failed steps](design/previews/rune-dark-work-fold-failed-small.png)
+[Multiline commands](design/previews/rune-dark-work-fold-exit-peaceful-small.png) show a
+short invocation and elapsed time. Failed steps
 show **Failed** and the exit code when available. Caelum hides diagnostics meant
 for the model. Expand a step to inspect or copy its command, errors and output.
 Expanded results use a flat, lightly ruled
