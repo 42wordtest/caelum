@@ -50,7 +50,7 @@ pub fn disclosure(
         .on_key(move |s: &mut Workspace, ev, _| {
             ev.key == rune::Key::Escape && live_mut(s).panels.expanded_timings.remove(&close_target)
         })
-        .on_press_tx(move |s: &mut Workspace, tx| {
+        .on_press(move |s: &mut Workspace, tx: &mut rune::Tx| {
             let l = live_mut(s);
             if let (Some(row), Some(viewport)) = (
                 rune::memo::window_layout(&key),

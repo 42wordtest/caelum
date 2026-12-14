@@ -37,11 +37,11 @@ impl Choices {
                     let actions = list.clone();
                     let index = start + i;
                     let active = list.active.map(|i| list.items[i].key.as_str());
-                    list.items[index]
-                        .view(active, &kit)
-                        .on_press_tx(move |s, tx| {
+                    list.items[index].view(active, &kit).on_press(
+                        move |s: &mut Workspace, tx: &mut rune::Tx| {
                             actions.items[index].activate(s, tx, &actions.owner, actions.kind)
-                        })
+                        },
+                    )
                 },
             )
     }

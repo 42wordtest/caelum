@@ -17,6 +17,12 @@ impl Live {
         self.app.conversation_hidden =
             self.panels.screen != crate::panels::Screen::Conversation || self.base_obscured();
         let mut changed = self.media.poll() | self.diagrams.poll() | routes_changed;
+        let commit = rune::commit_generation();
+        if self.last_image_commit != commit {
+            self.last_image_commit = commit;
+            self.media.trim(commit);
+            self.diagrams.trim(commit);
+        }
         changed |= self.tabs.poll_preview();
         changed |= crate::home::sync(self, tx);
         let sync_text = |dst: &mut String, src: &str| {
@@ -217,7 +223,7 @@ impl Live {
         // A change of column can reflow every message. Park only outgoing
         // transcripts; an unchanged neighbour must remain free to scroll.
         if self.last_secondary != secondary || self.last_selected != self.app.selected {
-            for mark in self.reading_anchor.take() {
+            for mark in self.take_reading_anchors() {
                 let owner = if mark.prefix == "split" {
                     secondary
                 } else {

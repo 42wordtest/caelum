@@ -698,7 +698,7 @@ pub fn view(s: &Workspace, k: &Kit) -> El {
             .focusable(true)
             .focus_selected(selected)
             .focus_ring(1.5, 0.0, k.c.border_focus)
-            .on_press_tx(move |s: &mut Workspace, tx: &mut Tx| execute(s, tx, action.clone()));
+            .on_press(move |s: &mut Workspace, tx: &mut Tx| execute(s, tx, action.clone()));
         list = list.child(row_el);
     }
 

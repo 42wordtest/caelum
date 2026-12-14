@@ -74,6 +74,25 @@ fn assert_accounting(cache: &Cache) {
 }
 
 #[test]
+fn trimming_reclaims_offscreen_rasters_without_evicting_the_current_view() {
+    let f = fixture(
+        Arc::new(|_, _| Some(solid(8, 8))),
+        none_plans(),
+        limits(4, 4096, 4),
+    );
+    let color = palette(false);
+    for (name, commit) in [("old", 1), ("recent", 2), ("visible", 3)] {
+        f.cache.image_at(name, color, commit);
+        f.cache.settle();
+    }
+    f.cache.trim(3, 0);
+    assert_accounting(&f.cache);
+    let state = f.cache.inner.lock();
+    assert_eq!(state.entries.len(), 2);
+    assert!(!state.entries.contains_key(&Key::image("old", color)));
+}
+
+#[test]
 fn identical_requests_share_one_render_and_one_wake() {
     let calls = Arc::new(AtomicUsize::new(0));
     let counted = calls.clone();

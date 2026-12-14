@@ -47,7 +47,7 @@ pub(crate) fn prompt(
         let reveal = s.copy_feedback.is_active(&key, s.clock)
             || live.focus_key.as_ref().is_some_and(|k| k.ends_with(&key));
         let copy = copy_feedback::button(s, &key, "Copy message")
-            .on_press_tx(move |s: &mut Workspace, tx| {
+            .on_press(move |s: &mut Workspace, tx: &mut rune::Tx| {
                 copy_feedback::text(s, tx, feedback_key.clone(), source.clone());
             })
             .build(k)

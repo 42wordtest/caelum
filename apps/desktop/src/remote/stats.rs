@@ -223,10 +223,10 @@ fn ssh_details(s: &Workspace, k: &Kit, id: &str, c: &Checkout, machine_id: &str)
     let path = c.root.as_deref().unwrap_or(&c.source.repository);
     let copy_key = crate::code_view::source_key(id, "ssh-copy-root");
     let copy = crate::copy_feedback::button(s, &copy_key, "Copy checkout path")
-        .on_press_tx({
+        .on_press({
             let key = copy_key.clone();
             let path = path.to_owned();
-            move |s: &mut Workspace, tx| {
+            move |s: &mut Workspace, tx: &mut rune::Tx| {
                 crate::copy_feedback::text(s, tx, key.clone(), path.clone())
             }
         })

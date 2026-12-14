@@ -1,6 +1,6 @@
 """Content-free scrolling observations from the fixed-deadline native replay."""
 
-from collections import defaultdict
+from collections import Counter, defaultdict
 
 from latency import distribution
 
@@ -9,9 +9,23 @@ def summarize_scroll(records):
     positions = defaultdict(dict)
     frames = defaultdict(dict)
     interactions = defaultdict(dict)
+    gates = []
+    surfaces = []
     for row in records:
         kind, phase = row.get("kind"), row.get("phase")
-        if kind == "scroll":
+        if kind == "display":
+            if row["label"] == "gate":
+                gates.append(row)
+            elif row["label"] == "surface":
+                surfaces.append(row)
+            elif row["label"] == "presented":
+                # Completion may arrive during the next phase. Join by frame sequence.
+                frame = frames[row["id"]]
+                if phase == "interval":
+                    frame["interval"] = row["value"] / 1000
+                elif phase in ("early", "late"):
+                    frame["lag"] = row["value"] / (-1000 if phase == "early" else 1000)
+        elif kind == "scroll":
             sample = positions[row["id"]]
             sample[phase] = row["value"]
             sample["at_us"] = max(sample.get("at_us", row["at_us"]), row["at_us"])
@@ -36,8 +50,11 @@ def summarize_scroll(records):
             continue
         start, end = min(a["begin"] for a in complete), max(a["drawn"] for a in complete)
         shown = [s for s in samples if start <= s["at_us"] <= end and low <= s["step"] < high]
-        cpu = [f["update"] + f["encode"] for f in frames.values()
-               if start <= f["at_us"] <= end and {"update", "encode"} <= f.keys()]
+        active = [f for f in frames.values() if "at_us" in f and start <= f["at_us"] <= end]
+        cpu = [f["update"] + f["encode"] for f in active if {"update", "encode"} <= f.keys()]
+        presented = [f["interval"] for f in active if "interval" in f]
+        surface = max((r for r in surfaces if r["at_us"] <= start),
+                      key=lambda r: r["at_us"], default=None)
         intervals = [(b["at_us"] - a["at_us"]) / 1000 for a, b in zip(shown, shown[1:])]
         offsets = [s["offset_mpt"] / 1000 for s in shown]
         phases[label] = {
@@ -50,6 +67,13 @@ def summarize_scroll(records):
             "offset_change_points": offsets[-1] - offsets[0] if offsets else None,
             "offset_span_points": max(offsets) - min(offsets) if offsets else None,
             "frame_cpu": distribution(cpu),
+            "surface_at_start": ({"mode": surface["phase"], "frame_latency": surface["value"]}
+                                 if surface else None),
+            "presentation_intervals": distribution(presented),
+            "presentation_intervals_over_12_5_ms": (sum(t > 12.5 for t in presented)
+                                                    if presented else None),
+            "target_lag": distribution(f["lag"] for f in active if "lag" in f),
+            "gate_events": dict(Counter(r["phase"] for r in gates if start <= r["at_us"] <= end)),
             "frame_cpu_over_8_33_ms": sum(t > 1000 / 120 for t in cpu),
             "frame_cpu_over_16_67_ms": sum(t > 1000 / 60 for t in cpu),
             "draw_callback_intervals": distribution(intervals),

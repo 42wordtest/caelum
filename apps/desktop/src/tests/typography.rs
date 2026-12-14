@@ -47,7 +47,9 @@ fn missing_bundled_fonts_keep_native_faces_wrapping_and_monospace_fallbacks() {
     let mono = mono.strip_prefix("'OpenMono Nerd', ").unwrap();
     let _fonts = rune::text::with_families(sans, mono);
     let mut previous = TextSystem::new(&[], ("system-ui", "ui-monospace"));
-    let mut current = TextSystem::new(&[], (sans, mono));
+    let sans = format!("Missing Caelum Sans, {sans}");
+    let mono = format!("Missing Caelum Mono, {mono}");
+    let mut current = TextSystem::new(&[], (&sans, &mono));
     let source = "Keep café drafts **independent**; 日本語 and emoji 🎉. Copy ⌘K. let owner = session.key();";
     let code = source.find("let owner").unwrap();
     let spans = [Span::new(code, source.len()).mono()];
@@ -79,7 +81,9 @@ fn missing_bundled_fonts_keep_native_faces_wrapping_and_monospace_fallbacks() {
                         assert_eq!(a.text_range(), b.text_range(), "{context}");
                         assert!(
                             (a.metrics().advance - b.metrics().advance).abs() < 0.01,
-                            "{context}: line advance"
+                            "{context}: line advance {} vs {}",
+                            a.metrics().advance,
+                            b.metrics().advance
                         );
                         let a: Vec<_> = a.runs().collect();
                         let b: Vec<_> = b.runs().collect();

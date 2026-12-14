@@ -1,8 +1,10 @@
 # Native system-font layout
 
-Caelum names Rune's macOS system-font fallbacks explicitly, in the same order:
-`System Font, '.SF NS', system-ui`. Other platforms retain `system-ui`, and the
-monospace slot retains `ui-monospace`.
+Caelum uses `system-ui` and `ui-monospace` after the bundled fonts. With Rune
+`43cf6115`, explicitly naming `System Font, '.SF NS'` before `system-ui` on
+macOS changed line advances at 2×. The fallback regression now compares missing
+named fonts with the native generic slots. The measurements below describe
+the earlier explicit-family optimization.
 
 In pinned Rune `e5e9ea9`, `TextSystem::primary_font` discards generic CSS families
 when predicting the first font's tracking. With `system-ui` alone, the actual

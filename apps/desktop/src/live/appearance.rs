@@ -21,7 +21,7 @@ impl Live {
         {
             let mut marks = std::mem::take(&mut *self.density_anchor.borrow_mut());
             if marks.is_empty() && self.density_hidden {
-                marks = self.reading_anchor.borrow().clone();
+                marks = self.take_reading_anchors();
             }
             for mark in marks {
                 self.park_reading(mark);
@@ -74,7 +74,7 @@ impl Live {
         // Full-window Settings unmounts the transcripts before density changes. The last
         // visible transcript frame's anchors are the only readable position then.
         let marks = if current.is_empty() && self.density_hidden {
-            self.reading_anchor.borrow().clone()
+            self.take_reading_anchors()
         } else {
             current
         };
