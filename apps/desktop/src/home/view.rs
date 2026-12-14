@@ -63,8 +63,14 @@ pub fn view(s: &Workspace, k: &Kit, reduced_motion: bool, layers: &mut Vec<El>) 
         .px(if size[2] < 540.0 { 20.0 } else { 24.0 })
         .gap(if compact { 14.0 } else { 18.0 })
         .items_center()
-        .child(wordmark(k, if compact { 0.4 } else { 0.5 }).key("home-wordmark"))
-        .child(row().w_full().justify_center().child(destination(s, k)))
+        .child(
+            col()
+                .w_full()
+                .items_center()
+                .gap(if compact { 6. } else { 8. })
+                .child(wordmark(k, if compact { 0.4 } else { 0.5 }).key("home-wordmark"))
+                .child(row().w_full().justify_center().child(destination(s, k))),
+        )
         .child(composer(s, k, layers))
         .children(crate::starters::home(s, k))
         .children(
@@ -154,19 +160,26 @@ fn destination(s: &Workspace, k: &Kit) -> El {
     .help(path.unwrap_or("General · Choose a project"))
     .expanded(open)
     .on_press(super::destination_picker)
-    .children(available.then(|| text("Working in").font(k.ty.ui).color(k.c.text_base)))
+    .children(available.then(|| text("Working in").font(k.ty.body).color(k.c.text_muted)))
     .child(
         text(name)
-            .font(k.ty.ui_medium)
+            .font(k.ty.body_medium)
             .color(k.c.text_base)
             .min_w(0.)
             .shrink()
             .truncate_middle(),
     )
     .child(
-        icon(&glyphs::CHEVRON_DOWN, 14.)
-            .color(k.c.icon_base)
-            .a11y_hidden(),
+        icon(
+            if open {
+                &glyphs::CHEVRON_UP
+            } else {
+                &glyphs::CHEVRON_DOWN
+            },
+            16.,
+        )
+        .color(k.c.icon_base)
+        .a11y_hidden(),
     )
 }
 
