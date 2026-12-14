@@ -33,6 +33,9 @@ class ScrollbackTests(unittest.TestCase):
             row("display", "skip_drain", 9_610_000, label="gate", value=1),
             row("display", "apple tbdr size", 9_610_000, ident=959, label="damage", value=100),
             row("display", "partial", 9_610_000, ident=960, label="damage", value=100),
+            row("display", "gpu", 9_610_000, ident=959, label="submission", value=3400),
+            row("display", "overdue", 9_590_000, ident=959, label="submission", value=500),
+            row("display", "lead", 9_610_000, ident=960, label="submission", value=4800),
         ]
         phases = summarize_scroll(records[::-1])["phases"]
         up, down = phases["scroll_up"], phases["scroll_down"]
@@ -44,6 +47,10 @@ class ScrollbackTests(unittest.TestCase):
         self.assertEqual(down["gate_events"], {"skip_drain": 1})
         self.assertEqual(up["redraws"], {"apple tbdr size": 1})
         self.assertEqual(down["redraws"], {"partial": 1})
+        self.assertEqual(up["gpu_work"]["p50_ms"], 3.4)
+        self.assertEqual(up["submit_to_target"]["p50_ms"], -0.5)
+        self.assertEqual(down["submit_to_target"]["p50_ms"], 4.8)
+        self.assertIsNone(down["gpu_work"])
 
     def test_active_phases_exclude_launch_and_settling_frames(self):
         records = replay()

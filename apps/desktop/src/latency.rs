@@ -134,10 +134,33 @@ fn finish_replay(handle: rune::AppHandle<Workspace>) {
 pub fn presentation(event: &rune::FrameObservation<'_>) {
     match event {
         rune::FrameObservation::Encoded(frame) if frame.outcome() == rune::FrameOutcome::Drawn => {
+            if let Some(mark) = diagnostics::mark("display", "submission", frame.seq(), 0) {
+                if let Some(target) = frame.presents_at() {
+                    if let Some(lead) = target.checked_duration_since(frame.at()) {
+                        mark.record("lead", lead.as_micros() as u64);
+                    } else {
+                        mark.record("overdue", (frame.at() - target).as_micros() as u64);
+                    }
+                }
+                if let Some(end) = frame.present_returned() {
+                    mark.record(
+                        "present_call",
+                        end.saturating_duration_since(frame.at()).as_micros() as u64,
+                    );
+                }
+                if let Some(us) = frame.gpu_stats().and_then(|gpu| gpu.gpu_us) {
+                    mark.record("gpu", us.into());
+                }
+            }
             if let Some(gpu) = frame.gpu_stats()
                 && let Some(mark) = diagnostics::mark("display", "damage", frame.seq(), 0)
             {
                 mark.record(gpu.whole_why.unwrap_or("partial"), gpu.damage_pct.into());
+            }
+        }
+        rune::FrameObservation::GpuTime(sample) => {
+            if let Some(mark) = diagnostics::mark("display", "submission", sample.seq, 0) {
+                mark.record("gpu", sample.gpu_us.into());
             }
         }
         rune::FrameObservation::PresentedTime(p) => {

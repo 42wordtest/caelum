@@ -39,6 +39,14 @@ the process sampler. An already scheduled wake may still fire once.
   `apple tbdr size` means the window texture exceeds the renderer's retention
   limit. Traced scroll replays always collect detailed pacing data and report
   `redraws` by reason (or `partial`) for each direction.
+- Submit-to-target time is negative when submission missed the target.
+  Lag rises and falls count changes of at least half a refresh between
+  consecutive draws with presentation timing. Matched drains compare the
+  draws immediately before and after a drain. GPU work measures execution,
+  excluding queue waits. GPU margin is submit-to-target time minus GPU
+  work, so the under-1-ms count includes negative margins.
+  Replay `present_call` measures CPU time from
+  submission until present returns, not time to scanout.
 - CPU and resident memory cover the desktop process, sampled once a second
   for up to 60 readings. CPU is relative to one core and can exceed 100%.
   RSS bars show change above the minimum. A dash means unavailable. On macOS,
