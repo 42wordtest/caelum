@@ -88,7 +88,7 @@ pub(crate) fn view(
                 .gap(6.0)
                 .child(
                     quiet_button(&ui::BACK, "Leave Overview")
-                        .on_press_tx(crate::overview::close)
+                        .on_press(crate::overview::close)
                         .build(k)
                         .key("overview-back"),
                 )

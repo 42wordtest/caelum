@@ -188,6 +188,16 @@ fn performance_monitor_docks_below_the_draft_and_copies_only_metrics() {
         let snapshot = clipboard.text().unwrap();
         assert!(snapshot.contains("RSS") && snapshot.contains("p99"));
         assert!(!snapshot.contains("private draft"));
+        #[cfg(target_os = "macos")]
+        {
+            assert!(snapshot.contains("GPU and pacing events: off"));
+            assert!(!snapshot.contains("drain 0"));
+            click(&mut rt, "perf-pause");
+            click(&mut rt, "perf-gpu");
+            click(&mut rt, "perf-pause");
+            click(&mut rt, "perf-copy");
+            assert!(clipboard.text().unwrap().contains("GPU work p95"));
+        }
         click(&mut rt, "perf-reset");
         click(&mut rt, "perf-pause");
         click(&mut rt, "perf-close");

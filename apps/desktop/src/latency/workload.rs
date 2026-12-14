@@ -100,6 +100,6 @@ pub(super) fn run(handle: rune::AppHandle<Workspace>, scenario: Scenario) {
                 }
             });
         }
-        handle.quit();
+        super::finish_replay(handle);
     });
 }

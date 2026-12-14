@@ -403,7 +403,7 @@ fn review_files_view(
                 let target = lookup.clone();
                 let mut item = col().w_full().child(
                     review_file_row(f, links.len(), selected, &kit)
-                        .on_press_tx(move |s: &mut Workspace, tx| {
+                        .on_press(move |s: &mut Workspace, tx: &mut rune::Tx| {
                             if live(s).panels.review.as_ref() == Some(&target) {
                                 files::select(s, &path, tx);
                             }
@@ -488,7 +488,7 @@ fn review_files_view(
     }
     let toggle = quiet_button(&rune_kit::shell::SIDEBAR, "Toggle changed files")
         .expanded(show_nav)
-        .on_press_tx(move |s: &mut Workspace, tx| {
+        .on_press(move |s: &mut Workspace, tx: &mut rune::Tx| {
             if show_nav
                 && (tx.focus_within("review-file-list") || tx.focus_within("review-file-search"))
             {
@@ -608,7 +608,7 @@ fn review_thread_link(thread: &GitHubReviewThread, active: bool, k: &Kit) -> El 
     .focusable(true)
     .focus_selected(active)
     .focus_ring(1.0, 0.0, k.c.border_focus)
-    .on_press_tx(move |s: &mut Workspace, tx| jump_thread(s, &press, tx))
+    .on_press(move |s: &mut Workspace, tx: &mut rune::Tx| jump_thread(s, &press, tx))
     .key(format!("thread-link-{id}"))
 }
 

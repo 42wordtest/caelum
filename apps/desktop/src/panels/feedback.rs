@@ -70,7 +70,7 @@ pub(super) fn comment_view(
         ))
         .child(
             quiet_button(&ui::EXTERNAL, "Open comment on GitHub")
-                .on_press_tx(move |_: &mut Workspace, tx| {
+                .on_press(move |_: &mut Workspace, tx: &mut rune::Tx| {
                     let _ = tx.open_url(&link);
                 })
                 .build(k)
@@ -158,7 +158,7 @@ fn location_row(
         .role("button")
         .focusable(true)
         .focus_ring(1.0, 0.0, k.c.border_focus)
-        .on_press_tx(press)
+        .on_press(press)
 }
 
 pub(super) fn thread_view(

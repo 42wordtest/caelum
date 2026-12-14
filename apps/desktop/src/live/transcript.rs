@@ -93,7 +93,7 @@ pub fn transcript_for(
         &raw_visible,
         rows_hash,
         &live.expanded,
-        live.app.preferences.group_tool_calls,
+        live.app.preferences.group_tool_calls && !peaceful,
     );
     let mut version = DefaultHasher::new();
     fold_version.hash(&mut version);
@@ -127,6 +127,13 @@ pub fn transcript_for(
             super::reading::set_far_from_bottom(s, index, far)
         })
         .on_scroll_offset(move |position| reading.set(position));
+    let frame = super::reading::ScrollFrame::new(index, live.reading_position(index));
+    live.scroll_frames[usize::from(split)].replace(frame.clone());
+    let container = if let Some(frame) = &frame {
+        container.drawn_rect_into(&frame.viewport)
+    } else {
+        container
+    };
     let container = container.child(
         col()
             .key(format!("{prefix}-rows-{index}"))
@@ -192,13 +199,24 @@ pub fn transcript_for(
                     };
                     let body =
                         timeline_row(s, &kit, reduced, padding, prefix, index, density, entries);
-                    if matches!(item, Some(FoldedRow::Step(_))) {
+                    let body = if matches!(item, Some(FoldedRow::Step(_))) {
                         crate::activity::group::nested(body, padding, density, &kit)
                     } else {
                         body
+                    };
+                    let session = &crate::live::live(s).app.sessions[index];
+                    if let Some(frame) = &frame
+                        && let Some(entry) =
+                            item.and_then(|row| session.conversation.entries.get(row.start()))
+                    {
+                        return frame.row(session.transcript_id(entry).into_owned(), body);
                     }
+                    body
                 },
             )
+            // Keep the half-screen buffer used for reading restoration, but
+            // use more of it before committing a new window during a scroll.
+            .virtual_overscan(0.5, 0.1)
             .virtual_rows_version(version.finish())
             .on_visible_rows(move |s: &mut Workspace, range| {
                 let mut mounted = range

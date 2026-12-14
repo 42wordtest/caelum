@@ -2,8 +2,10 @@
   description = "Caelum development environment";
 
   inputs.nixpkgs.url = "github:NixOS/nixpkgs/nixpkgs-26.05-darwin";
+  inputs.rust-overlay.url = "github:oxalica/rust-overlay";
+  inputs.rust-overlay.inputs.nixpkgs.follows = "nixpkgs";
 
-  outputs = { nixpkgs, ... }:
+  outputs = { nixpkgs, rust-overlay, ... }:
     let
       systems = [
         "aarch64-darwin"
@@ -16,7 +18,7 @@
     {
       devShells = forAllSystems (system:
         let
-          pkgs = import nixpkgs { inherit system; };
+          pkgs = import nixpkgs { inherit system; overlays = [ rust-overlay.overlays.default ]; };
           spockSources = {
             aarch64-darwin = {
               url = "https://github.com/leostera/spock/releases/download/v0.13.0/spock-aarch64-apple-darwin.tar.gz";
@@ -61,14 +63,11 @@
         {
           default = pkgs.mkShell {
             packages = with pkgs; [
-              cargo
-              clippy
+              (rust-bin.fromRustupToolchainFile ./rust-toolchain.toml)
               gnumake
               pkg-config
               (python3.withPackages (p: [ p.asyncssh ]))
               rust-analyzer
-              rustc
-              rustfmt
               spock
             ] ++ pkgs.lib.optionals pkgs.stdenv.hostPlatform.isLinux (with pkgs; [
               dbus

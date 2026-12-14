@@ -138,7 +138,7 @@ pub fn context_pill(s: &Workspace, k: &Kit, index: usize, wide: bool) -> Option<
             .expanded(open)
             .focusable(true)
             .focus_ring(1.5, 0.0, k.c.border_focus)
-            .on_press_tx(move |s: &mut Workspace, tx| toggle(s, index, tx)),
+            .on_press(move |s: &mut Workspace, tx: &mut rune::Tx| toggle(s, index, tx)),
     )
 }
 
@@ -194,7 +194,7 @@ pub fn context_meter(s: &Workspace, k: &Kit, index: usize, wide: bool, interacti
     .expanded(open)
     .focusable(true)
     .focus_ring(1.5, 0.0, k.c.border_focus)
-    .on_press_tx(move |s: &mut Workspace, tx| toggle(s, index, tx))
+    .on_press(move |s: &mut Workspace, tx: &mut rune::Tx| toggle(s, index, tx))
 }
 
 pub(super) fn view(s: &Workspace, k: &Kit) -> El {
@@ -500,7 +500,7 @@ fn largest_items_section(index: usize, items: &[ContextItem], k: &Kit) -> El {
             .label(format!("Jump to {}", item.title))
             .focusable(true)
             .focus_ring(1.5, 0.0, k.c.border_focus)
-            .on_press_tx(move |s: &mut Workspace, tx: &mut Tx| {
+            .on_press(move |s: &mut Workspace, tx: &mut Tx| {
                 jump_to_entry(s, index, &entry_id, tx);
             }),
         );

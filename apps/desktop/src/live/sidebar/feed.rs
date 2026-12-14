@@ -1,7 +1,7 @@
 use super::{group, live_mut, search_query};
 use crate::{live::Live, panels::Screen};
 use caelum_core::application::{FeedSession, Provider, Scope, SessionScope, Workspace};
-use std::collections::HashMap;
+use std::{cell::Cell, collections::HashMap};
 
 /// Hold positions, not session data. Activity, renames, additions and removals
 /// still paint while the pointer or arrow keys are traversing the list.
@@ -10,10 +10,12 @@ pub(super) struct Navigation {
     pointer: bool,
     keyboard: bool,
     order: HashMap<FeedSession, (usize, group::Temporal)>,
+    deferred: Cell<bool>,
 }
 
 impl Navigation {
     pub(super) fn reset(&mut self, app: &Workspace, rows: Vec<FeedSession>, now: u64, query: &str) {
+        self.deferred.set(false);
         if !self.pointer && !self.keyboard && query.is_empty() {
             self.order.clear();
             return;
@@ -49,10 +51,15 @@ fn update(l: &mut Live) {
 }
 
 pub(super) fn retain_order(list: rune::El) -> rune::El {
-    list.on_hover_change(|s: &mut crate::Workspace, inside, _| {
+    list.on_hover_change(|s: &mut crate::Workspace, inside, tx| {
         let l = live_mut(s);
         l.feed.navigation.pointer = inside;
         update(l);
+        // A crossing needs no workspace commit unless the feed actually
+        // held back an order or time-group change while the pointer was in it.
+        if inside || !l.feed.navigation.deferred.take() {
+            tx.live_only();
+        }
     })
     .on_focus_within_change(|s: &mut crate::Workspace, inside, _| {
         let l = live_mut(s);
@@ -88,8 +95,17 @@ pub(super) enum Feed {
 impl Feed {
     pub(super) fn ordered_rows(&self, l: &Live) -> Vec<FeedSession> {
         let mut rows = self.rows(&l.app, search_query(&l.panels), l.panels.archived);
-        let order = &l.feed.navigation.order;
-        if !order.is_empty() {
+        let nav = &l.feed.navigation;
+        let order = &nav.order;
+        if !order.is_empty()
+            && !rows.iter().enumerate().all(|(i, id)| {
+                order.get(id).is_some_and(|(rank, time)| {
+                    *rank == i
+                        && *time == group::temporal(id.last_activity(&l.app), l.feed.displayed_at())
+                })
+            })
+        {
+            nav.deferred.set(true);
             rows.sort_by_cached_key(|id| order.get(id).map_or(usize::MAX, |(i, _)| *i));
         }
         rows

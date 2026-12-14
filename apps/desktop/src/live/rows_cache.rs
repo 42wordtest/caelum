@@ -173,7 +173,7 @@ pub(crate) fn highlight(k: &Kit, language: Option<&str>, text: &str) -> Vec<Span
         if let Some(tokens) = cache.get(&key) {
             return theme.spans(tokens, 0);
         }
-        let tokens = syntax::highlight(language, text);
+        let tokens = syntax::Highlighter::builtin().highlight(language, text);
         let spans = theme.spans(&tokens, 0);
         if cache.len() >= 16 {
             cache.clear();

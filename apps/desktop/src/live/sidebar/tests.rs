@@ -48,8 +48,18 @@ fn feed_discovers_all_open_scopes_once_and_forgets_closed_projects() {
     state.discover(&mut app);
     assert!(app.commands().is_empty());
     app.close_project("/second");
+    add_project(&mut app, "/replacement");
     state.discover(&mut app);
-    assert!(state.discovered.iter().all(|s| s.project == "/first"));
+    assert!(state.discovered.contains("/first"));
+    assert!(!state.discovered.contains("/second"));
+    assert!(state.discovered.contains("/replacement"));
+    assert_eq!(
+        app.commands()
+            .iter()
+            .filter(|(_, c)| matches!(c, Command::List(_)))
+            .count(),
+        3
+    );
 }
 
 #[test]

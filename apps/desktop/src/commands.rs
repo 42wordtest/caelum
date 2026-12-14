@@ -153,7 +153,7 @@ pub fn side_view(s: &Workspace, k: &Kit, index: usize, padding: f32) -> El {
                 )
                 .child(
                     quiet_button(&glyphs::CLOSE, "Close side question")
-                        .on_press(move |s| close_side(s, index))
+                        .on_press(move |s: &mut Workspace| close_side(s, index))
                         .build(k),
                 )
         }));

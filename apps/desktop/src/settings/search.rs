@@ -688,7 +688,7 @@ pub(super) fn results(s: &Workspace, k: &Kit, query: &str) -> El {
             .focusable(true)
             .focus_selected(selected)
             .focus_ring(1.5, 0.0, k.c.border_focus)
-            .on_press_tx(move |s: &mut Workspace, tx| choose_result(s, &entry, tx))
+            .on_press(move |s: &mut Workspace, tx: &mut rune::Tx| choose_result(s, &entry, tx))
             .key(format!("settings-result-{index}")),
         );
     }

@@ -3,7 +3,7 @@
 ## Prerequisites
 
 - macOS 13 or later and Xcode Command Line Tools, or the [Linux desktop prerequisites](linux.md)
-- Rust **1.95.0**, including `rustfmt` and `clippy` (`rust-toolchain.toml`)
+- Rust **1.99.1**, including `rustfmt` and `clippy` (`rust-toolchain.toml`)
 - Python 3.11+ for previews, packaging and release-script checks
 - A configured [Codex](codex.md) or [OpenCode](opencode.md) installation for live sessions
 - Authenticated GitHub CLI (`gh`) for pull requests

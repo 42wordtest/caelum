@@ -223,6 +223,6 @@ impl Results {
         .help(&path)
         .focusable(true)
         .focus_ring(1.5, -1.5, k.c.border_focus)
-        .on_press(move |s| navigate(s, &owner, Some(path.clone())))
+        .on_press(move |s: &mut Workspace| navigate(s, &owner, Some(path.clone())))
     }
 }

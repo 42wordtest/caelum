@@ -119,7 +119,7 @@ class CaptureTests(unittest.TestCase):
                     name = f"rune-{theme}-{label}{suffix}"
                     _, command, _, actual = next(item for item in plan if item[0] == name)
                     self.assertEqual(actual, expect)
-                    self.assertIn("--realtime", command)
+                    self.assertNotIn("--realtime", command)
                     self.assertIn("--settle", command)
                     self.assertEqual(command[command.index("--at") + 1], "1.6")
 
@@ -237,6 +237,9 @@ class CaptureTests(unittest.TestCase):
             manifest = json.loads((output / "manifest.json").read_text())
             self.assertEqual(manifest["completed"], 1)
             self.assertEqual(len(calls), 2)
+            self.assertNotIn("--realtime", calls[0])
+            self.assertIn("--realtime", calls[1])
+            self.assertEqual(manifest["retries"], 1)
             self.assertEqual(
                 [call[call.index("--at") + 1] for call in calls],
                 list(READINESS_AT[:2]),
@@ -293,7 +296,7 @@ class CaptureTests(unittest.TestCase):
             self.assertIn("child failure", log)
             self.assertNotIn("attempt 2/", log)
 
-    def test_source_only_expectations_are_not_retried(self):
+    def test_source_only_expectations_also_get_a_realtime_fallback(self):
         with tempfile.TemporaryDirectory() as directory:
             output = Path(directory)
             calls = []
@@ -308,7 +311,8 @@ class CaptureTests(unittest.TestCase):
             with patch("capture.subprocess.run", side_effect=child):
                 with self.assertRaisesRegex(RuntimeError, "1 captures failed"):
                     capture_all(fixture_plan(output, "mermaid-fallback"), output, workers=1)
-            self.assertEqual(len(calls), 1)
+            self.assertEqual(len(calls), len(READINESS_AT))
+            self.assertIn("--realtime", calls[-1])
             self.assertIn(
                 "raw source block is missing",
                 (output / "mermaid-fallback.log").read_text(),

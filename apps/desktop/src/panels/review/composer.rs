@@ -88,7 +88,7 @@ fn close_button(editor: &Editor, k: &Kit) -> El {
     let owner = editor.owner.clone();
     let field = editor.field.clone();
     quiet_button(&glyphs::CLOSE, "Close review editor")
-        .on_press_tx(move |s: &mut Workspace, tx| {
+        .on_press(move |s: &mut Workspace, tx: &mut rune::Tx| {
             if Editor::active_for(s, &owner, &field).is_some() {
                 close(s, tx);
             }
@@ -327,7 +327,7 @@ fn pending_list(owner: &Owner, count: usize, compact: bool, k: &Kit) -> El {
                     )
                     .child(
                         quiet_button(&glyphs::CLOSE, "Remove pending comment")
-                            .on_press_tx(move |s: &mut Workspace, tx| {
+                            .on_press(move |s: &mut Workspace, tx: &mut rune::Tx| {
                                 if Editor::active_for(s, &remove, &Field::Summary).is_some()
                                     && let Some(r) = remove.editable(live_mut(s))
                                     && r.draft.comments.get(i) == Some(&expected)

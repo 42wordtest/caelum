@@ -277,7 +277,7 @@ fn target_button(glyph: &'static Icon, value: &str, k: &Kit) -> El {
         .focusable(true)
         .focus_ring(1.5, 0., k.c.border_focus)
         .key(kind.anchor())
-        .on_press(move |s| open(s, kind))
+        .on_press(move |s: &mut Workspace| open(s, kind))
 }
 
 fn target_chip(s: &Workspace, k: &Kit) -> Option<El> {
@@ -356,7 +356,7 @@ pub(crate) fn toolbar(s: &Workspace, k: &Kit, actions: El, status: Option<El>) -
         .gap(4.)
         .child(
             crate::quiet_button(&crate::PLUS, "Add to prompt")
-                .on_press(|s| open(s, Kind::Add))
+                .on_press(|s: &mut Workspace| open(s, Kind::Add))
                 .build(k)
                 .size(32., 32.)
                 .radius(16.)

@@ -354,7 +354,7 @@ pub(crate) fn route_view(
             .build(k)
     } else {
         crate::quiet_button(k.glyph.close, "Close detail")
-            .on_press_tx(close)
+            .on_press(close)
             .build(k)
     }
     .key("workspace-back")

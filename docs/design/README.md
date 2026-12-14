@@ -254,7 +254,8 @@ share a restrained 2.2-second text sheen; icon-only progress uses the same effec
 Thinking uses a brain glyph. Active threads and the composer use a small matrix
 drawn from the wordmark’s geometry.
 Reduced motion holds the highlight still. [Failed tool calls](previews/rune-dark-work-fold-failed-small.png)
-show status, elapsed time and non-zero exits on one line. Expand a step to see
+stay grouped with surrounding work. Expand the group to see each call’s status,
+elapsed time and non-zero exit code on one line. Expand a step to see
 its output and errors. Raw arguments and model diagnostics stay hidden. Compaction is a quiet
 conversation divider with an optional expandable, copyable Markdown summary. Empty
 summaries still produce a milestone, and failures survive history refreshes.

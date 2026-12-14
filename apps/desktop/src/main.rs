@@ -284,7 +284,7 @@ fn transcript(
                     )
                     .child(
                         crate::copy_feedback::button(s, &copy_key, "Copy response")
-                            .on_press_tx(move |s: &mut Workspace, tx| {
+                            .on_press(move |s: &mut Workspace, tx: &mut rune::Tx| {
                                 let text = s.active().turns[i].response().to_owned();
                                 crate::copy_feedback::text(s, tx, feedback_key.clone(), text);
                             })

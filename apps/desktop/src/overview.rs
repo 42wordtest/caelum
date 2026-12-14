@@ -384,7 +384,7 @@ pub(crate) fn close(s: &mut Workspace, tx: &mut Tx) {
     {
         l.overview.search.focused = false;
         l.overview.frame.get_mut().reset();
-        crate::split::close(s);
+        crate::split::close(s, tx);
         return;
     }
     if l.panels.screen != Screen::Overview {

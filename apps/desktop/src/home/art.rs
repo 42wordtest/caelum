@@ -33,6 +33,7 @@ enum Preparation {
 #[derive(Default)]
 enum Motion {
     #[default]
+    Absent,
     Rest,
     Orbit {
         phase: f64,
@@ -47,7 +48,7 @@ impl Motion {
             return 0.0;
         }
         let phase = match *self {
-            Self::Rest => now.rem_euclid(PERIOD),
+            Self::Absent | Self::Rest => now.rem_euclid(PERIOD),
             Self::Orbit { phase, last } => {
                 (phase + (now - last).clamp(0.0, 0.1)).rem_euclid(PERIOD)
             }
@@ -97,6 +98,12 @@ impl Compositor {
 }
 
 impl rune::Compositor<Workspace> for Compositor {
+    fn draws_own(&self) -> bool {
+        // Let Rune reuse unchanged regions outside Home. Reduced motion
+        // still draws a static shader, so it counts as custom rendering.
+        !matches!(self.motion, Motion::Absent)
+    }
+
     fn animating(&self) -> bool {
         matches!(self.motion, Motion::Orbit { .. })
     }
@@ -108,14 +115,14 @@ impl rune::Compositor<Workspace> for Compositor {
                 .zip(&f.rt.marks)
                 .find(|(i, mark)| **mark == MARK && i.params[1] == KIND_EFFECT);
         let Some((slot, _)) = slot else {
-            self.motion = Motion::Rest;
+            self.motion = Motion::Absent;
             f.draw_ui();
             return;
         };
         let animate = slot.uv[0] > 0.0;
         self.prepare(f);
         let Some((_, Preparation::Ready(resources))) = &self.prepared else {
-            self.motion = Motion::Rest;
+            self.motion = Motion::Absent;
             f.draw_ui();
             return;
         };
@@ -136,7 +143,7 @@ impl rune::Compositor<Workspace> for Compositor {
             }
         });
         if !shown {
-            self.motion = Motion::Rest;
+            self.motion = Motion::Absent;
         }
     }
 }

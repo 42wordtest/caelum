@@ -448,7 +448,7 @@ fn item(l: &Live, project: &str, node: &Node, r: TreeRow<'_>, k: &Kit) -> El {
             press,
         )
     } else {
-        row.key(r.id).label(name).on_press_tx(press)
+        row.key(r.id).label(name).on_press(press)
     }
 }
 
@@ -522,7 +522,7 @@ pub(super) fn collapse_button(k: &Kit) -> El {
         body: r#"<path d="M4 2l4 4 4-4M4 14l4-4 4 4" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round"/>"#,
     };
     quiet_button(&COLLAPSE, "Collapse all folders")
-        .on_press_tx(|s: &mut Workspace, tx| {
+        .on_press(|s: &mut Workspace, tx: &mut rune::Tx| {
             let l = live_mut(s);
             if let Some(project) = context_project(l)
                 && let Some(saved) = l.app.preferences.files.get_mut(&project)

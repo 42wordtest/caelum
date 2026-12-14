@@ -198,12 +198,7 @@ impl Workspace {
             }
             Ok(Outcome::Rejected(error)) if c.thread.turn() == &Turn::Submitting => {
                 c.thread.finish_turn();
-                if c.thread
-                    .lines
-                    .last()
-                    .is_some_and(|l| l.speaker == Speaker::You)
-                {
-                    let line = c.thread.lines.pop().unwrap();
+                if let Some(line) = c.thread.lines.pop_if(|l| l.speaker == Speaker::You) {
                     if c.thread.draft.is_empty() {
                         c.thread.draft = line.text;
                     } else {

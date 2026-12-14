@@ -99,7 +99,7 @@ pub(super) fn view(s: &Workspace, l: &Live, k: &Kit, prefs: &MonitorPreferences)
     )
     .key("monitor-overview")
     .label("Open Overview")
-    .on_press_tx(overview::open);
+    .on_press(overview::open);
     let mut list = col().w(0.).grow(2.).gap(4.);
     for (position, (id, bucket, elapsed)) in rows.iter().enumerate() {
         let (label, tone) = match bucket {
@@ -143,7 +143,7 @@ pub(super) fn view(s: &Workspace, l: &Live, k: &Kit, prefs: &MonitorPreferences)
             .key(format!("monitor-session-{position}"))
             .label(format!("{title} · {status}"))
             .disabled(!id.can_open(app))
-            .on_press_tx(move |s: &mut Workspace, tx| overview::choose(s, &target, tx));
+            .on_press(move |s: &mut Workspace, tx: &mut rune::Tx| overview::choose(s, &target, tx));
         list = list.child(
             row()
                 .w_full()
