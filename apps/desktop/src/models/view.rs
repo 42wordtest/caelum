@@ -43,12 +43,12 @@ fn filters(s: &Workspace, items: &[Model], k: &Kit) -> El {
         .child(
             ui::inline_choice("All", *active == Filter::All, k.ty.small, k)
                 .key("model-filter-all")
-                .on_press_tx(|s: &mut Workspace, tx| filter(s, Filter::All, tx)),
+                .on_press(|s: &mut Workspace, tx: &mut rune::Tx| filter(s, Filter::All, tx)),
         )
         .child(
             ui::inline_choice("Favourites", *active == Filter::Favorites, k.ty.small, k)
                 .key("model-filter-favorites")
-                .on_press_tx(|s: &mut Workspace, tx| filter(s, Filter::Favorites, tx)),
+                .on_press(|s: &mut Workspace, tx: &mut rune::Tx| filter(s, Filter::Favorites, tx)),
         );
     if let Filter::Connection(id) = active {
         // Keep the active filter visible while the catalogue refreshes.
@@ -64,7 +64,7 @@ fn filters(s: &Workspace, items: &[Model], k: &Kit) -> El {
             ui::inline_choice(name, selected, k.ty.small, k)
                 .key(format!("model-filter-connection-{id}"))
                 .help(format!("Models available through {name}"))
-                .on_press_tx(move |s: &mut Workspace, tx| {
+                .on_press(move |s: &mut Workspace, tx: &mut rune::Tx| {
                     filter(s, Filter::Connection(target.clone()), tx)
                 }),
         );
@@ -98,7 +98,7 @@ fn tabs(s: &Workspace, owner: &Owner, source: &Source, k: &Kit) -> El {
                     "Browse {} models · ⌥← / ⌥→ to switch tabs",
                     tab.name()
                 ))
-                .on_press_tx(move |s: &mut Workspace, tx| browse(s, tab.clone(), tx)),
+                .on_press(move |s: &mut Workspace, tx: &mut rune::Tx| browse(s, tab.clone(), tx)),
         );
     }
     if matches!(source, Source::Boat(..)) {

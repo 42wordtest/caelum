@@ -619,7 +619,7 @@ fn composer_activity_is_visible_without_sidebar_and_settles_with_reduced_motion(
 
     for reduced in [false, true] {
         let mut rt = live_runtime_size((800.0, 620.0));
-        rt.reduced_motion = reduced;
+        rt.set_system_reduced_motion(reduced);
         rt.update(|s, _| {
             s.live.as_mut().unwrap().app.sessions[0].remote_id = Some("thread".into());
         });

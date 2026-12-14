@@ -373,7 +373,7 @@ pub(super) fn about(s: &Workspace, k: &Kit) -> El {
             )
             .child(
                 crate::quiet_button(&glyphs::COPY, "Copy app details")
-                    .on_press_tx(move |_: &mut Workspace, tx| tx.copy(details.clone()))
+                    .on_press(move |_: &mut Workspace, tx: &mut rune::Tx| tx.copy(details.clone()))
                     .build(k)
                     .key("copy-app-details"),
             ),
@@ -403,7 +403,7 @@ pub(super) fn about(s: &Workspace, k: &Kit) -> El {
             .help("Open in browser")
             .focusable(true)
             .focus_ring(1.0, 0.0, k.c.border_focus)
-            .on_press_tx(move |_: &mut Workspace, tx| {
+            .on_press(move |_: &mut Workspace, tx: &mut rune::Tx| {
                 let _ = tx.open_url(url);
             })
             .key(key),

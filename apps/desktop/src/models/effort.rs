@@ -174,7 +174,7 @@ pub(super) fn overlay(s: &Workspace, k: &Kit, layers: &mut Vec<El>, owner: &Owne
         .help(reset_label)
         .focusable(true)
         .focus_ring(1.5, 0., k.c.border_focus)
-        .on_press(|s| {
+        .on_press(|s: &mut Workspace| {
             apply(s, None);
             close(s);
         });

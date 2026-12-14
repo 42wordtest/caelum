@@ -46,6 +46,10 @@ impl State {
         self.cache.poll()
     }
 
+    pub(crate) fn trim(&self, commit: u64) {
+        self.cache.trim(commit, media::WARM_BYTES);
+    }
+
     fn toggle(&mut self, block: Block) {
         let views = Rc::make_mut(&mut self.source_views);
         if let Some(at) = views.iter().position(|&key| key == block) {

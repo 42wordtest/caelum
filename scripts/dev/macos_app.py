@@ -40,6 +40,25 @@ def stage(root: Path, binary: Path) -> Path:
     return app
 
 
+def build(root: Path) -> Path:
+    if os.environ.get("CAELUM_DEV_BUILDER") == "nova":
+        output = "target/debug/caelum-desktop"
+        subprocess.run([
+            "nova", "run", "--compact", "--artifact", output, "--",
+            "nix", "develop", "-c", "cargo", "build", "--locked", "--timings",
+            "--target-dir", "target", "-p", "caelum-desktop",
+        ], cwd=root, check=True)
+        return root / output
+    result = subprocess.run(
+        ["cargo", "build", "--locked", "--timings", "-p", "caelum-desktop", "--message-format=json-render-diagnostics"],
+        cwd=root, text=True, stdout=subprocess.PIPE, check=True,
+    )
+    artifacts = [json.loads(line) for line in result.stdout.splitlines() if line.startswith("{")]
+    return next(Path(item["executable"]) for item in artifacts
+                  if item.get("reason") == "compiler-artifact" and item.get("executable")
+                  and item["target"]["name"] == "caelum-desktop")
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--build-only", action="store_true")
@@ -48,15 +67,7 @@ def main():
     if sys.platform != "darwin":
         parser.error("the native desktop requires macOS")
     root = Path(__file__).resolve().parents[2]
-    result = subprocess.run(
-        ["cargo", "build", "--locked", "--timings", "-p", "caelum-desktop", "--message-format=json-render-diagnostics"],
-        cwd=root, text=True, stdout=subprocess.PIPE, check=True,
-    )
-    artifacts = [json.loads(line) for line in result.stdout.splitlines() if line.startswith("{")]
-    binary = next(Path(item["executable"]) for item in artifacts
-                  if item.get("reason") == "compiler-artifact" and item.get("executable")
-                  and item["target"]["name"] == "caelum-desktop")
-    app = stage(root, binary)
+    app = stage(root, build(root))
     subprocess.run(["codesign", "--force", "--sign", "-", "--timestamp=none", str(app)], check=True)
     subprocess.run(["codesign", "--verify", "--deep", "--strict", str(app)], check=True)
     subprocess.run([

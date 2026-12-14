@@ -16,17 +16,20 @@ use crate::{
     panels::Screen,
 };
 use rune::{FileDialogOptions, Image, ScrollPos, TextEdit, Tx};
-use std::{cell::Cell, rc::Rc};
+use std::{
+    cell::{Cell, RefCell},
+    rc::Rc,
+};
 
 pub(crate) struct Background {
     pub id: &'static str,
-    pub dark: Image,
-    pub light: Image,
+    pub dark: bool,
+    pub image: Image,
 }
 
 pub struct State {
     pub editor: TextEdit,
-    pub(crate) background: Option<Background>,
+    pub(crate) background: RefCell<Option<Background>>,
     position: Rc<Cell<ScrollPos>>,
     mounted: bool,
     catalogue: Option<caelum_core::application::Scope>,
@@ -36,7 +39,7 @@ impl Default for State {
     fn default() -> Self {
         Self {
             editor: TextEdit::new(""),
-            background: None,
+            background: RefCell::default(),
             position: Default::default(),
             mounted: false,
             catalogue: None,
@@ -127,28 +130,9 @@ pub fn send(s: &mut Workspace, tx: &mut Tx) {
     }
 }
 
-fn sync_background(l: &mut Live) -> bool {
-    let desired = backgrounds::normalized(&l.app.preferences.home_background);
-    if l.home.background.as_ref().is_some_and(|b| b.id == desired) {
-        return false;
-    }
-    let dark = l.media.home_background(desired, true);
-    let light = if desired == backgrounds::DEFAULT {
-        l.media.home_background(desired, false)
-    } else {
-        dark.clone()
-    };
-    l.home.background = Some(Background {
-        id: desired,
-        dark,
-        light,
-    });
-    true
-}
-
 pub fn sync(l: &mut Live, tx: &mut Tx) -> bool {
     let shown = l.panels.screen == Screen::Home;
-    let mut changed = shown && sync_background(l);
+    let mut changed = false;
     let scope = shown.then(|| l.app.home_scope()).flatten();
     if scope != l.home.catalogue {
         if let Some(scope) = &scope
@@ -168,6 +152,9 @@ pub fn sync(l: &mut Live, tx: &mut Tx) -> bool {
             l.home.editor.focused = false;
         }
         changed = true;
+    }
+    if !mounted {
+        l.home.background.get_mut().take();
     }
     changed
 }

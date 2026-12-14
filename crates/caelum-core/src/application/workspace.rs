@@ -149,6 +149,10 @@ impl SeenEvents {
 }
 
 impl Session {
+    pub fn turn_usage(&self, now: u64) -> Option<crate::telemetry::TurnUsage> {
+        self.usage.snapshot(now)
+    }
+
     fn new(scope: Scope) -> Self {
         Self {
             provider_switch: Default::default(),

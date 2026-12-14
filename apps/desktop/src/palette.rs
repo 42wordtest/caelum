@@ -4,6 +4,7 @@ pub(crate) mod destinations;
 mod entry;
 mod execute;
 mod inspector;
+mod monitor;
 mod projects;
 mod sessions;
 mod splits;
@@ -125,6 +126,7 @@ enum Action {
     Checkpoints,
     Usage,
     Stats,
+    Monitor(Option<caelum_core::application::MonitorKind>),
     ProviderSessions,
     Fork,
     Rename,
@@ -333,6 +335,7 @@ fn commands(s: &Workspace, entries: &mut Vec<Entry>) {
         "tokens cost metrics stats",
         Action::Stats,
     ));
+    monitor::commands(entries);
     if crate::models::can_open_composer(l) {
         entries.push(Entry::cmd(
             "Choose model",
@@ -690,7 +693,7 @@ pub fn view(s: &Workspace, k: &Kit) -> El {
             .focusable(true)
             .focus_selected(selected)
             .focus_ring(1.5, 0.0, k.c.border_focus)
-            .on_press_tx(move |s: &mut Workspace, tx: &mut Tx| execute(s, tx, action.clone()));
+            .on_press(move |s: &mut Workspace, tx: &mut Tx| execute(s, tx, action.clone()));
         list = list.child(row_el);
     }
 

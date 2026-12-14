@@ -197,7 +197,7 @@ pub(super) fn panel(s: &Workspace, k: &Kit, token: Completion) -> El {
                     let captured = captured_owner.clone();
                     completion_row(&choice, index == selected, &kit)
                         .disabled(busy)
-                        .on_press_tx(move |s: &mut Workspace, tx| {
+                        .on_press(move |s: &mut Workspace, tx: &mut rune::Tx| {
                             if EditorOwner::current(live(s)).as_ref() == Some(&captured) {
                                 choose(s, choice.clone(), t.clone(), false, tx)
                             }

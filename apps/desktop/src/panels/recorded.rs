@@ -276,7 +276,7 @@ impl Edits {
                     .focusable(true)
                     .focus_selected(selected)
                     .focus_ring(1.5, -1., k.c.border_focus)
-                    .on_press_tx(move |s: &mut Workspace, tx| {
+                    .on_press(move |s: &mut Workspace, tx: &mut rune::Tx| {
                         if live(s).panels.route_id() == id {
                             let diff = diff_mut(s);
                             diff.set_collapsed(i, false);

@@ -94,7 +94,7 @@ pub(crate) fn pane(s: &Workspace, k: &Kit, available_width: f32, scale: f32) -> 
             .h(26.0)
             .label(&tab.title)
             .help(format!("{project} · {}", tab.title))
-            .on_press_tx(move |s: &mut Workspace, tx| {
+            .on_press(move |s: &mut Workspace, tx: &mut rune::Tx| {
                 select_terminal(s, tab_owner.clone(), id, tx);
             })
             .key(&key);
@@ -123,7 +123,7 @@ pub(crate) fn pane(s: &Workspace, k: &Kit, available_width: f32, scale: f32) -> 
             }
             slot = slot.child(
                 quiet_button(&glyphs::CLOSE, "Close terminal")
-                    .on_press_tx(move |s: &mut Workspace, tx| {
+                    .on_press(move |s: &mut Workspace, tx: &mut rune::Tx| {
                         close_terminal(s, owner.clone(), id, tx)
                     })
                     .build(k)
@@ -163,7 +163,7 @@ pub(crate) fn pane(s: &Workspace, k: &Kit, available_width: f32, scale: f32) -> 
         .child(
             quiet_button(&crate::PLUS, "New terminal")
                 .disabled(available.is_err() || tabs.len() >= crate::terminal::MAX_TABS)
-                .on_press_tx(move |s: &mut Workspace, tx| {
+                .on_press(move |s: &mut Workspace, tx: &mut rune::Tx| {
                     if let Some(owner) = spawn_owner.clone() {
                         new_terminal(s, owner, tx);
                     }
@@ -174,7 +174,7 @@ pub(crate) fn pane(s: &Workspace, k: &Kit, available_width: f32, scale: f32) -> 
         )
         .child(
             quiet_button(&rune_kit::shell::INSPECTOR, "Hide terminal")
-                .on_press_tx(hide)
+                .on_press(hide)
                 .build(k)
                 .key("terminal-hide")
                 .help("Hide the terminal pane; the shell keeps running"),
@@ -343,7 +343,7 @@ fn terminal_screen(tab: &terminal::Tab, cells: terminal::Cells, focused: bool, k
                 state.focused = None;
             }
         })
-        .on_press_tx(move |s: &mut Workspace, _| {
+        .on_press(move |s: &mut Workspace, _: &mut rune::Tx| {
             live_mut(s).panels.terminal.focused = Some((press_owner.clone(), id));
         })
         .scroll(rune::ScrollSpec { stick_bottom: true })

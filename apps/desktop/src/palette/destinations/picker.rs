@@ -180,7 +180,7 @@ fn view(s: &Workspace, k: &Kit, state: &State, picker: &Picker, outer: f32, heig
     let width = (outer - 12.0).max(1.0);
     let manage = quiet_button(&ui::MORE, "Manage projects, worktrees and remote machines")
         .expanded(picker.menu)
-        .on_press_tx(|s: &mut Workspace, tx| {
+        .on_press(|s: &mut Workspace, tx: &mut rune::Tx| {
             if let Some(picker) = picker_mut(s) {
                 picker.menu = !picker.menu;
                 if picker.menu {

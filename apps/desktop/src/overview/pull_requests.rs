@@ -163,7 +163,7 @@ pub(super) fn view(s: &Workspace, k: &Kit) -> El {
             .focusable(true)
             .focus_selected(selected)
             .focus_ring(1.5, 0.0, k.c.border_focus)
-            .on_press_tx(move |s: &mut Workspace, tx| {
+            .on_press(move |s: &mut Workspace, tx: &mut rune::Tx| {
                 open(s, project_owned.clone(), url.clone(), false, tx);
             });
         list = list.child(crate::context::pull_request(

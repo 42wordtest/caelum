@@ -57,6 +57,7 @@ fn cancelled_checks_are_not_failures_and_only_a_failed_job_is_featured() {
         Outcome::Running
     );
     let mixed = CheckSummary::new(Some(&checks));
+    assert_eq!(mixed.finished, 5);
     assert_eq!(mixed.outcome, Outcome::Failure);
     assert_eq!(mixed.first_failure, Some("Integration"));
     assert_eq!(

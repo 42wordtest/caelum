@@ -15,6 +15,24 @@ mod remote_history;
 
 pub use appearance::TranscriptDensity;
 
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub enum MonitorKind {
+    #[default]
+    Session,
+    Workspace,
+    Delivery,
+    Performance,
+}
+
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default, rename_all = "camelCase")]
+pub struct MonitorPreferences {
+    pub selected: MonitorKind,
+    pub visible: bool,
+    pub hidden_sections: BTreeSet<String>,
+}
+
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(default, rename_all = "camelCase")]
 pub struct ModeThemes {
@@ -25,6 +43,7 @@ pub struct ModeThemes {
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(default, rename_all = "camelCase")]
 pub struct Preferences {
+    pub monitor: MonitorPreferences,
     pub files: BTreeMap<String, FileWorkspace>,
     pub theme: String,
     pub theme_family: String,
@@ -66,6 +85,7 @@ pub struct Preferences {
 impl Default for Preferences {
     fn default() -> Self {
         Self {
+            monitor: MonitorPreferences::default(),
             files: BTreeMap::new(),
             theme: "system".into(),
             theme_family: Self::DEFAULT_THEME_FAMILY.into(),

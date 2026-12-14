@@ -604,11 +604,7 @@ impl Services {
         );
     }
 
-    pub(super) fn branch_pull_request(
-        &self,
-        project: &str,
-        branch: &str,
-    ) -> Option<&GitHubPullRequest> {
+    pub fn branch_pull_request(&self, project: &str, branch: &str) -> Option<&GitHubPullRequest> {
         let found = self
             .discovered
             .get(&(project.into(), branch.into()))?

@@ -11,10 +11,7 @@ use rune::{App, Chrome, KeyEvent, MenuItem, Shortcut, Tx};
 
 pub fn configure(app: App<Workspace>) -> App<Workspace> {
     #[cfg(target_os = "macos")]
-    let app = app.keep_running().window_options(rune::WindowOptions {
-        transparent: true,
-        ..Default::default()
-    });
+    let app = app.keep_running().transparent(true);
     app.standard_menus()
         .on_focus(|s, focused, _| {
             if s.live.is_some() {
@@ -27,6 +24,7 @@ pub fn configure(app: App<Workspace>) -> App<Workspace> {
         })
         .on_open_url(open_url)
         .on_close(|s, tx| {
+            s.performance.close();
             if let Some(live) = &mut s.live {
                 live.poll(tx);
             }

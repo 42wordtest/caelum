@@ -547,11 +547,18 @@ pub fn swap(s: &mut Workspace) {
         };
         focus_pane(s, active);
     } else if l.split.deck.is_empty() {
-        close(s);
+        close_front(s);
     }
 }
 
-pub fn close(s: &mut Workspace) {
+pub fn close(s: &mut Workspace, tx: &mut Tx) {
+    // Reflow the pinned transcript at its final width. Interpolating through
+    // the disappearing pane can change Rune's pixel snap phase at rest.
+    tx.instant();
+    close_front(s);
+}
+
+fn close_front(s: &mut Workspace) {
     let l = live_mut(s);
     if l.split.is_open() {
         l.split.deck.remove(0);
@@ -651,7 +658,7 @@ pub fn on_key(s: &mut Workspace, ev: &KeyEvent, tx: &mut Tx) -> bool {
             || (l.split.active == ActivePane::Secondary && !tx.focus_within("split-primary-pane")))
     {
         if !crate::panels::close_review_editor(s, tx) {
-            close(s);
+            close(s, tx);
         }
         return true;
     }

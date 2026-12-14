@@ -19,6 +19,26 @@ registered.
 
 ## Workload and measurement boundaries
 
+Traced native scroll runs enable Rune's frame observer. The phase report joins
+actual presentation intervals and signed target lag to drawn frames by sequence,
+even when the callback arrives in a later phase. Positive lag means the frame
+appeared after its scheduled target; it is not input latency or queue depth.
+Missing timing samples stay missing. Gate counts are individual events received
+during the phase, unlike the monitor's count of long gaps containing each event.
+
+On a 120 Hz Mac, a default `AutoVsync` replay recorded 1,918 draws in the
+16 active seconds. Of 1,914 reported presentation intervals, two exceeded
+12.5 ms. Both directions had 8.33 ms p99 intervals and 16.67 ms p95 target
+lag. The trace accounted for all 19,251 records. This fixed-step fixture
+does not reproduce the frequency of drains seen during interactive scrolling.
+
+An exploratory FIFO / immediate / double-buffered FIFO comparison in forward
+and reverse order favored ordinary FIFO for cadence. Immediate reduced target
+lag but had 267–282 intervals over 12.5 ms per run; double buffering had
+62–67 versus one for FIFO. These initial counts used callback receipt times
+between the first and last workload events and predated the trace footer fix,
+so they are directional only. Keep the default presentation policy.
+
 The [native latency runner](native-latency.md#long-session-scrollback) now supports
 `scroll` and `scroll-streaming`. Both use a selected 3,000-entry history containing
 variable-length Markdown, Unicode, code and tool calls, with every third tool
@@ -51,6 +71,71 @@ same starting, turnaround and ending offsets in both builds. View commits fell
 **376 → 81** when idle and **377 → 93** with background streams. This isolates the
 removed rebuild requests; it is not a repeated native latency result. Newly mounted
 virtual windows and actual UI changes still require commits.
+
+## 120 Hz scroll replay, 13 December 2026
+
+Compared `69020bfe` with drawn-rectangle bookmarks during scrolling and a
+half-screen buffer on each side of the transcript. The 1,920-step runtime
+replay went from 1,882 to 87 view commits without background streams and
+from 1,908 to 89 with streams. Both traversed the history in both directions;
+the smaller buffer changes the estimated heights of unmeasured rows.
+
+For the rendered comparison, alternate the two optimized development binaries
+on the same macOS builder (ABBA twice). Use `--latency-workload scroll --size
+1280x1000 --scale 2 --fps 120 --realtime --at 5.9 --snap scroll.png --script
+scroll.json` with:
+
+```json
+[
+  {"t":0.6,"type":"scroll","key":"live-transcript-0","dy":16000,"dur":2.5},
+  {"t":3.2,"type":"scroll","key":"live-transcript-0","dy":-16000,"dur":2.5}
+]
+```
+
+| Rune headless frame CPU | Before | After |
+| --- | ---: | ---: |
+| Median of run p95s | 8.43 ms | 3.59 ms |
+| Median of run p99s | 9.16 ms | 4.48 ms |
+| Frames over 8.33 ms, excluding startup | 125 / 2,832 | 2 / 2,832 |
+
+Per-run over-budget counts were 1/41/43/40 before and 1/0/1/0 after.
+The clock drives rendering at 120 Hz including forced frames at rest; these
+measurements show CPU headroom, not the display's actual presentation rate.
+
+### Replay with the performance monitor open
+
+Compared `d79ac334` with completed-reply Markdown reuse and smaller virtual
+windows for flat feeds and remote transcripts. Use the same ABBA sequence twice
+at `1512x1100`, scale 2, ending at 6.5 s. Open the palette with Cmd+K at 0.15 s,
+paste `Toggle performance monitor` at 0.35 s, press Enter at 0.55 s, and start
+the two scrolls at 1.2 and 3.8 s. Confirm `performance-monitor` in the final tree.
+For concurrent replies, replace `--latency-workload scroll` with
+`--evaluation-workload`.
+
+| Frame CPU, median of four run percentiles | Before p95 / p99 | After p95 / p99 | Over 8.33 ms before → after |
+| --- | ---: | ---: | ---: |
+| Long transcript | 3.00 / 5.33 ms | 2.21 / 3.52 ms | 8 → 4 of 3,120 |
+| Six concurrent replies | 7.72 / 13.26 ms | 7.64 / 12.81 ms | 113 → 117 of 3,120 |
+
+Host load varied; the concurrent replay still missed the CPU budget about
+4% of the time. In a separate `session-feed-many` replay, searching for
+`Historical` and scrolling 4,200 points out and back reduced the final layout
+from 1,420 nodes to 580 with the same 1,276 glyphs at this window size.
+
+### macOS display-link pacing
+
+The scripted clock does not exercise macOS display-link admission. Rune
+`9396dcb` required half a refresh period between submission and the next
+tick. At 120 Hz, even a 4.4 ms draw can leave too little time (3.93 ms) and
+skip alternate ticks. [Rune #3002](https://github.com/anomalyco/rune/pull/3002)
+reduces that minimum to a quarter period and rejects stale ticks.
+
+With a simulated 120 Hz clock, targets 1.5 periods ahead, and constant 4.4 ms
+or 6.0 ms work, the two revisions' `permits_paced` functions admitted 60 and
+120 ticks per second respectively. At 6.5 ms both admitted 60. These are
+scheduling decisions, not measured display FPS. For a native comparison,
+check the monitor's frame-start gaps during continuous scrolling: a median
+near 8.3 ms means consecutive refreshes, versus 16.7 ms for alternate ones.
 
 ## Native results, 15 November 2026
 
