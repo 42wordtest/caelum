@@ -31,6 +31,8 @@ class ScrollbackTests(unittest.TestCase):
             row("display", "early", 9_610_000, ident=959, label="presented", value=500),
             row("display", "late", 9_610_000, ident=5000, label="presented", value=50000),
             row("display", "skip_drain", 9_610_000, label="gate", value=1),
+            row("display", "apple tbdr size", 9_610_000, ident=959, label="damage", value=100),
+            row("display", "partial", 9_610_000, ident=960, label="damage", value=100),
         ]
         phases = summarize_scroll(records[::-1])["phases"]
         up, down = phases["scroll_up"], phases["scroll_down"]
@@ -40,6 +42,8 @@ class ScrollbackTests(unittest.TestCase):
         self.assertIsNone(down["presentation_intervals"])
         self.assertIsNone(down["target_lag"])
         self.assertEqual(down["gate_events"], {"skip_drain": 1})
+        self.assertEqual(up["redraws"], {"apple tbdr size": 1})
+        self.assertEqual(down["redraws"], {"partial": 1})
 
     def test_active_phases_exclude_launch_and_settling_frames(self):
         records = replay()

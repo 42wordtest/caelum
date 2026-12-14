@@ -55,10 +55,16 @@ static RESUME: rune::Icon = rune::Icon {
 };
 
 #[derive(Clone, Copy)]
+enum Redraw {
+    Partial,
+    Whole(&'static str),
+}
+
+#[derive(Clone, Copy)]
 struct Frame {
     seq: u64,
     gpu_us: Option<u32>,
-    damage: Option<u8>,
+    redraw: Option<Redraw>,
     before: BetweenDraws,
     at: Instant,
     started: Instant,
@@ -211,7 +217,11 @@ impl Monitor {
                 h.frames.push_back(Frame {
                     seq: event.seq(),
                     gpu_us: event.gpu_stats().and_then(|gpu| gpu.gpu_us),
-                    damage: event.gpu_stats().map(|gpu| gpu.damage_pct),
+                    // Rune reports a reason for whole frames. A partial
+                    // frame's damage percentage can round up to 100.
+                    redraw: event
+                        .gpu_stats()
+                        .map(|gpu| gpu.whole_why.map_or(Redraw::Partial, Redraw::Whole)),
                     before: std::mem::take(&mut h.pending),
                     at: event.at(),
                     started: event.started().unwrap_or(event.at()),
@@ -330,7 +340,7 @@ impl Monitor {
             h.frames.push_back(Frame {
                 seq: i,
                 gpu_us: None,
-                damage: None,
+                redraw: None,
                 before: BetweenDraws::default(),
                 at,
                 started: at,
@@ -363,6 +373,7 @@ struct Snapshot {
     long_timed: usize,
     long_exceeds: usize,
     partial: usize,
+    whole: std::collections::BTreeMap<&'static str, usize>,
     gpu_frames: usize,
     present_p95: Option<f64>,
     lag_p95: Option<f64>,
@@ -438,9 +449,12 @@ impl Snapshot {
                     out.timed += 1;
                     out.exceeds += usize::from(exceeds);
                 }
-                if let Some(damage) = f.damage {
+                if let Some(redraw) = f.redraw {
                     out.gpu_frames += 1;
-                    out.partial += usize::from(damage < 100);
+                    match redraw {
+                        Redraw::Partial => out.partial += 1,
+                        Redraw::Whole(reason) => *out.whole.entry(reason).or_default() += 1,
+                    }
                 }
                 out.paced += usize::from(f.target.is_some());
                 out.over_budget += usize::from(h.budget.is_some_and(|ms| f.work() > ms));
@@ -517,7 +531,7 @@ impl Monitor {
         let [g50, g95] = snap.gaps.map(number);
         let [stale, submit, target, drain, unchanged, skipped, unknown] = snap.reasons;
         let display = if self.detailed() {
-            format!(
+            let mut display = format!(
                 "Events in those gaps (overlap possible): stale {stale}, submit gap {submit}, target gap {target}, drain {drain}, unchanged {unchanged}, skipped {skipped}, none recorded {unknown}\nGPU (last second): {}/{} partial redraws · presentation gap p95 {} ms · target lag p95 {} ms\nGPU work p95 {} ms · longer than time from encode to target: {}/{} timed draws · {}/{} timed long presentation gaps",
                 snap.partial,
                 snap.gpu_frames,
@@ -528,7 +542,19 @@ impl Monitor {
                 snap.timed,
                 snap.long_exceeds,
                 snap.long_timed
-            )
+            );
+            if !snap.whole.is_empty() {
+                display.push_str("\nFull redraws (last second): ");
+                display.push_str(
+                    &snap
+                        .whole
+                        .iter()
+                        .map(|(reason, count)| format!("{reason}: {count}"))
+                        .collect::<Vec<_>>()
+                        .join(", "),
+                );
+            }
+            display
         } else {
             "GPU and pacing events: off".into()
         };
