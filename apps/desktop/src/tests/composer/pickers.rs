@@ -561,6 +561,10 @@ fn branch_popover_switches_branches_in_current_checkout_and_shows_errors() {
     });
     advance(&mut rt, 0.2);
     assert!(rt.find("composer-branch-error").is_some());
+    advance(&mut rt, 4.5);
+    assert!(rt.find("composer-branch-error").is_some());
+    advance(&mut rt, 0.6);
+    assert!(rt.find("composer-branch-error").is_none());
 
     click(&mut rt, "composer-target");
     click(&mut rt, "branch-switch-feat/switch-me");
