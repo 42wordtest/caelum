@@ -52,7 +52,10 @@ impl Access {
                     .and_then(|data| crate::templates::from_remote(&data))
                     .map(TaskReply::Templates)
             }
-            Task::File { path, .. } => self.io.block_on(self.file(path)).map(TaskReply::File),
+            Task::File { path, .. } => self
+                .io
+                .block_on(self.bytes(path, crate::files::preview::limit(path) as u64))
+                .and_then(|(bytes, size)| crate::files::preview::decode(path, bytes, size)),
             Task::HydratePaste { text, .. } => {
                 let root = std::path::Path::new(&self.root);
                 crate::application::paste::hydrate(

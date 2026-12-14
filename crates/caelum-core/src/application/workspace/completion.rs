@@ -8,6 +8,15 @@ impl Workspace {
         pending: Pending,
         result: Result<Reply, String>,
     ) {
+        // A page thumbnail or a byte prefix isn't an attachment of the original file.
+        let result = match result {
+            Ok(Reply::Task(TaskReply::Binary { .. } | TaskReply::PdfPage(_)))
+                if !matches!(pending, Pending::Task(_)) =>
+            {
+                Err("Only text and image files can be attached".into())
+            }
+            other => other,
+        };
         if matches!(pending, Pending::Templates) {
             self.complete_templates(request, result);
             return;
@@ -101,6 +110,9 @@ impl Workspace {
                     Attachment::new(file.path, file.content, None, file.truncated)
                 }
                 Ok(Reply::Task(TaskReply::Details(details))) => Attachment::pull_request(&details),
+                Ok(Reply::Task(TaskReply::Image(data))) => {
+                    Attachment::image_data(name.clone(), data)
+                }
                 result => {
                     let error = result
                         .err()
