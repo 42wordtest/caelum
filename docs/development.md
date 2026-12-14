@@ -3,7 +3,7 @@
 ## Prerequisites
 
 - macOS 13 or later and Xcode Command Line Tools, or the [Linux desktop prerequisites](linux.md)
-- Rust **1.95.0**, including `rustfmt` and `clippy` (`rust-toolchain.toml`)
+- Rust **1.99.1**, including `rustfmt` and `clippy` (`rust-toolchain.toml`)
 - Python 3.11+ for previews, packaging and release-script checks
 - A configured [Codex](codex.md) or [OpenCode](opencode.md) installation for live sessions
 - Authenticated GitHub CLI (`gh`) for pull requests
@@ -31,6 +31,12 @@ their usual paths. Use `nova nix develop -c make check` to run the checks
 with the repository's pinned development tools on the builder. For Linux
 packaging, use `nova --no-artifacts make app` or specify the desired AppImage
 with `--artifact`.
+
+On macOS, set `CAELUM_DEV_BUILDER=nova` to compile `make dev` and `make cli-run`
+on your default builder using the pinned Nix toolchain. Use a builder matching
+your Mac. Nova retrieves the debug executable; signing, registration, project
+selection and launch happen locally. A failed build stops the launch. Use
+`make dev CAELUM_DEV_BUILDER=local` to compile locally for one invocation.
 
 Use `cargo run --locked -p caelum-desktop -- --design-fixture` for an offline UI,
 or `--evaluation-workload` for the long-history/concurrent-stream fixture. Use

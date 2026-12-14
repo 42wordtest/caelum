@@ -23,6 +23,24 @@ def replay():
 
 
 class ScrollbackTests(unittest.TestCase):
+    def test_late_callbacks_follow_the_draw_and_missing_samples_stay_unknown(self):
+        records = replay() + [
+            row("display", "Fifo", -2, label="surface", value=1),
+            row("display", "Fifo", -1, label="surface", value=2),
+            row("display", "interval", 9_610_000, ident=959, label="presented", value=16667),
+            row("display", "early", 9_610_000, ident=959, label="presented", value=500),
+            row("display", "late", 9_610_000, ident=5000, label="presented", value=50000),
+            row("display", "skip_drain", 9_610_000, label="gate", value=1),
+        ]
+        phases = summarize_scroll(records[::-1])["phases"]
+        up, down = phases["scroll_up"], phases["scroll_down"]
+        self.assertEqual(up["surface_at_start"], {"mode": "Fifo", "frame_latency": 2})
+        self.assertEqual(up["presentation_intervals_over_12_5_ms"], 1)
+        self.assertEqual(up["target_lag"]["p95_ms"], -0.5)
+        self.assertIsNone(down["presentation_intervals"])
+        self.assertIsNone(down["target_lag"])
+        self.assertEqual(down["gate_events"], {"skip_drain": 1})
+
     def test_active_phases_exclude_launch_and_settling_frames(self):
         records = replay()
         records.extend((row("frame", "update", 0, ident=9999, label="drawn", value=90000),

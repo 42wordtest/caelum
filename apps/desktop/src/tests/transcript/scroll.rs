@@ -19,7 +19,13 @@ fn transcript_scrollback_profile() {
     for streaming in [false, true] {
         let mut rt = runtime();
         if std::env::var_os("CAELUM_PROFILE_MONITOR").is_some() {
-            rt.update(|s, tx| s.performance.toggle(tx));
+            rt.update(|s, tx| {
+                crate::monitor::toggle(
+                    s,
+                    Some(caelum_core::application::MonitorKind::Performance),
+                    tx,
+                )
+            });
             advance(&mut rt, 0.3);
         }
 

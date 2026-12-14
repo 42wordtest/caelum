@@ -71,7 +71,9 @@ pub fn view(s: &Workspace, k: &Kit, index: usize, entries: &[Entry]) -> Option<E
         let id = entry.id.clone();
         heading = heading.child(
             quiet_button(&ui::EXTERNAL, "Open session")
-                .on_press_tx(move |s: &mut Workspace, tx| open_child(s, index, index, &id, tx))
+                .on_press(move |s: &mut Workspace, tx: &mut rune::Tx| {
+                    open_child(s, index, index, &id, tx)
+                })
                 .build(k)
                 .key(format!("subagent-open-{index}-{row_id}")),
         );
@@ -134,7 +136,7 @@ fn disclosure_button(
             }
             false
         })
-        .on_press_tx(move |s: &mut Workspace, tx| {
+        .on_press(move |s: &mut Workspace, tx: &mut rune::Tx| {
             tx.keep_on_screen(&key);
             let l = live_mut(s);
             if !l.expanded.remove(&(index, disclosure.clone())) {
@@ -207,7 +209,7 @@ fn section(s: &Workspace, k: &Kit, index: usize, id: &str, name: &str, value: &s
                 .child(ui::caption(name, k).grow(1.0))
                 .child(
                     quiet_button(&glyphs::COPY, &format!("Copy {}", name.to_lowercase()))
-                        .on_press_tx(move |_: &mut Workspace, tx| tx.copy(copy.clone()))
+                        .on_press(move |_: &mut Workspace, tx: &mut rune::Tx| tx.copy(copy.clone()))
                         .build(k)
                         .key(format!("{key}-copy")),
                 ),

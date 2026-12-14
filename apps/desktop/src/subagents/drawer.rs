@@ -605,7 +605,7 @@ fn render_row(s: &Workspace, k: &Kit, item: &RowItem, selected: bool) -> El {
         };
         actions = actions.child(
             crate::quiet_button(&glyphs::CARET_RIGHT, label)
-                .on_press_tx(move |s: &mut Workspace, tx| {
+                .on_press(move |s: &mut Workspace, tx: &mut rune::Tx| {
                     super::open_child(s, origin, parent, &open_id, tx)
                 })
                 .build(k)

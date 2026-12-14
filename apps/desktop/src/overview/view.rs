@@ -227,7 +227,7 @@ fn status_counter(
     .help(help)
     .focusable(true)
     .focus_ring(1.5, 0.0, k.c.border_focus)
-    .on_press_tx(next_waiting)
+    .on_press(next_waiting)
 }
 
 fn status_filter_badge(
@@ -265,7 +265,7 @@ fn status_filter_badge(
     .focusable(true)
     .focus_selected(active)
     .focus_ring(1.5, 0.0, k.c.border_focus)
-    .on_press_tx(move |s: &mut Workspace, tx| {
+    .on_press(move |s: &mut Workspace, tx: &mut rune::Tx| {
         let o = &mut live_mut(s).overview;
         o.tab = Tab::Sessions;
         o.archived = false;
@@ -328,7 +328,7 @@ fn tab_bar(
                 .key(key)
                 .gap(5.0)
                 .children(count.map(|n| text(n.to_string()).font(k.ty.small).color(k.c.text_muted)))
-                .on_press_tx(move |s: &mut Workspace, tx| {
+                .on_press(move |s: &mut Workspace, tx: &mut rune::Tx| {
                     live_mut(s).overview.tab = tab;
                     super::navigation::search_changed(s, tx);
                 }),
@@ -350,7 +350,7 @@ fn tab_bar(
                 },
             )
             .expanded(l.overview.archived)
-            .on_press_tx(|s: &mut Workspace, tx| {
+            .on_press(|s: &mut Workspace, tx: &mut rune::Tx| {
                 let o = &mut live_mut(s).overview;
                 o.archived = !o.archived;
                 o.bucket_filter = None;

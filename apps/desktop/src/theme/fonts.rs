@@ -2,9 +2,6 @@
 
 use caelum_core::application::Preferences;
 
-#[cfg(target_os = "macos")]
-pub const DEFAULT_SANS: &str = "Inter, System Font, '.SF NS', system-ui";
-#[cfg(not(target_os = "macos"))]
 pub const DEFAULT_SANS: &str = "Inter, system-ui";
 // The single-cell OpenMono build uses this internal family name.
 pub const DEFAULT_MONO: &str = "'OpenMono Nerd', ui-monospace";

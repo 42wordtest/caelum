@@ -57,7 +57,7 @@ fn button(
     .focusable(true)
     .focus_selected(active)
     .focus_ring(1.5, 0.0, k.c.border_focus)
-    .on_press_tx(on_press)
+    .on_press(on_press)
 }
 
 fn labelled(button: El, name: &str, k: &Kit) -> El {

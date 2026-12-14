@@ -20,7 +20,7 @@ pub(crate) fn path(
     press: impl Fn(&mut Workspace, &mut Tx) + Clone + 'static,
 ) -> El {
     el.key(&origin)
-        .on_press_tx(press.clone())
+        .on_press(press.clone())
         .on_secondary_press(move |s: &mut Workspace, at, _| {
             let l = live(s);
             let press = press.clone();

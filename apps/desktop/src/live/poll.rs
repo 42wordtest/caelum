@@ -17,6 +17,12 @@ impl Live {
         self.app.conversation_hidden =
             self.panels.screen != crate::panels::Screen::Conversation || self.base_obscured();
         let mut changed = self.media.poll() | self.diagrams.poll() | routes_changed;
+        let commit = rune::commit_generation();
+        if self.last_image_commit != commit {
+            self.last_image_commit = commit;
+            self.media.trim(commit);
+            self.diagrams.trim(commit);
+        }
         changed |= self.tabs.poll_preview();
         changed |= crate::home::sync(self, tx);
         let sync_text = |dst: &mut String, src: &str| {
@@ -142,23 +148,29 @@ impl Live {
                 crate::shells::refresh(self, index);
                 changed = true;
             }
-            if self.review_visible()
-                && connected
-                && let Some(key) = self.panels.review.clone()
-            {
+            let review = if self.review_visible() {
+                self.panels.review.clone()
+            } else {
+                crate::monitor::delivery_review(self)
+            };
+            if connected && let Some(key) = review {
                 let now = std::time::Instant::now();
-                match &self.review_refresh {
-                    Some((previous, at))
-                        if previous == &key && now.duration_since(*at).as_secs() >= 30 =>
-                    {
-                        self.app.task(caelum_core::application::Task::Details {
-                            project: key.0.clone(),
-                            url: key.1.clone(),
-                        });
-                        self.review_refresh = Some((key, now));
+                let last = self
+                    .review_refresh
+                    .as_ref()
+                    .filter(|(previous, _)| previous == &key);
+                let due = last.is_some_and(|(_, at)| now.duration_since(*at).as_secs() >= 30);
+                if due || (last.is_none() && !self.review_visible()) {
+                    let task = caelum_core::application::Task::Details {
+                        project: key.0.clone(),
+                        url: key.1.clone(),
+                    };
+                    if !self.app.services.busy(&task) {
+                        self.app.task(task);
                     }
-                    Some((previous, _)) if previous == &key => {}
-                    _ => self.review_refresh = Some((key, now)),
+                }
+                if due || last.is_none() {
+                    self.review_refresh = Some((key, now));
                 }
                 tx.wake_after(std::time::Duration::from_secs(30));
             } else {
@@ -217,7 +229,7 @@ impl Live {
         // A change of column can reflow every message. Park only outgoing
         // transcripts; an unchanged neighbour must remain free to scroll.
         if self.last_secondary != secondary || self.last_selected != self.app.selected {
-            for mark in self.reading_anchor.take() {
+            for mark in self.take_reading_anchors() {
                 let owner = if mark.prefix == "split" {
                     secondary
                 } else {

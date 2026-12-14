@@ -290,7 +290,7 @@ pub(super) fn dismissible_notice(
             quiet_button(&glyphs::CLOSE, dismiss_label)
                 .on_press(on_dismiss)
                 .build(k)
-                .key(dismiss_key),
+                .key(dismiss_key.into()),
         )
 }
 

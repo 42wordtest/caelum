@@ -181,14 +181,14 @@ pub(super) fn navigation(view: &ReviewView, k: &Kit) -> Option<El> {
             .child(ui::caption(label, k).key("review-thread-count"))
             .children((count > 1).then(|| {
                 quiet_button(&glyphs::CHEVRON_UP, "Previous thread")
-                    .on_press_tx(|s, tx| step(s, false, tx))
+                    .on_press(|s: &mut Workspace, tx: &mut rune::Tx| step(s, false, tx))
                     .build(k)
                     .key("review-thread-prev")
                     .help("Previous thread · P")
             }))
             .child(
                 quiet_button(&glyphs::CHEVRON_DOWN, next)
-                    .on_press_tx(|s, tx| step(s, true, tx))
+                    .on_press(|s: &mut Workspace, tx: &mut rune::Tx| step(s, true, tx))
                     .build(k)
                     .key("review-thread-next")
                     .help(format!("{next} · N")),

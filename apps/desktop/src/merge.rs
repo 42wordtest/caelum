@@ -245,7 +245,7 @@ fn check_row(check: &Check<'_>, i: usize, k: &Kit) -> El {
     )
     .role("link")
     .focus_ring(1., -1., k.c.border_focus)
-    .on_press_tx(move |_: &mut Workspace, tx| {
+    .on_press(move |_: &mut Workspace, tx: &mut rune::Tx| {
         let _ = tx.open_url(&link);
     })
 }
