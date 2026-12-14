@@ -681,9 +681,10 @@ def capture_plan(binary, output, only=()):
                 ]
                 expect = EXPECTATIONS.get(label, EXPECTATIONS.get(scene))
                 if expect:
-                    # Wait for the interaction or asynchronous content to settle.
+                    # Advance Rune's virtual clock first. Only spend wall time on
+                    # asynchronous content if the resulting tree isn't ready.
                     command[command.index("--at") + 1] = READINESS_AT[0]
-                    command += ["--realtime", "--settle"]
+                    command.append("--settle")
                 plan.append((name, command, events, expect))
     return plan
 
@@ -791,7 +792,8 @@ def capture_one(item, output, timeout):
     started = time.perf_counter()
     logs = []
     error = None
-    schedule = READINESS_AT if expect and expect.roles else (None,)
+    schedule = READINESS_AT if expect else (None,)
+    attempt = 0
     try:
         for suffix in (".log", "-input.json"):
             (output / f"{name}{suffix}").unlink(missing_ok=True)
@@ -801,6 +803,8 @@ def capture_one(item, output, timeout):
             attempt_command = command.copy()
             if at is not None:
                 attempt_command[attempt_command.index("--at") + 1] = at
+                if attempt > 1:
+                    attempt_command.append("--realtime")
             # Never let a retry pass on the previous attempt's tree or image.
             for suffix in (".png", ".json"):
                 (output / f"{name}{suffix}").unlink(missing_ok=True)
@@ -839,10 +843,11 @@ def capture_one(item, output, timeout):
         error = str(failure)
     log = "\n\n".join(logs)
     (output / f"{name}.log").write_text(log + (f"\n{error}\n" if error else ""))
-    return {"name": name, "elapsed_seconds": time.perf_counter() - started, "error": error}
+    return {"name": name, "elapsed_seconds": time.perf_counter() - started,
+            "attempts": attempt, "error": error}
 
 
-def capture_all(plan, output, workers, timeout=60):
+def capture_all(plan, output, workers, timeout=60, *, build_seconds=None):
     if not 1 <= workers <= 4:
         raise ValueError("workers must be between 1 and 4")
     names = [item[0] for item in plan]
@@ -855,16 +860,21 @@ def capture_all(plan, output, workers, timeout=60):
     with ThreadPoolExecutor(max_workers=workers) as pool:
         results = list(pool.map(lambda item: capture_one(item, output, timeout), plan))
     failed = [result["name"] for result in results if result["error"]]
+    elapsed = time.perf_counter() - started
+    retries = sum(max(0, result["attempts"] - 1) for result in results)
     manifest.write_text(json.dumps({
         "workers": workers,
-        "elapsed_seconds": time.perf_counter() - started,
+        "build_seconds": build_seconds,
+        "elapsed_seconds": elapsed,
+        "retries": retries,
         "expected": len(plan),
         "completed": len(results) - len(failed),
         "captures": results,
     }, indent=2) + "\n")
+    print(f"Captured {len(results) - len(failed)}/{len(results)} native states in {elapsed:.2f}s "
+          f"with {workers} workers ({retries} retries) in {output}")
     if failed:
         raise RuntimeError(f"{len(failed)} captures failed (see individual logs): {', '.join(failed)}")
-    print(f"Captured {len(results)} native states with {workers} workers in {output}")
 
 
 def main():
@@ -874,17 +884,20 @@ def main():
     parser.add_argument("--only", action="append", default=[], metavar="LABEL",
                         help="capture only this scene or interaction label (repeatable)")
     args = parser.parse_args()
+    started = time.perf_counter()
     build = subprocess.run(
         ["cargo", "build", "--locked", "-p", "caelum-desktop", "--message-format=json-render-diagnostics"],
         cwd=root, text=True, stdout=subprocess.PIPE, check=True,
     )
+    build_seconds = time.perf_counter() - started
+    print(f"Built desktop in {build_seconds:.2f}s", flush=True)
     artifacts = (json.loads(line) for line in build.stdout.splitlines() if line.startswith("{"))
     binary = next(Path(item["executable"]) for item in artifacts
                   if item["reason"] == "compiler-artifact" and item.get("executable")
                   and item["target"]["name"] == "caelum-desktop")
     output = args.output.resolve()
     plan = capture_plan(binary, output, args.only)
-    capture_all(plan, output, args.workers)
+    capture_all(plan, output, args.workers, build_seconds=build_seconds)
 
 
 if __name__ == "__main__":
