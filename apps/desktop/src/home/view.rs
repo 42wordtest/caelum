@@ -4,12 +4,10 @@ use crate::{
     Workspace,
     context::EditMenu,
     live::{live, live_mut},
-    on_key,
-    select::Select,
-    ui,
+    on_key, ui,
 };
-use rune::{Color, El, Shape, SurfaceFit, TextStyle, canvas, col, el, text_input};
-use rune_kit::{ButtonVariant, Kit, ScrollBar};
+use rune::{Color, El, Shape, SurfaceFit, TextStyle, canvas, col, el, icon, row, text, text_input};
+use rune_kit::{ButtonVariant, Kit, ScrollBar, glyphs};
 
 pub(crate) fn wordmark(k: &Kit, scale: f32) -> El {
     // One outline per letter on a nine-unit grid, with reverse contours for the counters.
@@ -64,7 +62,13 @@ pub fn view(s: &Workspace, k: &Kit, reduced_motion: bool, layers: &mut Vec<El>) 
         .gap(if compact { 14.0 } else { 18.0 })
         .items_center()
         .child(wordmark(k, if compact { 0.4 } else { 0.5 }).key("home-wordmark"))
-        .child(composer(s, k, layers))
+        .child(
+            col()
+                .w_full()
+                .gap(6.0)
+                .child(row().w_full().child(destination(s, k)))
+                .child(composer(s, k, layers)),
+        )
         .children(crate::starters::home(s, k))
         .children(
             l.app
@@ -121,25 +125,118 @@ pub fn view(s: &Workspace, k: &Kit, reduced_motion: bool, layers: &mut Vec<El>) 
         )
 }
 
+fn project_button(k: &Kit) -> El {
+    k.interactive(
+        row()
+            .center_y()
+            .h(28.)
+            .px(6.)
+            .gap(6.)
+            .radius(6.)
+            .min_w(0.)
+            .shrink(),
+    )
+    .role("button")
+    .focusable(true)
+    .focus_ring(1.5, -1.5, k.c.border_focus)
+}
+
 fn destination(s: &Workspace, k: &Kit) -> El {
     let l = live(s);
     let app = &l.app;
     let path = app.home.draft.project.as_deref();
-    let mut name = "General".to_owned();
+    let mut name = "Select project".to_owned();
     if let Some(path) = path {
         name = crate::checkouts::checkout_label(app, path);
         if !app.checkout_available(path) {
             name = format!("Unavailable: {name}");
         }
     }
-    Select::new::<&str>("home-destination", &[])
-        .label("Session destination")
-        .current(Some(&name))
-        .open(crate::palette::destinations::picker_shown(l))
-        .on_toggle(super::destination_picker)
-        .trigger(k)
-        .self_start()
-        .help(path.unwrap_or("Change destination"))
+    let open = crate::palette::destinations::picker_shown(l);
+    let trigger = project_button(k)
+        .key("home-destination-trigger")
+        .label("Select project")
+        .a11y_value(path.map_or("General", |_| name.as_str()))
+        .help(path.unwrap_or("General · Select project"))
+        .expanded(open)
+        .on_press(super::destination_picker)
+        .max_w(232.)
+        .fill(if open {
+            k.c.pressed
+        } else {
+            Color::TRANSPARENT
+        })
+        .child(icon(&ui::FOLDER, 14.).color(k.c.icon_base).a11y_hidden())
+        .child(
+            text(name)
+                .font(k.ty.ui_medium)
+                .color(k.c.text_base)
+                .min_w(0.)
+                .shrink()
+                .truncate_middle(),
+        )
+        .child(
+            icon(&glyphs::CHEVRON_DOWN, 14.)
+                .color(k.c.icon_muted)
+                .a11y_hidden(),
+        );
+
+    row()
+        .min_w(0.)
+        .shrink()
+        .radius(8.)
+        .fill(k.alpha(k.c.bg_base, 0.86))
+        .center_y()
+        .gap(6.)
+        .child(trigger)
+        .children(recent_projects(app).map(|project| {
+            let path = project.path.clone();
+            project_button(k)
+                .key(crate::code_view::source_key(&path, "home-recent"))
+                .label(format!("Switch to {}", project.name))
+                .help(&path)
+                .on_press(move |s: &mut Workspace| {
+                    super::select_destination(live_mut(s), Some(&path))
+                })
+                .max_w(128.)
+                .child(
+                    text(&project.name)
+                        .font(k.ty.ui)
+                        .color(k.c.text_muted)
+                        .min_w(0.)
+                        .shrink()
+                        .truncate_middle(),
+                )
+        }))
+}
+
+fn recent_projects(
+    app: &caelum_core::application::Workspace,
+) -> impl Iterator<Item = &caelum_protocol::ProjectInfo> {
+    let current = app.home.draft.project.as_deref().map(|p| app.group_path(p));
+    let mut activity = std::collections::HashMap::new();
+    for session in &app.sessions {
+        if !session.unbound
+            && let Some(at) = session.last_activity
+        {
+            let time = activity
+                .entry(app.group_path(&session.scope.project))
+                .or_insert(0);
+            *time = (*time).max(at);
+        }
+    }
+    let mut projects: Vec<_> = app
+        .projects
+        .iter()
+        .rev()
+        .filter(|p| {
+            current != Some(p.path.as_str())
+                && app.group_path(&p.path) == p.path
+                && app.checkout_available(&p.path)
+        })
+        .collect();
+    projects.sort_by_key(|p| std::cmp::Reverse(activity.get(p.path.as_str())));
+    projects.into_iter().take(3)
 }
 
 fn composer(s: &Workspace, k: &Kit, layers: &mut Vec<El>) -> El {
@@ -184,7 +281,6 @@ fn composer(s: &Workspace, k: &Kit, layers: &mut Vec<El>) -> El {
         .label("Start a new session")
         .w_full()
         .gap(6.0)
-        .child(destination(s, k))
         .children(
             (l.app.home.attaching > 0 || !l.app.home.draft.attachments.is_empty())
                 .then(|| attachments::view(s, k)),
