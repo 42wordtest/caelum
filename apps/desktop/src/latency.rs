@@ -133,6 +133,13 @@ fn finish_replay(handle: rune::AppHandle<Workspace>) {
 
 pub fn presentation(event: &rune::FrameObservation<'_>) {
     match event {
+        rune::FrameObservation::Encoded(frame) if frame.outcome() == rune::FrameOutcome::Drawn => {
+            if let Some(gpu) = frame.gpu_stats()
+                && let Some(mark) = diagnostics::mark("display", "damage", frame.seq(), 0)
+            {
+                mark.record(gpu.whole_why.unwrap_or("partial"), gpu.damage_pct.into());
+            }
+        }
         rune::FrameObservation::PresentedTime(p) => {
             if let Some(mark) = diagnostics::mark("display", "presented", p.seq, 0) {
                 if let Some(dt) = p.present_dt_us {

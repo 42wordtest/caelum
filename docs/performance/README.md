@@ -35,7 +35,10 @@ the process sampler. An already scheduled wake may still fire once.
   pacing events in the copied summary. Switching modes starts a new frame
   history. Metal timestamp queries can reserve extra driver memory until
   process exit, so leave this unchecked after a fresh launch for memory runs.
-  Traced scroll replays always collect detailed pacing data.
+  Full redraws are grouped by Rune's reason for the last second. For example,
+  `apple tbdr size` means the window texture exceeds the renderer's retention
+  limit. Traced scroll replays always collect detailed pacing data and report
+  `redraws` by reason (or `partial`) for each direction.
 - CPU and resident memory cover the desktop process, sampled once a second
   for up to 60 readings. CPU is relative to one core and can exceed 100%.
   RSS bars show change above the minimum. A dash means unavailable. On macOS,

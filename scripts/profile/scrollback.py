@@ -18,6 +18,8 @@ def summarize_scroll(records):
                 gates.append(row)
             elif row["label"] == "surface":
                 surfaces.append(row)
+            elif row["label"] == "damage":
+                frames[row["id"]]["redraw"] = phase
             elif row["label"] == "presented":
                 # Completion may arrive during the next phase. Join by frame sequence.
                 frame = frames[row["id"]]
@@ -67,6 +69,7 @@ def summarize_scroll(records):
             "offset_change_points": offsets[-1] - offsets[0] if offsets else None,
             "offset_span_points": max(offsets) - min(offsets) if offsets else None,
             "frame_cpu": distribution(cpu),
+            "redraws": dict(Counter(f["redraw"] for f in active if "redraw" in f)),
             "surface_at_start": ({"mode": surface["phase"], "frame_latency": surface["value"]}
                                  if surface else None),
             "presentation_intervals": distribution(presented),
