@@ -28,6 +28,7 @@ mod tests;
 pub(super) struct Boat {
     pub(super) client: Client,
     pub(super) account: String,
+    pub(super) account_label: Option<String>,
 }
 
 impl Boat {
@@ -123,15 +124,24 @@ impl Boat {
         }
     }
     pub(super) async fn authenticate(client: Client) -> Result<Self, String> {
-        let account = client
+        let user = client
             .me()
             .await
             .map_err(|e| setup_error::Step::ReadAccount.error(e))?
-            .user
+            .user;
+        let account = user
             .id
             .filter(|id| !id.is_empty())
             .ok_or("Boat returned no account ID")?;
-        Ok(Self { client, account })
+        let account_label = [user.login, user.display_name, user.email]
+            .into_iter()
+            .flatten()
+            .find(|s| !s.trim().is_empty());
+        Ok(Self {
+            client,
+            account,
+            account_label,
+        })
     }
 }
 
@@ -160,6 +170,7 @@ impl Machines for Boat {
         }
         Ok(Inventory {
             account: self.account.clone(),
+            account_label: self.account_label.clone(),
             machines,
         })
     }

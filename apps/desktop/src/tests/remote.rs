@@ -47,6 +47,56 @@ fn small_destination_picker_keeps_creation_separate_from_attaching() {
 }
 
 #[test]
+fn connected_boat_hides_credentials_until_changed_and_clears_cancelled_keys() {
+    let mut rt = design_runtime("", (800., 620.));
+    rt.update(|s, _| crate::remote::scene(s, "remote-settings"));
+    advance(&mut rt, 0.2);
+    assert_eq!(
+        element(&rt, "boat-connected").label.as_deref(),
+        Some("Connected as alex")
+    );
+    assert!(rt.find("boat-api-key").is_none());
+    assert!(rt.find("connect-boat").is_none());
+    click(&mut rt, "change-boat");
+    fill(&mut rt, "boat-api-key", "draft-key");
+    assert_eq!(
+        element(&rt, "connect-boat").label.as_deref(),
+        Some("Update key")
+    );
+    click(&mut rt, "change-boat");
+    assert!(rt.find("connect-boat").is_none());
+    click(&mut rt, "change-boat");
+    assert_eq!(
+        element(&rt, "connect-boat").label.as_deref(),
+        Some("Sign in with Boat")
+    );
+    click(&mut rt, "connect-boat");
+    rt.update(|s, _| {
+        let l = s.live.as_mut().unwrap();
+        let (id, _) = l
+            .app
+            .commands()
+            .into_iter()
+            .find(|(_, c)| matches!(c, Command::Remote(Operation::Connect(None))))
+            .unwrap();
+        l.apply(Event::Completed(
+            id,
+            Ok(Reply::Remote(Outcome::Inventory(Inventory {
+                account: "new".into(),
+                account_label: Some("sam".into()),
+                machines: vec![],
+            }))),
+        ));
+    });
+    advance(&mut rt, 0.2);
+    assert_eq!(
+        element(&rt, "boat-connected").label.as_deref(),
+        Some("Connected as sam")
+    );
+    assert!(rt.find("connect-boat").is_none());
+}
+
+#[test]
 fn settings_create_vm_opens_the_form_and_only_provisions_on_submit() {
     let mut rt = design_runtime("", (800., 620.));
     rt.update(|s, _| crate::remote::scene(s, "remote-settings"));
@@ -266,6 +316,7 @@ fn launcher_create_vm_can_connect_and_choose_a_folder_from_an_empty_workspace() 
         l.apply(Event::Completed(
             id,
             Ok(Reply::Remote(Outcome::Inventory(Inventory {
+                account_label: None,
                 account: "example-account".into(),
                 machines: vec![],
             }))),

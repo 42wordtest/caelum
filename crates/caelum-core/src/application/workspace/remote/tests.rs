@@ -173,6 +173,7 @@ fn attaching_reopens_a_chat_but_the_launcher_starts_one_on_the_verified_checkout
     let mut app = Workspace::default();
     let vm = machine("vm");
     app.remote.inventory = Some(Inventory {
+        account_label: None,
         account: vm.key.account.clone(),
         machines: vec![vm.clone()],
     });

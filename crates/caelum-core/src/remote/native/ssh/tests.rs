@@ -21,6 +21,7 @@ async fn reauthorizes_the_exact_machine_and_replaces_its_host_pin_after_resume()
     let (_, second_host) = identity(&temp.path().join("host2")).unwrap();
     let server = MockServer::start().await;
     let boat = Boat {
+        account_label: None,
         client: boat_sdk::Client::from_config(
             boat_sdk::Config::new("example-key")
                 .unwrap()
