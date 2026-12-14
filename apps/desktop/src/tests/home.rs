@@ -668,3 +668,22 @@ fn home_background_presets_decode_swap_and_persist() {
             .unwrap();
     assert_eq!(snapshot.preferences.home_background, "starry-columns");
 }
+
+#[test]
+fn home_canvas_is_inset_and_rounded_against_shell_chrome() {
+    let mut rt = design_runtime("home", (1280.0, 900.0));
+    let home = element(&rt, "home");
+    let canvas = element(&rt, "home-canvas");
+    assert_eq!(canvas.rect[0], home.rect[0]);
+    assert_eq!(home.rect[2] - canvas.rect[2], 8.0);
+    assert_eq!(home.rect[3] - canvas.rect[3], 8.0);
+    assert!(rt.find("sidebar-divider").is_none());
+
+    click(&mut rt, "sidebar-toggle");
+    advance(&mut rt, 0.8);
+    let home = element(&rt, "home");
+    let canvas = element(&rt, "home-canvas");
+    assert_eq!(canvas.rect[0] - home.rect[0], 8.0);
+    assert_eq!(home.rect[2] - canvas.rect[2], 16.0);
+    assert_eq!(home.rect[3] - canvas.rect[3], 8.0);
+}
