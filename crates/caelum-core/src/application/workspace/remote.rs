@@ -39,7 +39,9 @@ pub(super) enum Lane {
 
 impl Workspace {
     pub fn connect_boat(&mut self, key: String) {
-        self.connection_request(Operation::Connect(Credential::new(key)));
+        self.connection_request(Operation::Connect(
+            (!key.trim().is_empty()).then(|| Credential::new(key)),
+        ));
     }
 
     pub fn list_machines(&mut self) {
