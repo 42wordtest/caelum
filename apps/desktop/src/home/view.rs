@@ -62,13 +62,7 @@ pub fn view(s: &Workspace, k: &Kit, reduced_motion: bool, layers: &mut Vec<El>) 
         .gap(if compact { 14.0 } else { 18.0 })
         .items_center()
         .child(wordmark(k, if compact { 0.4 } else { 0.5 }).key("home-wordmark"))
-        .child(
-            col()
-                .w_full()
-                .gap(6.0)
-                .child(row().w_full().child(destination(s, k)))
-                .child(composer(s, k, layers)),
-        )
+        .child(composer(s, k, layers))
         .children(crate::starters::home(s, k))
         .children(
             l.app
@@ -182,13 +176,11 @@ fn destination(s: &Workspace, k: &Kit) -> El {
         );
 
     row()
-        .min_w(0.)
-        .shrink()
-        .radius(8.)
-        .fill(k.alpha(k.c.bg_base, 0.86))
+        .w_full()
         .center_y()
         .gap(6.)
         .child(trigger)
+        .child(el().grow(1.))
         .children(recent_projects(app).map(|project| {
             let path = project.path.clone();
             project_button(k)
@@ -201,7 +193,7 @@ fn destination(s: &Workspace, k: &Kit) -> El {
                 .max_w(128.)
                 .child(
                     text(&project.name)
-                        .font(k.ty.ui)
+                        .font(k.ty.small)
                         .color(k.c.text_muted)
                         .min_w(0.)
                         .shrink()
@@ -281,6 +273,7 @@ fn composer(s: &Workspace, k: &Kit, layers: &mut Vec<El>) -> El {
         .label("Start a new session")
         .w_full()
         .gap(6.0)
+        .child(destination(s, k))
         .children(
             (l.app.home.attaching > 0 || !l.app.home.draft.attachments.is_empty())
                 .then(|| attachments::view(s, k)),
