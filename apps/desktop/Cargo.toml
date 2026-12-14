@@ -12,17 +12,17 @@ blake3 = "1"
 bytemuck = { version = "1.25", features = ["derive"] }
 chrono = { version = "0.4", default-features = false, features = ["clock"] }
 mermaid-svg = "0.8"
-procwatch = { git = "https://github.com/anomalyco/rune", rev = "b9594e49ceae24ce0a22c316cb82fa349e9205ef" }
+procwatch = { git = "https://github.com/anomalyco/rune", rev = "d22af64f5d1119f941b6b23d163e0eafb67eb32a" }
 portable-pty = "0.9"
 pulldown-cmark = { version = "0.13", default-features = false }
 regex = "1"
 resvg = { version = "0.45", default-features = false, features = ["text", "system-fonts"] }
-rune = { git = "https://github.com/anomalyco/rune", rev = "b9594e49ceae24ce0a22c316cb82fa349e9205ef", default-features = false, features = [
+rune = { git = "https://github.com/anomalyco/rune", rev = "d22af64f5d1119f941b6b23d163e0eafb67eb32a", default-features = false, features = [
   "accessibility", "metal-backend", "native-file-dialog", "tooling",
   "bmp", "gif", "icc", "ico", "jpeg", "png", "svg-raster", "webp",
   "wayland-csd-frame", "x11",
 ] }
-rune-kit = { git = "https://github.com/anomalyco/rune", rev = "b9594e49ceae24ce0a22c316cb82fa349e9205ef", features = ["markdown"] }
+rune-kit = { git = "https://github.com/anomalyco/rune", rev = "d22af64f5d1119f941b6b23d163e0eafb67eb32a", features = ["markdown"] }
 serde.workspace = true
 serde_json.workspace = true
 vt100 = "0.18"
