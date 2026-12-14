@@ -31,8 +31,8 @@ strip = true
 
 # Cargo ignores `[patch.crates-io]` in dependencies; mirror upstream Rune's vendored patches.
 [patch.crates-io]
-naga = { git = "https://github.com/anomalyco/rune", rev = "d22af64f5d1119f941b6b23d163e0eafb67eb32a" }
-parley_engine = { git = "https://github.com/anomalyco/rune", rev = "d22af64f5d1119f941b6b23d163e0eafb67eb32a" }
-sctk-adwaita = { git = "https://github.com/anomalyco/rune", rev = "d22af64f5d1119f941b6b23d163e0eafb67eb32a" }
-wgpu-hal = { git = "https://github.com/anomalyco/rune", rev = "d22af64f5d1119f941b6b23d163e0eafb67eb32a" }
-winit = { git = "https://github.com/anomalyco/rune", rev = "d22af64f5d1119f941b6b23d163e0eafb67eb32a" }
+naga = { git = "https://github.com/anomalyco/rune", rev = "1544113addb086f0a1660591c9ee75b111fca348" }
+parley_engine = { git = "https://github.com/anomalyco/rune", rev = "1544113addb086f0a1660591c9ee75b111fca348" }
+sctk-adwaita = { git = "https://github.com/anomalyco/rune", rev = "1544113addb086f0a1660591c9ee75b111fca348" }
+wgpu-hal = { git = "https://github.com/anomalyco/rune", rev = "1544113addb086f0a1660591c9ee75b111fca348" }
+winit = { git = "https://github.com/anomalyco/rune", rev = "1544113addb086f0a1660591c9ee75b111fca348" }
