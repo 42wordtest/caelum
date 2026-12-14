@@ -659,8 +659,12 @@ fn thousands_of_sessions_mount_only_a_window_and_keyboard_reaches_later_rows() {
     });
     advance(&mut rt, 0.3);
     let mounted = mounted_sessions(&rt);
-    assert!(mounted < 40, "mounted {mounted} session rows");
     let app = &rt.state.live.as_ref().unwrap().app;
+    // Each project has its own virtual window, including offscreen sections.
+    assert!(
+        mounted <= 10 * app.projects.len(),
+        "mounted {mounted} session rows"
+    );
     let mut order = app.session_feed(None, "", false);
     let first_project = &app.sessions[order[0]].scope.project;
     order.retain(|&i| app.sessions[i].scope.project == *first_project);

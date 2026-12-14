@@ -234,6 +234,42 @@ fn slash_completion_groups_commands_templates_and_custom_with_right_hints() {
     assert!(rt.find("completion-menu").is_some());
 }
 
+fn complete_file_query(rt: &mut Runtime<Workspace>, project: &str, query: &str) {
+    use caelum_core::application::{Command, Event, Reply, Task, TaskReply};
+    use caelum_protocol::{ProjectSearchMatch, ProjectSearchResults};
+    advance(rt, 0.2);
+    let request = crate::live::live_mut(&mut rt.state)
+        .app
+        .commands()
+        .into_iter()
+        .find_map(|(id, command)| match command {
+            Command::Task(Task::Completions {
+                project: p,
+                query: q,
+            }) if p == project && q == query => Some(id),
+            _ => None,
+        })
+        .expect("secondary checkout completion request");
+    let results = ProjectSearchResults {
+        matches: vec![ProjectSearchMatch {
+            path: format!("src/{query}.rs"),
+            line: None,
+            column: None,
+            preview: None,
+        }],
+        truncated: false,
+        skipped: 0,
+    };
+    rt.update(|s, _| {
+        crate::live::live_mut(s).apply(Event::Completed(
+            request,
+            Ok(Reply::Task(TaskReply::Search(results))),
+        ))
+    });
+    advance(rt, 0.2);
+    assert!(!element(rt, "completion-0").disabled);
+}
+
 #[test]
 fn split_secondary_file_and_pr_choices_use_its_own_checkout() {
     use crate::live::{live, live_mut};
@@ -250,17 +286,6 @@ fn split_secondary_file_and_pr_choices_use_its_own_checkout() {
         });
         l.app.sessions[1].scope.project = other.into();
         let checkout = l.app.services.checkouts.entry(other.into()).or_default();
-        checkout.completion_query = "secondary".into();
-        checkout.completions = Some(ProjectSearchResults {
-            matches: vec![ProjectSearchMatch {
-                path: "src/secondary.rs".into(),
-                line: None,
-                column: None,
-                preview: None,
-            }],
-            truncated: false,
-            skipped: 0,
-        });
         checkout.pull_requests.push(GitHubPullRequest {
             number: 8,
             title: "Secondary pull request".into(),
@@ -308,7 +333,7 @@ fn split_secondary_file_and_pr_choices_use_its_own_checkout() {
     key(&mut rt, Key::Escape, Mods::default());
 
     fill(&mut rt, "live-draft-1", "@secondary");
-    advance(&mut rt, 0.2);
+    complete_file_query(&mut rt, other, "secondary");
     assert_eq!(
         element(&rt, "completion-0").label.as_deref(),
         Some("src/secondary.rs")
@@ -351,33 +376,11 @@ fn stale_split_secondary_mention_returns_do_not_insert_into_the_previous_editor(
 
     let mut rt = live_runtime_size((1280., 900.));
     rt.update(|s, _| {
-        let l = live_mut(s);
-        l.app
-            .services
-            .checkouts
-            .entry("/project".into())
-            .or_default()
-            .completion_query = "stale".into();
-        l.app
-            .services
-            .checkouts
-            .entry("/project".into())
-            .or_default()
-            .completions = Some(caelum_protocol::ProjectSearchResults {
-            matches: vec![caelum_protocol::ProjectSearchMatch {
-                path: "src/stale.rs".into(),
-                line: None,
-                column: None,
-                preview: None,
-            }],
-            truncated: false,
-            skipped: 0,
-        });
         crate::split::open_session(s, 1, crate::split::SplitOrientation::Vertical);
     });
     advance(&mut rt, 0.3);
     fill(&mut rt, "live-draft-1", "@stale");
-    advance(&mut rt, 0.2);
+    complete_file_query(&mut rt, "/project", "stale");
     click(&mut rt, "completion-0");
     let request = live_mut(&mut rt.state)
         .app

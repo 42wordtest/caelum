@@ -18,6 +18,14 @@ def summarize_scroll(records):
                 gates.append(row)
             elif row["label"] == "surface":
                 surfaces.append(row)
+            elif row["label"] == "damage":
+                frames[row["id"]]["redraw"] = phase
+            elif row["label"] == "submission":
+                frame = frames[row["id"]]
+                if phase in ("lead", "overdue"):
+                    frame["lead"] = row["value"] / (-1000 if phase == "overdue" else 1000)
+                elif phase in ("gpu", "present_call"):
+                    frame[phase] = row["value"] / 1000
             elif row["label"] == "presented":
                 # Completion may arrive during the next phase. Join by frame sequence.
                 frame = frames[row["id"]]
@@ -67,12 +75,16 @@ def summarize_scroll(records):
             "offset_change_points": offsets[-1] - offsets[0] if offsets else None,
             "offset_span_points": max(offsets) - min(offsets) if offsets else None,
             "frame_cpu": distribution(cpu),
+            "redraws": dict(Counter(f["redraw"] for f in active if "redraw" in f)),
             "surface_at_start": ({"mode": surface["phase"], "frame_latency": surface["value"]}
                                  if surface else None),
             "presentation_intervals": distribution(presented),
             "presentation_intervals_over_12_5_ms": (sum(t > 12.5 for t in presented)
                                                     if presented else None),
             "target_lag": distribution(f["lag"] for f in active if "lag" in f),
+            "submit_to_target": distribution(f["lead"] for f in active if "lead" in f),
+            "present_call": distribution(f["present_call"] for f in active if "present_call" in f),
+            "gpu_work": distribution(f["gpu"] for f in active if "gpu" in f),
             "gate_events": dict(Counter(r["phase"] for r in gates if start <= r["at_us"] <= end)),
             "frame_cpu_over_8_33_ms": sum(t > 1000 / 120 for t in cpu),
             "frame_cpu_over_16_67_ms": sum(t > 1000 / 60 for t in cpu),

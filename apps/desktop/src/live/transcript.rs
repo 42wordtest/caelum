@@ -217,6 +217,9 @@ pub fn transcript_for(
             // Keep the half-screen buffer used for reading restoration, but
             // use more of it before committing a new window during a scroll.
             .virtual_overscan(0.5, 0.1)
+            // Measure the whole window before restoring a bookmark; filling
+            // it over later frames can move the anchor after restoration.
+            .virtual_fill(rune::VirtualFill::Eager)
             .virtual_rows_version(version.finish())
             .on_visible_rows(move |s: &mut Workspace, range| {
                 let mut mounted = range
