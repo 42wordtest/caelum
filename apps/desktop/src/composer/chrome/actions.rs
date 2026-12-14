@@ -140,19 +140,27 @@ pub(super) fn items(s: &Workspace, draft: &Draft, kind: Kind) -> Vec<Item> {
                 .collect()
         }
         Kind::Permissions => {
-            let Draft::Session(i) = *draft else {
-                return vec![];
+            let current = match *draft {
+                Draft::Session(i) => l.app.sessions[i].options.permissions.unwrap_or_default(),
+                Draft::Home(_) => l.app.home_options().permissions.unwrap_or_default(),
+                Draft::Boat(..) => return vec![],
             };
+            let owner = draft.clone();
             CodexPermissions::ALL
                 .into_iter()
                 .map(|p| {
+                    let owner = owner.clone();
                     Item::new(
                         format!("permission-{}", p.as_str()),
                         p.label(),
                         p.description(),
-                        move |s, _| live_mut(s).app.set_permissions(i, p),
+                        move |s, _| match owner {
+                            Draft::Session(i) => live_mut(s).app.set_permissions(i, p),
+                            Draft::Home(_) => live_mut(s).app.set_home_permissions(p),
+                            Draft::Boat(..) => {}
+                        },
                     )
-                    .current(l.app.sessions[i].options.permissions.unwrap_or_default() == p)
+                    .current(current == p)
                 })
                 .collect()
         }
@@ -180,7 +188,7 @@ pub(super) fn items(s: &Workspace, draft: &Draft, kind: Kind) -> Vec<Item> {
                 )
                 .enabled(editable && draft.project(l).is_some()),
             );
-            if matches!(draft, Draft::Session(_))
+            if matches!(draft, Draft::Session(_) | Draft::Home(_))
                 && draft.checkout(l).is_some()
                 && draft.provider(l) == Provider::Codex
             {

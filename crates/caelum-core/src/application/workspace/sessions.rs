@@ -574,6 +574,8 @@ impl Workspace {
                 session.invalidate_history();
                 session.conversation.set_working(summary.working);
                 session.restore_archive(archived, request);
+                session.options.permissions =
+                    self.provider_options(scope).and_then(|o| o.permissions);
                 update_summary(&mut session, summary, request);
                 self.sessions.push(session);
                 self.detail_queue.push(self.sessions.len() - 1);
