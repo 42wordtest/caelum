@@ -296,10 +296,8 @@ fn parse_checklist_text(text: &str) -> Vec<(Option<String>, String, TaskStepStat
                 (TaskStepStatus::Skipped, rest)
             } else if let Some(rest) = trimmed.strip_prefix("[!]") {
                 (TaskStepStatus::Failed, rest)
-            } else if let Some(rest) = trimmed.strip_prefix("[ ]") {
-                (TaskStepStatus::Pending, rest)
             } else {
-                return None;
+                (TaskStepStatus::Pending, trimmed.strip_prefix("[ ]")?)
             };
             let title = rest.trim();
             (!title.is_empty()).then(|| (None, title.to_owned(), status))

@@ -17,7 +17,7 @@ Installed macOS apps and Linux AppImages can [download and install updates](docs
 
 For Linux AppImage installation and runtime requirements, see the [Linux guide](docs/linux.md).
 
-For local development, install Rust 1.95.0 and the [platform prerequisites](docs/development.md), then run:
+For local development, install Rust 1.99.1 and the [platform prerequisites](docs/development.md), then run:
 
 ```sh
 make dev

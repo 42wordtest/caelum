@@ -124,7 +124,15 @@ fn rendered_file_diagram_expands_and_returns_to_the_same_markdown_preview() {
         crate::evaluation::scene(s, "markdown-preview");
     });
     wait_for_diagrams(&mut rt, &done, 1);
+    // A fast worker can finish while the file inspector is still sliding in.
+    // Finish each transition before hit-testing the next panel.
+    advance(&mut rt, 0.4);
     press(&mut rt, "Inspect Mermaid diagram");
+    advance(&mut rt, 0.4);
+    assert_eq!(
+        crate::live::live(&rt.state).panels.overlay(),
+        Some(crate::panels::Screen::Diagram)
+    );
     let inspected = crate::live::live(&rt.state).panels.route_id();
     click(&mut rt, "media-expand");
     click(&mut rt, "media-source-toggle");

@@ -60,7 +60,7 @@ fn step(entries: &[Entry], range: &Range<usize>) -> Option<(Step, bool)> {
         _ => return None,
     };
     match presentation::entry_outcome(entry) {
-        Outcome::Failure | Outcome::Interrupted => None,
+        Outcome::Interrupted => None,
         outcome => Some((kind, outcome == Outcome::Running)),
     }
 }
@@ -97,7 +97,7 @@ pub(super) fn fold(
     session: &Session,
     index: usize,
 ) -> Vec<Row> {
-    // Keep inspected results visible as groups form, grow or split on failure.
+    // Keep inspected results visible as groups form or grow.
     let mut open = HashMap::<&str, Vec<&str>>::new();
     for (owner, key) in expanded {
         if *owner == index {
@@ -290,7 +290,7 @@ pub(super) fn dismissible_notice(
             quiet_button(&glyphs::CLOSE, dismiss_label)
                 .on_press(on_dismiss)
                 .build(k)
-                .key(dismiss_key),
+                .key(dismiss_key.into()),
         )
 }
 
@@ -406,7 +406,7 @@ mod tests {
     }
 
     #[test]
-    fn failures_never_fold_and_finished_turns_still_collapse_successes() {
+    fn failures_stay_in_the_group_but_interruptions_end_it() {
         for variant in ["error", "exit", "interrupted"] {
             let mut entries = turn();
             entries.insert(4, tool("failed", 56000, 60000));
@@ -455,8 +455,8 @@ mod tests {
                 session,
                 index,
             );
-            assert_eq!(folded[1].len(), 3);
-            assert_eq!(folded[2].start(), 4);
+            assert_eq!(folded[1].len(), 5);
+            assert_eq!(folded[2].start(), 6);
             assert_eq!(
                 presentation::entry_outcome(&session.conversation.entries[4]),
                 Outcome::Failure

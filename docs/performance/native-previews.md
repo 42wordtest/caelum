@@ -17,6 +17,35 @@ allow the remaining captures to finish, and fail the overall command. CI uploads
 these artifacts on failure as well as success. `manifest.json` records every
 expected capture, outcome and elapsed time in deterministic catalogue order.
 
+## 13 December 2026: virtual time first
+
+Run expectation-backed scenes with `--settle` on Rune's virtual clock. Only a
+missing expected element, text or state warrants a real-time retry at the next
+deadline. A crash, timeout or malformed artifact still fails immediately.
+The manifest separates `build_seconds` from capture `elapsed_seconds` and
+records per-state attempts and total retries.
+
+Local macOS, same optimized dev binary from `9ffb264f`, all 1,520 states:
+
+| Schedule | Workers | Cargo build | Capture | Retries |
+| --- | ---: | ---: | ---: | ---: |
+| Real time first | 4 | 39.83 s | 218.16 s | 0 |
+| Virtual first | 4 | 3.90 s | 56.56 s | 18 |
+| Virtual first | 2 | 0.47 s | 102.82 s | 12 |
+
+Build cache warmth varied. Compare capture only: 74% less wall time at four
+workers. Previously 452 children took over 1.5 s each. On Aegis, median of
+11 independent `work-fold` launches (1280×1000, dark, scale 1): `--version`
+6 ms, initial tree 24 ms, settled tree at 1.6 virtual seconds 114 ms, settled
+tree plus PNG 137 ms. The 23 ms difference includes rendering, readback and
+file I/O, not just compression. Rune's headless runner owns a process-wide
+timeline and initializes the renderer per run. Sharing it would require an
+upstream reset boundary for scripts, clocks and app state; keep child isolation.
+
+CI baseline: [run 49048772656](https://github.com/caelurium/caelum/actions/runs/49048772656)
+spent 12m24s in the combined build/capture step. Compare subsequent CI logs
+using the separate build and capture lines, not the local timings.
+
 ## Local measurement, 15 November 2026
 
 The workload was all **700 states**, using the unchanged desktop source at

@@ -348,6 +348,8 @@ pub(super) fn on_key(
             ProjectMove::Down
         };
         super::reorder::step(s, path, direction);
+        // Reveal against the final order before virtualization drops the focused row.
+        tx.instant();
         tx.scroll_into_view(key(&rows[i], false));
         return true;
     }
@@ -517,7 +519,7 @@ pub(super) fn header(
         .expanded(!collapsed)
         .focusable(collapsed)
         .focus_ring(1.5, -1.5, k.c.border_focus)
-        .on_press_tx(move |s: &mut Workspace, tx| {
+        .on_press(move |s: &mut Workspace, tx: &mut rune::Tx| {
             let l = live_mut(s);
             let solo = tx.mods().alt && matches!(group, Group::Project(_));
             if solo {

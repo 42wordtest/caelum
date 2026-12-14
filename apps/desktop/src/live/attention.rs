@@ -45,7 +45,7 @@ pub(crate) fn session_attention(s: &Workspace, k: &Kit) -> Option<El> {
             .help("Jump to pending approval or question")
             .focusable(true)
             .focus_ring(1.5, 0.0, k.c.border_focus)
-            .on_press_tx(move |_: &mut Workspace, tx: &mut rune::Tx| {
+            .on_press(move |_: &mut Workspace, tx: &mut rune::Tx| {
                 tx.scroll_to_bottom_instant(format!("live-transcript-{index}"));
             }),
         );

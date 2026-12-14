@@ -77,7 +77,9 @@ fn contrast(a: u32, b: u32) -> f32 {
 
 fn count_color(rgba: &[u8], value: u32) -> usize {
     let [r, g, b, a] = value.to_be_bytes();
-    rgba.chunks_exact(4)
+    rgba.as_chunks::<4>()
+        .0
+        .iter()
         .filter(|pixel| {
             pixel[3] >= 250
                 && pixel[0].abs_diff(r) <= 2
@@ -136,7 +138,9 @@ fn assert_drawn(name: &str, source: &str, dark: bool) {
 
     let background = &rgba[..4];
     let visible = rgba
-        .chunks_exact(4)
+        .as_chunks::<4>()
+        .0
+        .iter()
         .filter(|pixel| {
             pixel
                 .iter()
@@ -158,8 +162,10 @@ fn assert_text_painted(name: &str, source: &str, paint: Palette) {
     let (text_width, text_height, text) = rasterize_svg(&with_text, paint);
     assert_eq!((width, height), (text_width, text_height));
     let changed = base
-        .chunks_exact(4)
-        .zip(text.chunks_exact(4))
+        .as_chunks::<4>()
+        .0
+        .iter()
+        .zip(text.as_chunks::<4>().0.iter())
         .filter(|(base, text)| base != text)
         .count();
     assert!(

@@ -238,6 +238,31 @@ pub(super) fn timeline_row(
                 ));
             }
             EntryKind::Assistant => {
+                let message = caelum_core::application::presentation::entry_text(entry);
+                let style = theme::markdown(k);
+                let key = format!("response-md-{index}-{row_id}");
+                let render = |message: String| {
+                    crate::diagrams::transcript(s, k, prefix, index, &row_id, message)
+                        .selectable(true)
+                        .streaming(!entry.complete() && session.working())
+                        .reveal(if reduced { 0.0 } else { 0.12 })
+                        .on_link_tx(move |s: &mut Workspace, url, tx| {
+                            crate::panels::open_link(s, index, url, tx)
+                        })
+                        .on_link_secondary(move |s: &mut Workspace, url, at, tx| {
+                            crate::context::link(s, index, url, at, tx)
+                        })
+                        .render(&style)
+                };
+                // Link handlers disable Rune Kit's whole-document cache. They
+                // capture only the session index, already part of the key.
+                // Diagrams can change independently when a worker finishes.
+                let response = if entry.complete() && !crate::diagrams::may_contain(&message) {
+                    let version = (&entry.text, &style, reduced);
+                    rune::memo(key, version, || render(message))
+                } else {
+                    render(message).key(key)
+                };
                 if let Some(mark) = live
                     .catchup
                     .local(index)
@@ -273,27 +298,7 @@ pub(super) fn timeline_row(
                             },
                         ),
                     )
-                    .child(
-                        crate::diagrams::transcript(
-                            s,
-                            k,
-                            prefix,
-                            index,
-                            &row_id,
-                            caelum_core::application::presentation::entry_text(entry),
-                        )
-                        .selectable(true)
-                        .streaming(!entry.complete() && session.working())
-                        .reveal(if reduced { 0.0 } else { 0.12 })
-                        .on_link_tx(move |s: &mut Workspace, url, tx| {
-                            crate::panels::open_link(s, index, url, tx)
-                        })
-                        .on_link_secondary(move |s: &mut Workspace, url, at, tx| {
-                            crate::context::link(s, index, url, at, tx)
-                        })
-                        .render(&theme::markdown(k))
-                        .key(format!("response-md-{index}-{row_id}")),
-                    );
+                    .child(response);
                 if entry.complete()
                     && let Some(footer) =
                         crate::panels::assistant_footer(s, k, index, start, &row_id, entry)

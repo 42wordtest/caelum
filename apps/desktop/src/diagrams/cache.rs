@@ -479,6 +479,25 @@ impl Cache {
         self.inner.changed.swap(false, Ordering::AcqRel)
     }
 
+    pub(super) fn trim(&self, commit: u64, budget: usize) {
+        let mut state = self.inner.lock();
+        while state.bytes > budget {
+            let Some(victim) = state
+                .entries
+                .iter()
+                .filter(|(_, entry)| {
+                    commit.saturating_sub(entry.commit) > 1
+                        && matches!(entry.value, Value::Ready(Ready::Image(_)))
+                })
+                .min_by_key(|(_, entry)| entry.used)
+                .map(|(key, _)| *key)
+            else {
+                break;
+            };
+            state.remove(victim);
+        }
+    }
+
     fn image_at(&self, source: &str, palette: Palette, now: u64) -> Option<Rendered> {
         if source.len() > self.inner.limits.image_input || source.trim().is_empty() {
             return None;

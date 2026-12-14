@@ -18,10 +18,12 @@ mod live;
 mod media;
 mod merge;
 mod models;
+mod monitor;
 mod notifications;
 mod overview;
 mod palette;
 mod panels;
+mod performance;
 mod questions;
 mod remote;
 mod runner;
@@ -282,7 +284,7 @@ fn transcript(
                     )
                     .child(
                         crate::copy_feedback::button(s, &copy_key, "Copy response")
-                            .on_press_tx(move |s: &mut Workspace, tx| {
+                            .on_press(move |s: &mut Workspace, tx: &mut rune::Tx| {
                                 let text = s.active().turns[i].response().to_owned();
                                 crate::copy_feedback::text(s, tx, feedback_key.clone(), text);
                             })
@@ -766,6 +768,7 @@ fn view(s: &Workspace, cx: &mut Cx<Workspace>) -> El {
                 .a11y_hidden()
         }))
         .child(body)
+        .children(monitor::view(s, &k, window_width))
         .children(
             s.live
                 .as_ref()

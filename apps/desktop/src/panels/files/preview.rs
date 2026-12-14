@@ -219,12 +219,16 @@ fn document(
                 )
                 .child(
                     quiet_button(&glyphs::CHEVRON_UP, "Previous match")
-                        .on_press_tx(|s: &mut Workspace, tx| super::find_next(s, true, tx))
+                        .on_press(|s: &mut Workspace, tx: &mut rune::Tx| {
+                            super::find_next(s, true, tx)
+                        })
                         .build(k),
                 )
                 .child(
                     quiet_button(&glyphs::CHEVRON_DOWN, "Next match")
-                        .on_press_tx(|s: &mut Workspace, tx| super::find_next(s, false, tx))
+                        .on_press(|s: &mut Workspace, tx: &mut rune::Tx| {
+                            super::find_next(s, false, tx)
+                        })
                         .build(k),
                 ),
         );

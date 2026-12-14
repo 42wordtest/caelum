@@ -124,7 +124,10 @@ pub fn snapshot(content: &str, path: &str, first: usize, k: &rune_kit::Kit) -> r
     let language = std::path::Path::new(path)
         .extension()
         .and_then(|v| v.to_str());
-    let spans = syntax::SyntaxTheme::from_kit(k).spans(&syntax::highlight(language, content), 0);
+    let spans = syntax::SyntaxTheme::from_kit(k).spans(
+        &syntax::Highlighter::builtin().highlight(language, content),
+        0,
+    );
     let lines = content.lines().count();
     let numbers = (first..first.saturating_add(lines))
         .map(|n| n.to_string())

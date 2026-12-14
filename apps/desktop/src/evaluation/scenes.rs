@@ -24,11 +24,11 @@ pub(crate) const SCENES: &[Scene] = &[
     ("remote-handoff", |s| {
         crate::remote::scene(s, "remote-handoff")
     }),
-    ("remote-machine", |s| {
-        crate::remote::scene(s, "remote-machine")
-    }),
-    ("remote-runner", |s| {
-        crate::remote::scene(s, "remote-runner")
+    ("remote-machine", |s| remote::scene(s, "remote-machine")),
+    ("remote-runner", |s| remote::scene(s, "remote-runner")),
+    ("remote-login", |s| remote::scene(s, "remote-login")),
+    ("remote-login-error", |s| {
+        remote::scene(s, "remote-login-error")
     }),
     ("remote-model-draft", |s| {
         crate::remote::scene(s, "remote-model-draft")
@@ -130,7 +130,7 @@ pub(crate) const SCENES: &[Scene] = &[
     ("terminal", crate::panels::terminal_scene),
     ("tools-collapsed", |s| scene(s, "tools-collapsed")),
     ("tool-running", |s| scene(s, "tool-running")),
-    ("turn-timing", timed_turn),
+    ("turn-timing", turns::timed_turn),
     ("turn-summary", |s| {
         turns::turn_summary(s, "patch-multi", true)
     }),
@@ -398,6 +398,40 @@ pub(crate) const SCENES: &[Scene] = &[
     ("vercel-timeline", |s| scene(s, "vercel-timeline")),
     ("usage", |s| scene(s, "usage")),
     ("stats", |s| scene(s, "stats")),
+    ("monitor-session", |s| {
+        turns::timed_turn(s);
+        let c = &mut crate::live::live_mut(s).app.sessions[0].conversation;
+        c.used_tokens = Some(124_000);
+        c.context_window = Some(200_000);
+        c.token_usage = Some(caelum_core::application::TokenUsage {
+            total: 124_000,
+            input: Some(63_000),
+            cached_input: Some(60_000),
+            output: Some(1_000),
+            ..Default::default()
+        });
+        crate::monitor::preview(s, caelum_core::application::MonitorKind::Session);
+    }),
+    ("monitor-workspace", |s| {
+        scene(s, "conversation-overview");
+        crate::monitor::preview(s, caelum_core::application::MonitorKind::Workspace);
+    }),
+    ("monitor-delivery", |s| {
+        scene(s, "session-review-feedback");
+        let l = crate::live::live_mut(s);
+        let checkout = l
+            .app
+            .services
+            .checkouts
+            .get_mut("/projects/caelum")
+            .unwrap();
+        checkout.git.as_mut().unwrap().branch = Some("feat/session-navigation".into());
+        crate::monitor::preview(s, caelum_core::application::MonitorKind::Delivery);
+    }),
+    ("performance", |s| {
+        crate::monitor::preview(s, caelum_core::application::MonitorKind::Performance);
+        s.performance.preview();
+    }),
     ("stats-empty", |s| scene(s, "stats-empty")),
     ("stats-loading", |s| scene(s, "stats-loading")),
     ("stats-error", |s| scene(s, "stats-error")),
@@ -762,36 +796,4 @@ pub(super) fn apply_usage(
             provider: Provider::OpenCode,
         });
     }
-}
-
-pub(super) fn timed_turn(s: &mut Workspace) {
-    use caelum_core::application::{Entry, EntryKind};
-    use serde_json::json;
-    scene(s, "composer-options");
-    let l = crate::live::live_mut(s);
-    let start = l.feed.displayed_at().saturating_sub(134_000);
-    let c = &mut l.app.sessions[0].conversation;
-    c.entries.clear();
-    c.entries.push(Entry::new(
-        "prompt".into(),
-        EntryKind::User,
-        "Run the workspace checks".into(),
-        true,
-    ));
-    let mut tool = Entry::new("tool".into(), EntryKind::Tool, String::new(), true);
-    tool.name = "cargo".into();
-    tool.input = "cargo test".into();
-    tool.started_at = Some(start + 1_000);
-    tool.metadata = json!({"ended":start + 11_000});
-    c.entries.push(tool);
-    let mut response = Entry::new(
-        "reply".into(),
-        EntryKind::Assistant,
-        "All checks passed.".into(),
-        true,
-    );
-    response.started_at = Some(start + 11_000);
-    response.metadata =
-        json!({"outputStartedAt":start,"outputDurationMs":14_000,"ended":start + 14_000});
-    c.entries.push(response);
 }

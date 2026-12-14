@@ -584,6 +584,7 @@ pub(crate) fn strip(s: &Workspace, k: &Kit, viewport: Option<f32>) -> El {
             attention: "Needs attention",
             unread: "Unread",
             failed: "Failed",
+            saved: "Saved",
         })
         .trailing_action(trailing)
         .trailing_width(layout.trailing)

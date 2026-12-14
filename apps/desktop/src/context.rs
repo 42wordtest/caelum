@@ -1,5 +1,6 @@
 //! App-owned context menus. Actions and editor selections belong to the clicked object.
 mod files;
+pub(crate) mod monitor;
 mod project;
 mod session;
 mod workspace;
@@ -56,6 +57,7 @@ enum Anchor {
     },
     /// The workspace menu anchors to its own toolbar button.
     Workspace,
+    Monitor,
 }
 
 impl Anchor {
@@ -383,6 +385,10 @@ pub fn overlay(s: &Workspace, k: &Kit, layers: &mut Vec<El>) {
         Anchor::Tabs { menu, label } => (
             rune_kit::Menu::new(*menu).placement(rune_kit::Placement::BottomEnd),
             *label,
+        ),
+        Anchor::Monitor => (
+            rune_kit::Menu::new("monitor").placement(rune_kit::Placement::TopStart),
+            "Monitor",
         ),
         Anchor::Workspace => (
             rune_kit::Menu::new("workspace").placement(rune_kit::Placement::BottomEnd),

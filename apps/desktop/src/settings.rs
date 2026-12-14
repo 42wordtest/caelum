@@ -231,7 +231,7 @@ fn back_button(s: &Workspace, k: &Kit) -> El {
     .help("Return to the workspace")
     .focusable(true)
     .focus_ring(1.5, 0.0, k.c.border_focus)
-    .on_press_tx(move |s: &mut Workspace, tx| {
+    .on_press(move |s: &mut Workspace, tx: &mut rune::Tx| {
         if live(s).panels.route_id() == route {
             panels::back(s, tx);
         }
@@ -311,7 +311,7 @@ fn navigation(s: &Workspace, k: &Kit) -> El {
             .focusable(true)
             .focus_selected(page == target)
             .focus_ring(1.5, 0.0, k.c.border_focus)
-            .on_press_tx(move |s: &mut Workspace, tx| {
+            .on_press(move |s: &mut Workspace, tx: &mut rune::Tx| {
                 let l = live_mut(s);
                 l.panels.settings_page = target;
                 l.panels.settings_menu = None;

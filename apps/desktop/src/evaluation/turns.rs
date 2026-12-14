@@ -2,6 +2,38 @@
 use super::scene;
 use crate::Workspace;
 
+pub(super) fn timed_turn(s: &mut Workspace) {
+    use caelum_core::application::{Entry, EntryKind};
+    use serde_json::json;
+    scene(s, "composer-options");
+    let l = crate::live::live_mut(s);
+    let start = l.feed.displayed_at().saturating_sub(134_000);
+    let c = &mut l.app.sessions[0].conversation;
+    c.entries.clear();
+    c.entries.push(Entry::new(
+        "prompt".into(),
+        EntryKind::User,
+        "Run the workspace checks".into(),
+        true,
+    ));
+    let mut tool = Entry::new("tool".into(), EntryKind::Tool, String::new(), true);
+    tool.name = "cargo".into();
+    tool.input = "cargo test".into();
+    tool.started_at = Some(start + 1_000);
+    tool.metadata = json!({"ended":start + 11_000});
+    c.entries.push(tool);
+    let mut response = Entry::new(
+        "reply".into(),
+        EntryKind::Assistant,
+        "All checks passed.".into(),
+        true,
+    );
+    response.started_at = Some(start + 11_000);
+    response.metadata =
+        json!({"outputStartedAt":start,"outputDurationMs":14_000,"ended":start + 14_000});
+    c.entries.push(response);
+}
+
 pub(super) fn composer_split(s: &mut Workspace) {
     scene(s, "composer-multiline");
     let session = &mut crate::live::live_mut(s).app.sessions[1];

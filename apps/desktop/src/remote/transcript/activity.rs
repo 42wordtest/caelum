@@ -88,7 +88,7 @@ pub(super) fn tool(
     header = ui::inline_action(header.child(ui::disclosure(panel.is_some(), k)), k)
         .expanded(panel.is_some())
         .key(&element)
-        .on_press_tx(move |s: &mut Workspace, tx| {
+        .on_press(move |s: &mut Workspace, tx: &mut rune::Tx| {
             tx.keep_on_screen(&element);
             live_mut(s).app.toggle_vm_tool(&id, &owner, &line_key);
         });
@@ -150,7 +150,7 @@ fn details(s: &Workspace, body: &ToolOutput, k: &Kit, following: bool, copy_key:
                     .child(ui::caption(if error { "Error" } else { "Output" }, k).grow(1.))
                     .child(
                         crate::copy_feedback::button(s, copy_key, "Copy displayed output")
-                            .on_press_tx(move |s: &mut Workspace, tx| {
+                            .on_press(move |s: &mut Workspace, tx: &mut rune::Tx| {
                                 crate::copy_feedback::text(
                                     s,
                                     tx,
@@ -252,7 +252,7 @@ pub(super) fn summary(
     let header = ui::inline_action(header, k)
         .expanded(open)
         .key(&element)
-        .on_press_tx(move |s: &mut Workspace, tx| {
+        .on_press(move |s: &mut Workspace, tx: &mut rune::Tx| {
             let l = live_mut(s);
             if l.app.remote.saved.selected.as_ref() == Some(&checkout)
                 && l.app.remote.saved.checkouts[&checkout]

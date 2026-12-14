@@ -121,6 +121,6 @@ pub(super) fn run(handle: rune::AppHandle<Workspace>, streaming: bool) {
                 changed
             });
         }
-        handle.quit();
+        super::finish_replay(handle);
     });
 }
