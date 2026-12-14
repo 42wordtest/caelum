@@ -513,7 +513,14 @@ fn view(s: &Workspace, cx: &mut Cx<Workspace>) -> El {
     } else if remote {
         remote::screen(s, &k, padding, cx.is_reduced_motion(), &mut layers)
     } else if home::is_home(s) {
-        home::view(s, &k, cx.is_reduced_motion(), &mut layers)
+        home::view(
+            s,
+            &k,
+            sidebar_pane.is_open(),
+            inspector_pane.is_open(),
+            cx.is_reduced_motion(),
+            &mut layers,
+        )
     } else if overview::is_overview(s) {
         let mut pane = col()
             .w_full()
@@ -620,8 +627,10 @@ fn view(s: &Workspace, cx: &mut Cx<Workspace>) -> El {
             )
             .a11y_hidden()
     };
-    let main =
-        main.children((vercel && sidebar_pane.is_open()).then(|| sidebar_divider(Some(0.0), None)));
+    let main = main.children(
+        (vercel && sidebar_pane.is_open() && !home::is_home(s))
+            .then(|| sidebar_divider(Some(0.0), None)),
+    );
     // In the live workspace the single global titlebar above covers this band; the shell
     // keeps it only as the reserved drag/traffic-light height. Fixture views keep the
     // standalone header.
