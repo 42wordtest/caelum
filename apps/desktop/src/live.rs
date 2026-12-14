@@ -77,6 +77,7 @@ pub struct Live {
     pub notifications: crate::notifications::State,
     pub(crate) diagrams: crate::diagrams::State,
     pub media: crate::media::State,
+    last_image_commit: u64,
     pub updates: crate::updates::Lifecycle,
     provider_probe: Cell<ProviderProbe>,
     pub app: Application,
@@ -113,6 +114,7 @@ pub struct Live {
     density_hidden: bool,
     density_anchor: std::cell::RefCell<Vec<reading::Bookmark>>,
     reading_anchor: std::cell::RefCell<Vec<reading::Bookmark>>,
+    scroll_frames: [std::cell::RefCell<Option<std::rc::Rc<reading::ScrollFrame>>>; 2],
     fonts_applied: Option<(String, String)>,
     last_selected: Option<usize>,
     last_secondary: Option<usize>,
@@ -152,6 +154,7 @@ impl Live {
             notifications: Default::default(),
             diagrams: Default::default(),
             media: Default::default(),
+            last_image_commit: 0,
             updates: Default::default(),
             provider_probe: Cell::new(ProviderProbe::Frame),
             app,
@@ -188,6 +191,7 @@ impl Live {
             density_hidden: false,
             density_anchor: Default::default(),
             reading_anchor: Default::default(),
+            scroll_frames: Default::default(),
             fonts_applied: None,
             last_selected: None,
             last_secondary: None,
@@ -541,6 +545,9 @@ pub fn presented_focus(rt: &rune::Runtime<Workspace>) -> Option<Option<String>> 
 }
 
 pub fn frame_drawn(rt: &rune::Runtime<Workspace>) {
+    rt.state
+        .performance
+        .drawn(rt.stats.commits, rt.stats.layout_nodes);
     crate::latency::drawn(rt);
     crate::updates::drawn(rt);
     if let Some(live) = &rt.state.live

@@ -55,7 +55,7 @@ fn pane_actions(s: &Workspace, k: &Kit, can_swap: bool) -> El {
         )
         .children(l.review_in_split().then(|| {
             quiet_button(&ui::EXPAND, "Expand review")
-                .on_press_tx(crate::panels::expand_review)
+                .on_press(crate::panels::expand_review)
                 .build(k)
                 .key("review-expand")
         }))

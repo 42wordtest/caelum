@@ -511,7 +511,9 @@ fn session_row(
                         .key(format!("overview-answer-{index}"))
                         .label("Answer question")
                         .help("Open session to answer the pending question")
-                        .on_press_tx(move |s: &mut Workspace, tx| choose(s, &target, tx)),
+                        .on_press(move |s: &mut Workspace, tx: &mut rune::Tx| {
+                            choose(s, &target, tx)
+                        }),
                 )
             } else if let Some(prompt) = app.pending_approval_for(*index) {
                 Some(approval_actions(l, *index, prompt.clone(), k))
@@ -687,7 +689,7 @@ fn session_row(
         .disabled(!available)
         .focusable(available)
         .focus_ring(1.5, 0.0, k.c.border_focus)
-        .on_press_tx(move |s: &mut Workspace, tx| choose(s, &owner, tx));
+        .on_press(move |s: &mut Workspace, tx: &mut rune::Tx| choose(s, &owner, tx));
     match local_index {
         Some(index) => {
             crate::context::session(item, index, crate::commands::rename::Place::Overview)

@@ -9,11 +9,38 @@ use std::{
 
 use crate::{Workspace, copy_feedback, quiet_button, ui};
 use caelum_core::application::MonitorPreferences;
-use rune::{El, FrameEncoded, FrameOutcome, Tx, col, el, row};
+use rune::{El, FrameGate, FrameObservation, FrameOutcome, Tx, col, el, row};
 use rune_kit::{Kit, glyphs};
 
 const FRAMES: usize = 600;
 const SECONDS: usize = 60;
+// Refreshing the dock commits the workspace. Match the FPS window and
+// process sampler, while still recording every drawn frame.
+const REFRESH_SECONDS: f64 = 1.;
+
+// Several redraw attempts can occur between two draws. Count a reason only
+// once per interval, even if Rune rejected the same target repeatedly.
+#[derive(Clone, Copy, Default)]
+struct BetweenDraws {
+    stale: bool,
+    submit: bool,
+    target: bool,
+    drain: bool,
+    unchanged: bool,
+    skipped: bool,
+}
+
+impl BetweenDraws {
+    fn gate_skip(&mut self, code: &str) {
+        match code {
+            "skip_stale" => self.stale = true,
+            "skip_submit_gap" => self.submit = true,
+            "skip_target_gap" => self.target = true,
+            "skip_drain" => self.drain = true,
+            _ => {}
+        }
+    }
+}
 
 static PAUSE: rune::Icon = rune::Icon {
     name: "monitor-pause",
@@ -29,12 +56,28 @@ static RESUME: rune::Icon = rune::Icon {
 
 #[derive(Clone, Copy)]
 struct Frame {
+    seq: u64,
+    gpu_us: Option<u32>,
+    damage: Option<u8>,
+    before: BetweenDraws,
     at: Instant,
+    started: Instant,
+    target: Option<Instant>,
+    commits: u64,
     update: f64,
     encode: f64,
 }
 
 impl Frame {
+    fn gpu_exceeds_lead(self) -> Option<bool> {
+        let gpu = Duration::from_micros(self.gpu_us?.into());
+        Some(
+            self.target?
+                .checked_duration_since(self.at)
+                .is_none_or(|lead| gpu > lead),
+        )
+    }
+
     fn work(self) -> f64 {
         self.update + self.encode
     }
@@ -42,7 +85,12 @@ impl Frame {
 
 #[derive(Default)]
 struct History {
+    // Metal completion reports arrive asynchronously, sometimes before the
+    // corresponding encoded callback. Window them by receipt time.
+    presentations: VecDeque<(Instant, u64, Option<u32>, Option<i32>)>,
+    pending: BetweenDraws,
     frames: VecDeque<Frame>,
+    nodes: usize,
     budget: Option<f64>,
     paused: bool,
 }
@@ -87,6 +135,8 @@ fn sample_process() -> Sampler {
 
 #[derive(Default)]
 pub(crate) struct Monitor {
+    gpu: bool,
+    gate: Option<FrameGate>,
     history: Rc<RefCell<Option<History>>>,
     sampler: Option<Sampler>,
     process: VecDeque<Process>,
@@ -99,12 +149,56 @@ impl Monitor {
         self.history.borrow().is_some()
     }
 
-    pub(crate) fn observer(&self) -> impl Fn(&FrameEncoded) + use<> {
+    pub(crate) fn observer(
+        &mut self,
+    ) -> (FrameGate, impl Fn(FrameObservation<'_>) + Clone + use<>) {
+        let gate = FrameGate::new(false);
+        self.gate = Some(gate.clone());
         let history = self.history.clone();
-        move |event| {
+        (gate, move |observation| {
+            // Ignore Rune's nested stage events without borrowing the history.
+            if !matches!(
+                observation,
+                FrameObservation::GateSkip(_)
+                    | FrameObservation::Encoded(_)
+                    | FrameObservation::GpuTime(_)
+                    | FrameObservation::PresentedTime(_)
+            ) {
+                return;
+            }
             let mut slot = history.borrow_mut();
             let Some(h) = slot.as_mut() else { return };
-            if h.paused || event.outcome() != FrameOutcome::Drawn {
+            if h.paused {
+                return;
+            }
+            if let FrameObservation::GpuTime(sample) = observation {
+                if let Some(f) = h.frames.iter_mut().rev().find(|f| f.seq == sample.seq) {
+                    f.gpu_us = Some(sample.gpu_us);
+                }
+                return;
+            }
+            if let FrameObservation::PresentedTime(p) = observation {
+                if h.presentations.len() == FRAMES {
+                    h.presentations.pop_front();
+                }
+                h.presentations.push_back((
+                    Instant::now(),
+                    p.seq,
+                    p.present_dt_us,
+                    p.target_lag_us,
+                ));
+                return;
+            }
+            if let FrameObservation::GateSkip(code) = observation {
+                h.pending.gate_skip(code.as_str());
+                return;
+            }
+            let FrameObservation::Encoded(event) = observation else {
+                return;
+            };
+            if event.outcome() != FrameOutcome::Drawn {
+                h.pending.unchanged |= event.outcome() == FrameOutcome::Unchanged;
+                h.pending.skipped |= event.outcome() == FrameOutcome::Skipped;
                 return;
             }
             if let Some(hz) = event.refresh_hz().filter(|hz| *hz > 0.) {
@@ -115,15 +209,36 @@ impl Monitor {
                     h.frames.pop_front();
                 }
                 h.frames.push_back(Frame {
+                    seq: event.seq(),
+                    gpu_us: event.gpu_stats().and_then(|gpu| gpu.gpu_us),
+                    damage: event.gpu_stats().map(|gpu| gpu.damage_pct),
+                    before: std::mem::take(&mut h.pending),
                     at: event.at(),
+                    started: event.started().unwrap_or(event.at()),
+                    target: event.presents_at(),
+                    commits: 0,
                     update,
                     encode,
                 });
             }
+        })
+    }
+
+    // Rune calls on_frame_drawn immediately after reporting the encoded frame.
+    pub(crate) fn drawn(&self, commits: u64, nodes: usize) {
+        if let Some(h) = self.history.borrow_mut().as_mut()
+            && !h.paused
+            && let Some(frame) = h.frames.back_mut()
+        {
+            frame.commits = commits;
+            h.nodes = nodes;
         }
     }
 
     pub(crate) fn close(&mut self) {
+        if let Some(gate) = &self.gate {
+            gate.set_enabled(false);
+        }
         self.history.take();
         self.sampler = None;
         self.process.clear();
@@ -139,15 +254,41 @@ impl Monitor {
         }
     }
 
+    fn detailed(&self) -> bool {
+        !cfg!(target_os = "macos") || self.gpu
+    }
+
+    fn toggle_gpu(&mut self) {
+        self.gpu = !self.gpu;
+        if let Some(gate) = &self.gate {
+            gate.set_enabled(self.detailed() && self.sampler.is_some());
+        }
+        // Don't mix intervals recorded with different instrumentation.
+        if let Some(h) = self.history.borrow_mut().as_mut() {
+            *h = History {
+                paused: h.paused,
+                ..Default::default()
+            };
+        }
+        self.snapshot = Snapshot::default();
+    }
+
     fn resume(&mut self, tx: &mut Tx) {
+        if let Some(gate) = &self.gate {
+            gate.set_enabled(self.detailed());
+        }
         self.sampler = Some(sample_process());
-        self.next = tx.clock() + 0.25;
+        self.next = tx.clock() + REFRESH_SECONDS;
         tx.wake_at(self.next);
     }
 
     fn pause(&mut self, tx: &mut Tx) {
         let paused = self.sampler.take().is_some();
+        if let Some(gate) = &self.gate {
+            gate.set_enabled(false);
+        }
         if let Some(h) = self.history.borrow_mut().as_mut() {
+            h.pending = BetweenDraws::default();
             h.paused = paused;
             self.snapshot = Snapshot::new(h, Instant::now());
         }
@@ -172,7 +313,7 @@ impl Monitor {
         if let Some(h) = self.history.borrow().as_ref() {
             self.snapshot = Snapshot::new(h, Instant::now());
         }
-        self.next = now + 0.25;
+        self.next = now + REFRESH_SECONDS;
         tx.wake_at(self.next);
         true
     }
@@ -185,8 +326,16 @@ impl Monitor {
             ..Default::default()
         };
         for i in 0..240 {
+            let at = now - Duration::from_secs_f64((239 - i) as f64 / 120.);
             h.frames.push_back(Frame {
-                at: now - Duration::from_secs_f64((239 - i) as f64 / 120.),
+                seq: i,
+                gpu_us: None,
+                damage: None,
+                before: BetweenDraws::default(),
+                at,
+                started: at,
+                target: Some(at),
+                commits: i / 6,
                 update: if i == 172 {
                     17.
                 } else {
@@ -208,7 +357,25 @@ impl Monitor {
 
 #[derive(Default)]
 struct Snapshot {
+    gpu_p95: Option<f64>,
+    timed: usize,
+    exceeds: usize,
+    long_timed: usize,
+    long_exceeds: usize,
+    partial: usize,
+    gpu_frames: usize,
+    present_p95: Option<f64>,
+    lag_p95: Option<f64>,
     fps: usize,
+    paced: usize,
+    long_gaps: usize,
+    spaced_targets: usize,
+    after_overrun: usize,
+    reasons: [usize; 7],
+    commits: u64,
+    nodes: usize,
+    gaps: [Option<f64>; 2],
+    over_budget: usize,
     seconds: f64,
     count: usize,
     budget: Option<f64>,
@@ -218,12 +385,19 @@ struct Snapshot {
     bars: Vec<f64>,
 }
 
+fn p95_ms(samples: &mut [impl Ord + Copy + Into<f64>]) -> Option<f64> {
+    let index = (95 * samples.len()).div_ceil(100).checked_sub(1)?;
+    let (_, value, _) = samples.select_nth_unstable(index);
+    Some((*value).into() / 1000.)
+}
+
 impl Snapshot {
     fn new(h: &History, now: Instant) -> Self {
         let n = h.frames.len();
         let mut out = Self {
             count: n,
             budget: h.budget,
+            nodes: h.nodes,
             ..Default::default()
         };
         let Some(first) = h.frames.front() else {
@@ -231,12 +405,73 @@ impl Snapshot {
         };
         out.seconds = now.saturating_duration_since(first.at).as_secs_f64();
         let mut work = Vec::with_capacity(n);
+        let mut gaps = Vec::with_capacity(n.min(120));
+        let mut intervals = Vec::new();
+        let mut lags = Vec::new();
+        for &(at, seq, interval, lag) in h.presentations.iter().rev() {
+            if now.saturating_duration_since(at) >= Duration::from_secs(1) {
+                break;
+            }
+            intervals.extend(interval);
+            lags.extend(lag);
+            if let (Some(dt), Some(ms)) = (interval, h.budget)
+                && f64::from(dt) > ms * 1500.
+                && let Some(frame) = h.frames.iter().rev().find(|f| f.seq == seq)
+                && let Some(exceeds) = frame.gpu_exceeds_lead()
+            {
+                out.long_timed += 1;
+                out.long_exceeds += usize::from(exceeds);
+            }
+        }
+        out.present_p95 = p95_ms(&mut intervals);
+        out.lag_p95 = p95_ms(&mut lags);
+        let mut previous: Option<&Frame> = None;
+        let mut gpu_times = Vec::new();
         let mut peak = first;
         let mut update = 0.;
         let mut encode = 0.;
         for f in &h.frames {
             if now.saturating_duration_since(f.at) < Duration::from_secs(1) {
                 out.fps += 1;
+                gpu_times.extend(f.gpu_us);
+                if let Some(exceeds) = f.gpu_exceeds_lead() {
+                    out.timed += 1;
+                    out.exceeds += usize::from(exceeds);
+                }
+                if let Some(damage) = f.damage {
+                    out.gpu_frames += 1;
+                    out.partial += usize::from(damage < 100);
+                }
+                out.paced += usize::from(f.target.is_some());
+                out.over_budget += usize::from(h.budget.is_some_and(|ms| f.work() > ms));
+                if let Some(prev) = previous {
+                    let gap = f
+                        .started
+                        .saturating_duration_since(prev.started)
+                        .as_secs_f64()
+                        * 1000.;
+                    gaps.push(gap);
+                    out.commits += f.commits.saturating_sub(prev.commits);
+                    // Exclude transitions to/from unpaced draws. Targets are
+                    // scheduled refreshes, not actual presentation times.
+                    if let (Some(a), Some(b), Some(ms)) = (prev.target, f.target, h.budget)
+                        && gap > 1.5 * ms
+                    {
+                        out.long_gaps += 1;
+                        let r = f.before;
+                        let reasons =
+                            [r.stale, r.submit, r.target, r.drain, r.unchanged, r.skipped];
+                        for (count, seen) in out.reasons.iter_mut().zip(reasons) {
+                            *count += usize::from(seen);
+                        }
+                        out.reasons[6] += usize::from(!reasons.contains(&true));
+                        out.spaced_targets += usize::from(
+                            b.saturating_duration_since(a).as_secs_f64() * 1000. > 1.5 * ms,
+                        );
+                        out.after_overrun += usize::from(prev.work() > ms);
+                    }
+                }
+                previous = Some(f);
             }
             update += f.update;
             encode += f.encode;
@@ -245,7 +480,14 @@ impl Snapshot {
             }
             work.push(f.work());
         }
+        out.gpu_p95 = p95_ms(&mut gpu_times);
         out.average = [Some(update / n as f64), Some(encode / n as f64)];
+        // Include idle gaps. A draw rate alone can't distinguish a short
+        // burst at panel refresh from continuous but slow redraws.
+        if !gaps.is_empty() {
+            gaps.sort_unstable_by(f64::total_cmp);
+            out.gaps = [50, 95].map(|p| Some(gaps[(p * gaps.len()).div_ceil(100) - 1]));
+        }
         out.spike = [Some(peak.update), Some(peak.encode)];
         // Preserve single-frame spikes even when hundreds of frames share the plot.
         out.bars = work
@@ -272,11 +514,38 @@ impl Monitor {
         let [a, b, c] = snap.percentiles.map(number);
         let [u, e] = snap.average.map(number);
         let [su, se] = snap.spike.map(number);
+        let [g50, g95] = snap.gaps.map(number);
+        let [stale, submit, target, drain, unchanged, skipped, unknown] = snap.reasons;
+        let display = if self.detailed() {
+            format!(
+                "Events in those gaps (overlap possible): stale {stale}, submit gap {submit}, target gap {target}, drain {drain}, unchanged {unchanged}, skipped {skipped}, none recorded {unknown}\nGPU (last second): {}/{} partial redraws · presentation gap p95 {} ms · target lag p95 {} ms\nGPU work p95 {} ms · longer than time from encode to target: {}/{} timed draws · {}/{} timed long presentation gaps",
+                snap.partial,
+                snap.gpu_frames,
+                number(snap.present_p95),
+                number(snap.lag_p95),
+                number(snap.gpu_p95),
+                snap.exceeds,
+                snap.timed,
+                snap.long_exceeds,
+                snap.long_timed
+            )
+        } else {
+            "GPU and pacing events: off".into()
+        };
+        let over = snap
+            .budget
+            .map_or_else(|| "—".into(), |_| snap.over_budget.to_string());
         format!(
-            "Caelum · {} drawn frames over {:.2} s · {} FPS (last second)\nCPU frame work (ms): p50 {a}, p95 {b}, p99 {c}, budget {}\nUpdate / encode (ms): mean {u} / {e}, worst frame {su} / {se}\nProcess CPU {}% (100% per core), RSS {} MiB",
+            "Caelum · {} drawn frames over {:.2} s · {} FPS (last second)\nLast second: frame start gaps (ms) p50 {g50}, p95 {g95} · {} display-link targets · {over} over CPU budget · {} commits between draws · {} layout nodes\nPaced gaps >1.5 refreshes (last second): {} · {} with spaced targets · {} after CPU overrun\n{display}\nCPU frame work (ms): p50 {a}, p95 {b}, p99 {c}, budget {}\nUpdate / encode (ms): mean {u} / {e}, worst frame {su} / {se}\nProcess CPU {}% (100% per core), RSS {} MiB",
             snap.count,
             snap.seconds,
             snap.fps,
+            snap.paced,
+            snap.commits,
+            snap.nodes,
+            snap.long_gaps,
+            snap.spaced_targets,
+            snap.after_overrun,
             number(snap.budget),
             number(p.cpu),
             number(p.rss)
@@ -416,16 +685,26 @@ pub(crate) fn view(s: &Workspace, k: &Kit, width: f32, prefs: &MonitorPreference
     let controls = row()
         .items_center()
         .gap(4.)
+        .children(cfg!(target_os = "macos").then(|| {
+            rune_kit::Checkbox::new(m.gpu)
+                .on_toggle(|s: &mut Workspace| s.performance.toggle_gpu())
+                .build(k)
+                .label("GPU timing and pacing events")
+                .gap(6.)
+                .pr(10.)
+                .child(ui::metadata("GPU", k))
+                .key("perf-gpu")
+        }))
         .child(
             quiet_button(toggle, label)
-                .on_press_tx(|s: &mut Workspace, tx| s.performance.pause(tx))
+                .on_press(|s: &mut Workspace, tx: &mut Tx| s.performance.pause(tx))
                 .build(k)
                 .key("perf-pause"),
         )
         .child(
             quiet_button(&ui::REFRESH, "Reset performance monitor")
                 .help("Reset samples")
-                .on_press_tx(move |s: &mut Workspace, tx| {
+                .on_press(move |s: &mut Workspace, tx: &mut rune::Tx| {
                     s.performance.close();
                     if paused {
                         s.performance.history.replace(Some(History {
@@ -441,7 +720,7 @@ pub(crate) fn view(s: &Workspace, k: &Kit, width: f32, prefs: &MonitorPreference
         )
         .child(
             copy_feedback::button(s, "perf-copy", "Copy performance snapshot")
-                .on_press_tx(|s: &mut Workspace, tx| {
+                .on_press(|s: &mut Workspace, tx: &mut rune::Tx| {
                     copy_feedback::text(s, tx, "perf-copy", s.performance.summary())
                 })
                 .build(k)
@@ -451,7 +730,7 @@ pub(crate) fn view(s: &Workspace, k: &Kit, width: f32, prefs: &MonitorPreference
         .child(
             quiet_button(&glyphs::CLOSE, "Close performance monitor")
                 .help("Close monitor")
-                .on_press_tx(|s: &mut Workspace, tx| crate::monitor::toggle(s, None, tx))
+                .on_press(|s: &mut Workspace, tx: &mut Tx| crate::monitor::toggle(s, None, tx))
                 .build(k)
                 .key("perf-close"),
         );

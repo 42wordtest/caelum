@@ -33,7 +33,7 @@ pub(crate) fn navigation(s: &Workspace, k: &Kit) -> El {
                 "Back to session"
             },
         )
-        .on_press_tx(|s: &mut Workspace, tx| {
+        .on_press(|s: &mut Workspace, tx: &mut rune::Tx| {
             let l = live_mut(s);
             if l.panels.review_return == Screen::Conversation
                 && !l.split.is_open()
@@ -78,7 +78,7 @@ pub(crate) fn navigation(s: &Workspace, k: &Kit) -> El {
                     crate::split::SplitOrientation::Vertical.icon(),
                     "Split right",
                 )
-                .on_press_tx(crate::split::open_review)
+                .on_press(crate::split::open_review)
                 .build(k)
                 .key("review-split-right")
             }));
@@ -89,7 +89,7 @@ pub(crate) fn navigation(s: &Workspace, k: &Kit) -> El {
             .children(super::composer::trigger(s, k))
             .child(
                 quiet_button(&ui::EXTERNAL, "Open pull request on GitHub")
-                    .on_press_tx(move |_: &mut Workspace, tx| {
+                    .on_press(move |_: &mut Workspace, tx: &mut rune::Tx| {
                         let _ = tx.open_url(&link);
                     })
                     .build(k)

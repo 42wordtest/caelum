@@ -51,7 +51,7 @@ pub(super) fn execute(s: &mut Workspace, tx: &mut Tx, action: Action) {
         Action::ChooseSplit(orientation) => splits::choose_split(s, orientation, tx),
         Action::RotateSplit => crate::split::rotate_forward(s),
         Action::ToggleSplitOrientation => crate::split::toggle_orientation(s),
-        Action::CloseSplit => crate::split::close(s),
+        Action::CloseSplit => crate::split::close(s, tx),
         Action::OpenProject => crate::live::open_project(s, tx),
         Action::ChooseModel => crate::models::open(s, None),
         Action::Timeline => crate::commands::open_timeline(s),

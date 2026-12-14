@@ -8,9 +8,9 @@ members = [
 ]
 
 [workspace.package]
-version = "0.1.261"
+version = "0.1.262"
 edition = "2021"
-rust-version = "1.95"
+rust-version = "1.99.1"
 
 [workspace.dependencies]
 clap = { version = "4", features = ["derive"] }
@@ -31,11 +31,8 @@ strip = true
 
 # Cargo ignores `[patch.crates-io]` in dependencies; mirror upstream Rune's vendored patches.
 [patch.crates-io]
-accesskit_atspi_common = { git = "https://github.com/anomalyco/rune", rev = "9396dcb898b906c9b542fa28e728738f882cdfd7" }
-accesskit_macos = { git = "https://github.com/anomalyco/rune", rev = "9396dcb898b906c9b542fa28e728738f882cdfd7" }
-accesskit_windows = { git = "https://github.com/anomalyco/rune", rev = "9396dcb898b906c9b542fa28e728738f882cdfd7" }
-naga = { git = "https://github.com/anomalyco/rune", rev = "9396dcb898b906c9b542fa28e728738f882cdfd7" }
-parley_engine = { git = "https://github.com/anomalyco/rune", rev = "9396dcb898b906c9b542fa28e728738f882cdfd7" }
-sctk-adwaita = { git = "https://github.com/anomalyco/rune", rev = "9396dcb898b906c9b542fa28e728738f882cdfd7" }
-wgpu-hal = { git = "https://github.com/anomalyco/rune", rev = "9396dcb898b906c9b542fa28e728738f882cdfd7" }
-winit = { git = "https://github.com/anomalyco/rune", rev = "9396dcb898b906c9b542fa28e728738f882cdfd7" }
+naga = { git = "https://github.com/anomalyco/rune", rev = "43cf61152dfef33c074ebe063853400f2c7001a5" }
+parley_engine = { git = "https://github.com/anomalyco/rune", rev = "43cf61152dfef33c074ebe063853400f2c7001a5" }
+sctk-adwaita = { git = "https://github.com/anomalyco/rune", rev = "43cf61152dfef33c074ebe063853400f2c7001a5" }
+wgpu-hal = { git = "https://github.com/anomalyco/rune", rev = "43cf61152dfef33c074ebe063853400f2c7001a5" }
+winit = { git = "https://github.com/anomalyco/rune", rev = "43cf61152dfef33c074ebe063853400f2c7001a5" }

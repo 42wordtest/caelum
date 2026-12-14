@@ -175,7 +175,7 @@ impl Disclosure {
         .label(label)
         .description(description)
         .expanded(open)
-        .on_press_tx(move |s: &mut Workspace, tx| {
+        .on_press(move |s: &mut Workspace, tx: &mut rune::Tx| {
             tx.keep_on_screen(&anchor);
             toggle(s, &group);
         });

@@ -2,10 +2,19 @@ use super::*;
 
 fn label(rt: &Runtime<Workspace>, index: usize) -> ElementInfo {
     let tab = tab(rt, index).unwrap();
-    rt.elements()
+    let mut label = rt
+        .elements()
         .into_iter()
         .find(|e| !e.exiting && e.path.starts_with(&tab.path) && e.key.as_deref() == Some("label"))
-        .unwrap()
+        .unwrap();
+    // Rune isolates tab titles so mixed-direction names cannot reorder adjacent UI.
+    if let Some(text) = &mut label.text {
+        *text = text
+            .trim_start_matches('\u{2068}')
+            .trim_end_matches('\u{2069}')
+            .to_owned();
+    }
+    label
 }
 
 #[test]

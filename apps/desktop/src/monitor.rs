@@ -210,7 +210,7 @@ pub(crate) fn view(s: &Workspace, k: &Kit, width: f32) -> Option<El> {
                     .child(content(s, l, k, prefs).w(0.).grow(1.))
                     .child(
                         quiet_button(&glyphs::CLOSE, "Close monitor")
-                            .on_press_tx(|s: &mut Workspace, tx| toggle(s, None, tx))
+                            .on_press(|s: &mut Workspace, tx: &mut rune::Tx| toggle(s, None, tx))
                             .build(k)
                             .key("monitor-close"),
                     ),

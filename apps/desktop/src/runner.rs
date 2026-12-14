@@ -177,7 +177,9 @@ fn destinations(s: &Workspace, project: &str, k: &Kit) -> El {
         list = list.child(
             ui::choice(&session.title, "", false, k)
                 .key(format!("runner-destination-{index}"))
-                .on_press_tx(move |s, tx| attach(s, index, &project, tx)),
+                .on_press(move |s: &mut Workspace, tx: &mut rune::Tx| {
+                    attach(s, index, &project, tx)
+                }),
         );
     }
     let project = project.to_owned();
@@ -413,7 +415,7 @@ pub fn panel(s: &Workspace, k: &Kit) -> El {
         )
         .children(copy_text.map(|copy| {
             quiet_button(&glyphs::COPY, "Copy output")
-                .on_press_tx(move |_: &mut Workspace, tx| tx.copy(copy.clone()))
+                .on_press(move |_: &mut Workspace, tx: &mut rune::Tx| tx.copy(copy.clone()))
                 .build(k)
                 .key("runner-copy")
         }));
@@ -497,14 +499,16 @@ pub fn panel(s: &Workspace, k: &Kit) -> El {
                 .key("runner-attach")
                 .focusable(true)
                 .focus_ring(1.5, 0.0, k.c.border_focus)
-                .on_press_tx(move |s: &mut Workspace, tx| match destination {
-                    Destination::Selected(index) => attach(s, index, &project, tx),
-                    Destination::Unset | Destination::Choosing => {
-                        if let Some(active) = live_mut(s).runner.active.as_mut() {
-                            active.destination = Destination::Choosing;
+                .on_press(
+                    move |s: &mut Workspace, tx: &mut rune::Tx| match destination {
+                        Destination::Selected(index) => attach(s, index, &project, tx),
+                        Destination::Unset | Destination::Choosing => {
+                            if let Some(active) = live_mut(s).runner.active.as_mut() {
+                                active.destination = Destination::Choosing;
+                            }
                         }
-                    }
-                }),
+                    },
+                ),
             );
         }
     }
