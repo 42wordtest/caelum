@@ -254,9 +254,7 @@ pub(crate) fn settings(s: &Workspace, k: &Kit) -> El {
 
 fn connect(s: &mut Workspace) {
     let l = live_mut(s);
-    if l.remote.key.text.trim().is_empty()
-        || matches!(l.app.remote.connection, Connection::Loading(_))
-    {
+    if matches!(l.app.remote.connection, Connection::Loading(_)) {
         return;
     }
     let mut key = std::mem::take(&mut l.remote.key);
@@ -321,7 +319,7 @@ fn connection(s: &Workspace, k: &Kit) -> El {
                     if connected {
                         "Replace Boat API key…"
                     } else {
-                        "Boat API key"
+                        "Boat API key (optional)"
                     },
                     k,
                 )
@@ -339,7 +337,9 @@ fn connection(s: &Workspace, k: &Kit) -> El {
                 .on_edit(|s: &mut Workspace| &mut live_mut(s).remote.key),
             )
             .child(
-                ui::Button::new(if connected {
+                ui::Button::new(if l.remote.key.text.trim().is_empty() {
+                    "Sign in with Boat"
+                } else if connected {
                     "Update key"
                 } else {
                     "Connect Boat"
@@ -349,7 +349,7 @@ fn connection(s: &Workspace, k: &Kit) -> El {
                 } else {
                     rune_kit::ButtonVariant::Contrast
                 })
-                .disabled(busy || l.remote.key.text.trim().is_empty())
+                .disabled(busy)
                 .on_press(connect)
                 .build(k)
                 .key("connect-boat"),

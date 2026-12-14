@@ -102,6 +102,7 @@ impl Backend {
         backend.runtime.block_on(async {
             let mut closed = self.closed.subscribe();
             let timeout = match op {
+                Operation::Connect(None) => 300,
                 Operation::Prepare(target, _, branch) => {
                     (if branch.is_some() { 390 } else { 90 }) + (if target.opencode_runner { 240 } else { 0 })
                 }
@@ -115,10 +116,6 @@ impl Backend {
                     result.map_err(|_| "Boat did not respond in time".to_owned())?,
             }
         })
-    }
-
-    async fn authenticate(key: &Credential) -> Result<Boat, String> {
-        Boat::authenticate(boat_sdk::Client::new(key.0.trim()).map_err(api)?).await
     }
 
     async fn connected(connection: &mpsc::Sender<ConnectionMsg>) -> Result<Boat, String> {
@@ -256,7 +253,7 @@ impl Backend {
                 let (reply, result) = oneshot::channel();
                 connection
                     .send(ConnectionMsg::Connect {
-                        key: key.clone(),
+                        key: credentials::authorize(key).await?,
                         reply,
                     })
                     .await
@@ -290,7 +287,7 @@ async fn run_connection(
     mut mailbox: mpsc::Receiver<ConnectionMsg>,
     mut closed: tokio::sync::watch::Receiver<bool>,
 ) {
-    let mut slot: Option<Boat> = None;
+    let mut slot: Option<credentials::Session> = None;
     loop {
         if *closed.borrow() {
             break;
@@ -300,35 +297,29 @@ async fn run_connection(
             _ = closed.changed() => continue,
             message = mailbox.recv() => match message {
                 Some(ConnectionMsg::Connected(reply)) => {
-                    let result = if let Some(boat) = &slot {
-                        Ok(boat.clone())
+                    let result = if let Some(session) = slot.as_ref().filter(|s| s.current()) {
+                        Ok(session.boat.clone())
                     } else {
-                        match credentials::read().await {
-                            Ok(key) => match Backend::authenticate(&key).await {
-                                Ok(boat) => {
-                                    slot = Some(boat.clone());
-                                    Ok(boat)
-                                }
-                                Err(error) => Err(error),
-                            },
-                            Err(error) => Err(error),
-                        }
+                        credentials::saved().await.map(|session| {
+                            let boat = session.boat.clone();
+                            slot = Some(session);
+                            boat
+                        })
                     };
                     let _ = reply.send(result);
                 }
-                Some(ConnectionMsg::Connect { key, reply }) => {
-                    let result = async {
-                        let boat = Backend::authenticate(&key).await?;
-                        let inventory = boat.inventory().await?;
-                        credentials::store(Some(&key)).await?;
-                        slot = Some(boat);
-                        Ok(inventory)
-                    }
-                    .await;
+                Some(ConnectionMsg::Connect { key, mut reply }) => {
+                    let result = tokio::select! {
+                        _ = reply.closed() => continue,
+                        result = credentials::connect(key) => result.map(|(session, inventory)| {
+                            slot = Some(session);
+                            inventory
+                        }),
+                    };
                     let _ = reply.send(result);
                 }
                 Some(ConnectionMsg::Disconnect(reply)) => {
-                    let result = match credentials::store(None).await {
+                    let result = match credentials::disconnect().await {
                         Ok(()) => {
                             slot = None;
                             Ok(())

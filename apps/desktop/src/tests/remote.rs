@@ -253,7 +253,6 @@ fn launcher_create_vm_can_connect_and_choose_a_folder_from_an_empty_workspace() 
         l.apply(Event::Completed(id, Err("No saved Boat key".into())));
     });
     advance(&mut rt, 0.2);
-    fill(&mut rt, "boat-api-key", "fixture-key");
     click(&mut rt, "connect-boat");
     rt.update(|s, _| {
         let l = s.live.as_mut().unwrap();
@@ -261,7 +260,7 @@ fn launcher_create_vm_can_connect_and_choose_a_folder_from_an_empty_workspace() 
             .app
             .commands()
             .into_iter()
-            .find(|(_, c)| matches!(c, Command::Remote(Operation::Connect(_))))
+            .find(|(_, c)| matches!(c, Command::Remote(Operation::Connect(None))))
             .unwrap();
         l.apply(Event::Completed(
             id,

@@ -339,8 +339,8 @@ const SEARCH_ENTRIES: &[SearchEntry] = &[
     },
     SearchEntry {
         page: Page::Remote,
-        title: "Boat API key",
-        terms: "remote boat api key credential connection",
+        title: "Sign in with Boat",
+        terms: "remote boat api key credential connection oauth",
         target: Target::control("boat-api-key"),
         available: None,
     },

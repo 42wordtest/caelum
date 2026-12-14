@@ -11,8 +11,9 @@ Configure credentials for the harness and model in [Boat → Agents & Proxying](
 
 1. Connect GitHub and agent credentials in your
    [Boat account](https://docs.boat.dev/integrated-agents/keys.md). In Caelum,
-   open **Settings → Remote machines**, enter your Boat API key and click
-   **Connect Boat**. The key is stored in Keychain or Linux Secret Service.
+   open **Settings → Remote machines**, click **Sign in with Boat**, and
+   approve access in your browser. Allow account and sandbox read access
+   to list machines. You can also enter a Boat API key instead.
 2. Click **Create VM…** in **Settings → Remote machines** or **New session**.
    Use the current project, choose another, or open a project folder with a GitHub `origin`.
 3. Choose **Codex** or **Pi**, the [machine size](https://docs.boat.dev/machines.md)
@@ -102,7 +103,7 @@ sessions does not submit a message.
 
 ![New session with a Codex VM destination listed under its project](design/previews/rune-dark-vm-session-launcher-small.png)
 
-The Boat key needs the [`ssh` action](https://docs.boat.dev/ssh-access).
+Allow the [`ssh` action](https://docs.boat.dev/ssh-access) for native sessions.
 No Caelum installation is needed on the VM. Caelum verifies its SSH host key,
 Git root and origin, then forwards a loopback port to the VM’s Codex WebSocket
 `app-server`. The installed `codex` must support `app-server --listen ws://…`
@@ -293,7 +294,7 @@ provider and leaves the checkout and its files in place.
 
 ## Connected, but Create VM returns 403
 
-Connecting checks that the key can read the account and list VMs. Creating a VM
+Connecting checks that Caelum can read the account and list VMs. Creating a VM
 needs `sandbox.create` for its environment. **First-time repository setup also
 needs `environment.write`** to create and configure the Boat environment.
 

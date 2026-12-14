@@ -1,10 +1,18 @@
-use super::Credential;
+mod oauth;
+use super::{
+    boat::{api, Boat},
+    Credential, Machines,
+};
+use boat_sdk::Client;
+use tokio::sync::Mutex;
 
 const SERVICE: &str = "dev.caelum.desktop.boat";
 const ACCOUNT: &str = "api-key";
-const MISSING: &str = "No saved Boat API key. Use Connect Boat to continue.";
+const MISSING: &str = "Sign in with Boat in Settings → Remote machines.";
+// Both native SSH and the remote backend can renew the same rotating grant.
+static STORAGE: Mutex<()> = Mutex::const_new(());
 
-pub(super) async fn read() -> Result<Credential, String> {
+async fn read() -> Result<Credential, String> {
     platform::read().await.and_then(|bytes| {
         String::from_utf8(bytes)
             .map(Credential::new)
@@ -12,7 +20,70 @@ pub(super) async fn read() -> Result<Credential, String> {
     })
 }
 
-pub(super) use platform::store;
+pub(super) struct Session {
+    pub boat: Boat,
+    pub expires: u64,
+}
+
+impl Session {
+    pub fn current(&self) -> bool {
+        self.expires > oauth::now() + 90
+    }
+}
+
+async fn authenticate(key: &Credential) -> Result<Session, String> {
+    let (client, expires) = match oauth::grant(key)? {
+        Some(grant) => (Client::from_access_token(grant.access), grant.expires),
+        None => (Client::new(key.0.trim()), u64::MAX),
+    };
+    Ok(Session {
+        boat: Boat::authenticate(client.map_err(api)?).await?,
+        expires,
+    })
+}
+
+pub(super) async fn saved() -> Result<Session, String> {
+    let guard = STORAGE.lock().await;
+    let mut key = read().await?;
+    if let Some(grant) = oauth::grant(&key)? {
+        if grant.expires <= oauth::now() + 90 {
+            key = oauth::refresh(grant.refresh).await?;
+            platform::store(Some(&key)).await?;
+        }
+    }
+    drop(guard);
+    authenticate(&key).await
+}
+
+pub(super) async fn authorize(key: &Option<Credential>) -> Result<Credential, String> {
+    match key {
+        Some(key) if key.0.starts_with('{') => Err("Invalid Boat API key".into()),
+        Some(key) => Ok(key.clone()),
+        None => oauth::sign_in().await,
+    }
+}
+
+pub(super) async fn connect(key: Credential) -> Result<(Session, super::Inventory), String> {
+    let session = authenticate(&key).await?;
+    let inventory = session.boat.inventory().await?;
+    let _guard = STORAGE.lock().await;
+    platform::store(Some(&key)).await?;
+    Ok((session, inventory))
+}
+
+pub(super) async fn disconnect() -> Result<(), String> {
+    let _guard = STORAGE.lock().await;
+    match read().await {
+        Ok(key) => {
+            if let Some(grant) = oauth::grant(&key)? {
+                oauth::revoke(grant.refresh).await?;
+            }
+        }
+        Err(e) if e == MISSING => return Ok(()),
+        Err(e) => return Err(e),
+    }
+    platform::store(None).await
+}
 
 #[cfg(target_os = "macos")]
 mod platform {
@@ -83,7 +154,7 @@ mod platform {
             collection.unlock().await.map_err(|e| e.to_string())?;
             collection
                 .create_item(
-                    "Caelum · Boat API key",
+                    "Caelum · Boat",
                     attributes(),
                     key.0.as_bytes(),
                     true,
