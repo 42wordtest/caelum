@@ -14,6 +14,7 @@ use rune_kit::{Kit, glyphs};
 
 const FRAMES: usize = 600;
 const SECONDS: usize = 60;
+mod queue;
 // Refreshing the dock commits the workspace. Match the FPS window and
 // process sampler, while still recording every drawn frame.
 const REFRESH_SECONDS: f64 = 1.;
@@ -367,6 +368,7 @@ impl Monitor {
 
 #[derive(Default)]
 struct Snapshot {
+    queue: queue::Timing,
     gpu_p95: Option<f64>,
     timed: usize,
     exceeds: usize,
@@ -417,25 +419,7 @@ impl Snapshot {
         out.seconds = now.saturating_duration_since(first.at).as_secs_f64();
         let mut work = Vec::with_capacity(n);
         let mut gaps = Vec::with_capacity(n.min(120));
-        let mut intervals = Vec::new();
-        let mut lags = Vec::new();
-        for &(at, seq, interval, lag) in h.presentations.iter().rev() {
-            if now.saturating_duration_since(at) >= Duration::from_secs(1) {
-                break;
-            }
-            intervals.extend(interval);
-            lags.extend(lag);
-            if let (Some(dt), Some(ms)) = (interval, h.budget)
-                && f64::from(dt) > ms * 1500.
-                && let Some(frame) = h.frames.iter().rev().find(|f| f.seq == seq)
-                && let Some(exceeds) = frame.gpu_exceeds_lead()
-            {
-                out.long_timed += 1;
-                out.long_exceeds += usize::from(exceeds);
-            }
-        }
-        out.present_p95 = p95_ms(&mut intervals);
-        out.lag_p95 = p95_ms(&mut lags);
+        out.measure_queue(h, now);
         let mut previous: Option<&Frame> = None;
         let mut gpu_times = Vec::new();
         let mut peak = first;
@@ -543,6 +527,7 @@ impl Monitor {
                 snap.long_exceeds,
                 snap.long_timed
             );
+            snap.queue.append_to(&mut display);
             if !snap.whole.is_empty() {
                 display.push_str("\nFull redraws (last second): ");
                 display.push_str(
