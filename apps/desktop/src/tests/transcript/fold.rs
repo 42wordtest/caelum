@@ -240,11 +240,11 @@ fn long_running_commands_yield_to_counts_and_elapsed_time_in_a_narrow_pane() {
 }
 
 #[test]
-fn collapsed_group_counts_at_start_and_only_breaks_out_a_failed_call() {
+fn collapsed_group_keeps_failed_calls_and_subsequent_work_together() {
     use caelum_core::application::Provider;
     use serde_json::json;
 
-    let mut rt = design_runtime("work-fold-live", (800., 620.));
+    let mut rt = design_runtime("work-fold-live", (800., 1000.));
     let group = fold_button(&rt);
     let anchor = group.key.unwrap();
     for (event, data, expected) in [
@@ -271,7 +271,12 @@ fn collapsed_group_counts_at_start_and_only_breaks_out_a_failed_call() {
         (
             "session.tool.failed",
             json!({"id":"next","error":"File unavailable"}),
-            "1 thought · 2 reads · 3 tool calls",
+            "1 thought · 3 reads · 3 tool calls",
+        ),
+        (
+            "session.tool.input.started",
+            json!({"id":"retry","name":"bash"}),
+            "1 thought · 3 reads · 4 tool calls",
         ),
     ] {
         rt.update(|s, _| {
@@ -289,15 +294,17 @@ fn collapsed_group_counts_at_start_and_only_breaks_out_a_failed_call() {
         assert_eq!(current.label.as_deref(), Some(expected), "{event}");
         assert_eq!(current.expanded, Some(false));
         assert_eq!(current.rect, group.rect);
-        assert_eq!(
-            rt.find("tool-0-opencode-tool-next").is_some(),
-            event == "session.tool.failed"
-        );
+        assert!(rt.find("tool-0-opencode-tool-next").is_none());
     }
+    click(&mut rt, &anchor);
     advance(&mut rt, 0.3);
     assert!(!visible_text(&rt, "File unavailable"));
     click(&mut rt, "tool-0-opencode-tool-next");
     advance(&mut rt, 0.3);
+    assert_eq!(
+        element(&rt, "tool-0-opencode-tool-next").expanded,
+        Some(true)
+    );
     assert!(visible_text(&rt, "File unavailable"));
 }
 
@@ -342,11 +349,15 @@ fn failed_calls_keep_their_status_without_exposing_model_diagnostics() {
     let mut failed = design_runtime("work-fold-failed", (1280.0, 1000.0));
     assert_eq!(
         fold_button(&failed).label.as_deref(),
-        Some("1 thought · 1 read · 1 tool call")
+        Some("1 thought · 1 read · 3 tool calls")
     );
     assert!(visible_text(&failed, "59.0s"));
     let search = "tool-0-opencode-tool-search";
     let run = "tool-0-opencode-tool-failed";
+    assert!(failed.find(search).is_none() && failed.find(run).is_none());
+    let anchor = fold_button(&failed).key.unwrap();
+    click(&mut failed, &anchor);
+    advance(&mut failed, 0.3);
     for peaceful in [false, true] {
         if peaceful {
             click(&mut failed, "peaceful-mode-toggle");
@@ -396,6 +407,10 @@ fn exit_only_completed_tools_show_failure_details_and_output_in_both_modes() {
     let mut normal = design_runtime("work-fold-exit", (1280.0, 1000.0));
     let clipboard = rune::clipboard::memory();
     normal.use_clipboard(&clipboard);
+    assert!(normal.find("tool-0-opencode-tool-run").is_none());
+    let anchor = fold_button(&normal).key.unwrap();
+    click(&mut normal, &anchor);
+    advance(&mut normal, 0.3);
     assert_exit_only_failure(&normal);
     for tool in ["read", "run", "patch"] {
         assert!(

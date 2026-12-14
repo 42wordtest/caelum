@@ -93,7 +93,7 @@ pub fn transcript_for(
         &raw_visible,
         rows_hash,
         &live.expanded,
-        live.app.preferences.group_tool_calls,
+        live.app.preferences.group_tool_calls && !peaceful,
     );
     let mut version = DefaultHasher::new();
     fold_version.hash(&mut version);

@@ -75,9 +75,7 @@ pub(crate) fn line_key(line: &Line, index: usize) -> Cow<'_, str> {
 fn step(line: &Line) -> Option<(Step, bool)> {
     match line.speaker {
         Speaker::ReasoningSummary => Some((Step::Thought, line.partial)),
-        Speaker::Tool(state) if state != ToolState::Failed => {
-            Some((Step::tool(&line.text)?, state == ToolState::Running))
-        }
+        Speaker::Tool(state) => Some((Step::tool(&line.text)?, state == ToolState::Running)),
         _ => None,
     }
 }

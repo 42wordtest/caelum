@@ -631,10 +631,11 @@ EXPECTATIONS = {
     "work-fold-expanded": Expect((("button", "1 thought · 1 read · 2 tool calls"), ("button", "Read src/retry.rs"))),
     "work-fold-live": Expect((("button", "1 thought · 2 reads · 3 tool calls"),), texts=("Running cargo test --workspace",), collapsed=WORK_GROUP),
     "work-fold-live-hover": Expect((("button", "1 thought · 2 reads · 3 tool calls"), ("button", "Read src/retry.rs")), texts=("Running cargo test --workspace",)),
-    "work-fold-failed": Expect((("button", "Run cargo test retry"),), texts=("crates/caelum-core/src/application", "Failed · exit 101")),
+    "work-fold-failed": Expect((("button", "1 thought · 1 read · 3 tool calls"),), texts=("59.0s",)),
     "work-fold-off": Expect((("button", "Run cargo test --workspace"),), texts=("Running retry tests",)),
     "settings-search-grouping": Expect((("switch", "Group tool calls and thoughts"),)),
-    "work-fold-exit": Expect((("button", "Run python3 -c …"),), texts=("Failed · exit 1", "48.0s")),
+    "work-fold-exit": Expect((("button", "1 thought · 1 read · 2 tool calls"),), collapsed=WORK_GROUP),
+    "work-fold-exit-peaceful": Expect((("button", "Run python3 -c …"),), texts=("Failed · exit 1", "48.0s")),
     "vm-work": Expect((("button", "1 thought · 1 read · 1 tool call"),), collapsed="vm-work-checkout-example-summary"),
     "vm-work-expanded": Expect((("button", "Reasoning summary"), ("button", "Bash · Completed"))),
 }
