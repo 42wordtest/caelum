@@ -24,6 +24,28 @@ impl Workspace {
         self.sessions[index].options.permissions = Some(permissions);
         self.options_changed(index);
         self.edit_provider_options(&scope, |o| o.permissions = Some(permissions));
+        if matches!(
+            permissions,
+            CodexPermissions::AutoWorkspace | CodexPermissions::FullAccess
+        ) {
+            self.apply_rules(&self.approvals.clone());
+        }
+    }
+
+    pub fn set_home_permissions(&mut self, permissions: CodexPermissions) {
+        let Some(scope) = self.home_scope() else {
+            return;
+        };
+        if scope.provider != Provider::Codex
+            || crate::remote::native::checkout_id(&scope.project).is_none()
+        {
+            return;
+        }
+        let mut options = self.home_options();
+        options.permissions = Some(permissions);
+        self.home.draft.provider = Some(scope.provider);
+        self.home.draft.options = options;
+        self.edit_provider_options(&scope, |o| o.permissions = Some(permissions));
     }
 
     pub fn attach(&mut self, index: usize, attachment: Attachment) -> bool {
