@@ -107,6 +107,10 @@ pub(super) struct Menu {
     active: Option<String>,
 }
 
+pub(crate) fn open_permissions(s: &mut Workspace) {
+    open(s, Kind::Permissions);
+}
+
 fn open(s: &mut Workspace, kind: Kind) {
     let l = live_mut(s);
     let owner = Draft::current(l);

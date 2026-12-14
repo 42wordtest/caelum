@@ -175,8 +175,7 @@ pub(crate) fn session_badges(s: &Workspace, k: &Kit, index: usize, split: bool) 
     .filter(|p| *p != caelum_core::application::CodexPermissions::Ask);
     let vm_badge = vm_permissions.map(|permissions| {
         let full = permissions == caelum_core::application::CodexPermissions::FullAccess;
-        row()
-            .key("session-vm-permissions")
+        let badge = row()
             .center_y()
             .px(5.0)
             .py(1.0)
@@ -190,7 +189,15 @@ pub(crate) fn session_badges(s: &Workspace, k: &Kit, index: usize, split: bool) 
                 text(permissions.short_label())
                     .font(rune::TextStyle::new(10.5, 500.0))
                     .color(if full { k.c.warning.fg } else { k.c.text_muted }),
-            )
+            );
+        k.interactive(badge)
+            .key("session-vm-permissions")
+            .role("button")
+            .label(format!("VM permissions: {}", permissions.label()))
+            .help("Change Codex permissions for this VM")
+            .focusable(true)
+            .focus_ring(1.5, 0.0, k.c.border_focus)
+            .on_press(crate::composer::chrome::open_permissions)
     });
     let attach_btn = (!split && session.unbound).then(|| {
         let enabled = l.app.can_attach_to_project(index);
