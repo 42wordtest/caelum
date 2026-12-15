@@ -1,11 +1,10 @@
-# Run Codex or Pi on Boat, or Codex or OpenCode over SSH
+# Remote machines
 
-A Boat VM has its own Git checkout and disk. Choose it as the destination for
-a native Codex session or a Boat-managed Pi conversation. Both run on the VM.
-You can also create or open a checkout on a machine you already reach with SSH;
-see [Use your own SSH machine](#use-your-own-ssh-machine).
-
-Configure credentials for the harness and model in [Boat → Agents & Proxying](https://boat.dev/dashboard?tab=agents).
+- **Already have an SSH host?** [Use your own machine](#use-your-own-ssh-machine)
+  to run Codex or OpenCode. You don’t need a Boat account.
+- **Need a VM?** [Create or attach a Boat checkout](#create-or-attach-a-checkout)
+  for Codex, [OpenCode](#prepare-an-opencode-runner) or a Boat-managed Pi conversation.
+  The VM has its own Git checkout and disk.
 
 ## Create or attach a checkout
 
@@ -19,9 +18,11 @@ Configure credentials for the harness and model in [Boat → Agents & Proxying](
    **Change…** to sign in with another account or replace the key.
 2. Click **Create VM…** in **Settings → Remote machines** or **New session**.
    Use the current project, choose another, or open a project folder with a GitHub `origin`.
-3. Choose **Codex** or **Pi**, the [machine size](https://docs.boat.dev/machines.md)
+3. Choose **Codex**, **Pi** or **OpenCode** (when available), the [machine size](https://docs.boat.dev/machines.md)
    and auto-stop, then click **Create VM**. Creation prepares the checkout;
-   your first **Send** starts the conversation.
+   your first **Send** starts the conversation. For OpenCode, follow the
+   runner setup below before sending. For managed agents, configure credentials
+   in [Boat → Agents & Proxying](https://boat.dev/dashboard?tab=agents).
    Caelum uses an existing published feature branch. If the branch only exists
    locally, Caelum creates the same branch name on GitHub at the published tip of
    `origin/main`. From `main` or detached HEAD, it creates `caelum/<session-id>`
@@ -119,9 +120,10 @@ timer; detaching does not extend it.
 
 ## Open a VM session
 
-Click a VM in the sidebar to return to its session, or open **New session**
-(**⇧⌘N**) and pick the VM under the project. Click the machine name for native
-Codex or **Pi** for a managed conversation. You can search
+Click a VM in the sidebar to return to its session. From a conversation, open
+**New session** (**⇧⌘N**) and find the VM under its project. Click the machine
+name to start the provider shown beneath it (Codex or OpenCode), or click
+**Pi** for a managed conversation. You can search
 by machine name, repository or branch. **⌘N** in a VM session
 starts another draft on that checkout. Select any local or VM row in **Sessions**
 to switch back, even while another session streams.
