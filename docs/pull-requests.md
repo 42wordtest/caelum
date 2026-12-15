@@ -1,6 +1,9 @@
 # Pull requests
 
-Caelum uses the installed, authenticated GitHub CLI (`gh`).
+Install [GitHub CLI](https://cli.github.com/) and run `gh auth login`.
+In your repository folder, run `gh auth status` to check the account and
+`gh pr list` to confirm it can read the repository’s pull requests.
+Open that folder in Caelum and select **Pull requests** in the sidebar.
 
 ## Discovery and review
 
