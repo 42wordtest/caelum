@@ -232,7 +232,7 @@ fn changing_the_launch_project_opens_a_codex_vm_with_the_selected_branch() {
 }
 
 #[test]
-fn launcher_create_vm_can_connect_and_choose_a_folder_from_an_empty_workspace() {
+fn launcher_can_create_and_reopen_a_vm_without_a_local_project() {
     let mut rt = design_runtime("", (800., 620.));
     rt.update(|s, _| {
         let l = s.live.as_mut().unwrap();
@@ -273,17 +273,56 @@ fn launcher_create_vm_can_connect_and_choose_a_folder_from_an_empty_workspace() 
     });
     advance(&mut rt, 0.2);
     assert!(element(&rt, "browse-vm-project").visible[3] >= 28.);
-    assert!(
-        rt.state
-            .live
-            .as_ref()
-            .unwrap()
-            .app
-            .remote
-            .saved
-            .checkouts
-            .is_empty()
+    click(&mut rt, "vm-empty-workspace");
+    advance(&mut rt, 0.2);
+    click(&mut rt, "vm-harness-codex");
+    click(&mut rt, "create-remote");
+    let app = &mut crate::live::live_mut(&mut rt.state).app;
+    assert!(app.projects.is_empty());
+    let commands = app.commands();
+    let [(request, Command::Remote(Operation::Create(source, plan)))] = commands.as_slice() else {
+        panic!("{commands:?}");
+    };
+    assert!(source.is_workspace());
+    assert!(app.project_is_open(&source.project));
+    assert_eq!(source.account, "example-account");
+    assert_eq!(plan.branch, "main");
+    assert_eq!(app.remote.saved.selected.as_ref(), Some(&plan.token));
+    let machine = caelum_core::remote::Machine {
+        key: caelum_core::remote::MachineId {
+            account: source.account.clone(),
+            host: caelum_core::remote::Host::Boat,
+            id: "vm-empty".into(),
+        },
+        name: "workspace-test".into(),
+        state: "ready".into(),
+        auto_stop_unix: None,
+    };
+    rt.update(|s, _| {
+        crate::live::live_mut(s).apply(Event::Completed(
+            *request,
+            Ok(Reply::Remote(Outcome::Prepared {
+                machine,
+                root: source.repository.clone(),
+                branch: plan.branch.clone(),
+            })),
+        ));
+    });
+    advance(&mut rt, 0.2);
+    let l = crate::live::live(&rt.state);
+    assert_eq!(l.panels.screen, crate::panels::Screen::Conversation);
+    assert_eq!(
+        l.app.sessions[l.app.selected.unwrap()].scope.project,
+        source.project
     );
+    assert!(
+        l.app.remote.saved.checkouts[&plan.token]
+            .native_target()
+            .is_some()
+    );
+    rt.update(|s, _| crate::panels::open_launcher(s));
+    advance(&mut rt, 0.2);
+    assert!(rt.find(&format!("launch-vm-{}", plan.token)).is_some());
 }
 
 #[test]

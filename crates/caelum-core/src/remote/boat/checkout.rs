@@ -26,6 +26,17 @@ fn selected_repo<'a>(e: &'a SandboxEnvironment, repo: &str) -> Option<&'a Select
 fn clones(e: &SandboxEnvironment, repo: &str, branch: &str) -> bool {
     selected_repo(e, repo).and_then(|r| r.base_branch.as_deref()) == Some(branch)
 }
+
+fn workspace_environment(e: &SandboxEnvironment) -> bool {
+    !e.is_default
+        && !e.safe_for_third_parties
+        && !e.pass_github
+        && !e.pass_secrets
+        && !e.pass_sandbox_credentials
+        && e.pass_agents_credentials
+        && e.selected_repositories.as_ref().is_some_and(Vec::is_empty)
+}
+
 pub(in crate::remote) fn quote(s: &str) -> String {
     format!("'{}'", s.replace('\'', "'\\''"))
 }
@@ -100,30 +111,8 @@ impl Boat {
         })
     }
 
-    async fn environment(&self, source: &Source, plan: &Plan) -> Result<String, String> {
-        let dedicated = format!("caelum-{}", plan.token);
-        let name = source.environment.as_deref().unwrap_or(&dedicated);
-        let envs = self
-            .client
-            .environments(None)
-            .await
-            .map_err(|e| Step::ListEnvironments.error(e))?
-            .environments;
-        let env = envs.into_iter().find(|e| e.name == name);
-        if env
-            .as_ref()
-            .is_some_and(|e| clones(e, &source.repository, &source.base))
-        {
-            return Ok(name.into());
-        }
-        // Only the private name minted for this create attempt may be configured.
-        if source.environment.is_some() {
-            return Err(format!(
-                "The selected Boat environment no longer clones {} on {}. Reopen VM setup.",
-                source.repository, source.base
-            ));
-        }
-        let repo = self
+    async fn repository(&self, source: &Source) -> Result<EnvironmentRepository, String> {
+        let repository_id = self
             .client
             .repos(&ReposQuery {
                 q: Some(source.repository.clone()),
@@ -142,6 +131,46 @@ impl Boat {
             })
             .and_then(|r| r.database_id)
             .ok_or("Connect this GitHub repository to Boat before creating a machine")?;
+        Ok(EnvironmentRepository {
+            repository_id,
+            base_branch: Some(source.base.clone()),
+            setup_script: None,
+            setup_blocking: None,
+        })
+    }
+
+    async fn environment(&self, source: &Source, plan: &Plan) -> Result<String, String> {
+        let dedicated = format!("caelum-{}", plan.token);
+        let name = source.environment.as_deref().unwrap_or(&dedicated);
+        let envs = self
+            .client
+            .environments(None)
+            .await
+            .map_err(|e| Step::ListEnvironments.error(e))?
+            .environments;
+        let matches_source = |e: &SandboxEnvironment| {
+            if source.is_workspace() {
+                workspace_environment(e)
+            } else {
+                clones(e, &source.repository, &source.base)
+            }
+        };
+        let env = envs.into_iter().find(|e| e.name == name);
+        if env.as_ref().is_some_and(matches_source) {
+            return Ok(name.into());
+        }
+        // Only the private name minted for this create attempt may be configured.
+        if source.environment.is_some() {
+            return Err(format!(
+                "The selected Boat environment no longer clones {} on {}. Reopen VM setup.",
+                source.repository, source.base
+            ));
+        }
+        let repositories = if source.is_workspace() {
+            vec![]
+        } else {
+            vec![self.repository(source).await?]
+        };
         let env = match env {
             Some(env) => env,
             None => self
@@ -167,17 +196,12 @@ impl Boat {
             .update_environment(
                 &env.id,
                 &UpdateSandboxEnvironmentRequest {
-                    pass_github: Some(true),
+                    pass_github: Some(!source.is_workspace()),
                     pass_agents_credentials: Some(true),
                     pass_secrets: Some(false),
                     pass_sandbox_credentials: Some(false),
                     safe_for_third_parties: Some(false),
-                    repositories: Some(vec![EnvironmentRepository {
-                        repository_id: repo,
-                        base_branch: Some(source.base.clone()),
-                        setup_script: None,
-                        setup_blocking: None,
-                    }]),
+                    repositories: Some(repositories),
                     ..Default::default()
                 },
             )
@@ -192,11 +216,12 @@ impl Boat {
             .map_err(|e| Step::ListEnvironments.error(e))?
             .environments
             .iter()
-            .any(|e| {
-                e.id == env.id && e.name == name && clones(e, &source.repository, &source.base)
-            })
+            .any(|e| e.id == env.id && e.name == name && matches_source(e))
             .then(|| name.to_owned())
             .ok_or_else(|| {
+                if source.is_workspace() {
+                    return "Boat has not confirmed the empty workspace environment.".into();
+                }
                 format!(
                     "Boat has not confirmed the clone branch {} for {}. Refresh checkout to retry.",
                     source.base, source.repository
@@ -212,7 +237,11 @@ impl Boat {
         if source.account != self.account {
             return Err("Connect the Boat account selected for this checkout".into());
         }
-        let name = repo_name(&source.repository)?;
+        let name = if source.is_workspace() {
+            "workspace"
+        } else {
+            repo_name(&source.repository)?
+        };
         let token =
             uuid::Uuid::parse_str(&plan.token).map_err(|_| "Invalid machine create request")?;
         if !source.valid_plan_branch(&plan.branch) {
@@ -291,15 +320,16 @@ impl Boat {
             .environments(None)
             .await
             .map_err(|e| Step::ListEnvironments.error(e))?;
-        if envs
-            .environments
-            .iter()
-            .find(|e| {
-                Some(&e.name) == sandbox.environment.as_ref()
-                    && e.latest_version_number == sandbox.environment_version
-            })
-            .is_none_or(|e| selected_repo(e, &target.repository).is_none())
-        {
+        let env = envs.environments.iter().find(|e| {
+            Some(&e.name) == sandbox.environment.as_ref()
+                && e.latest_version_number == sandbox.environment_version
+        });
+        let workspace = target.repository == Source::WORKSPACE;
+        if workspace {
+            if !env.is_some_and(workspace_environment) {
+                return Err("Boat could not verify the empty workspace environment.".into());
+            }
+        } else if env.is_none_or(|e| selected_repo(e, &target.repository).is_none()) {
             return Err("This machine needs a current single-repository environment for the selected GitHub repository".into());
         };
         if branch.is_some_and(|b| !valid_branch(b)) {
@@ -308,7 +338,7 @@ impl Boat {
         let worktree = self
             .worktree(target, branch.map(|_| (target.repository.as_str(), base)))
             .await?;
-        if let Some(branch) = branch {
+        if let Some(branch) = branch.filter(|_| !workspace) {
             worktree.open_planned_branch(target, base, branch).await?;
         }
         let current = worktree.command("git branch --show-current").await?;

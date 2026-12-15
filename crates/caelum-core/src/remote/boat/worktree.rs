@@ -1,7 +1,7 @@
 use super::{checkout::quote, setup_error::Step, Boat};
 use crate::remote::{
     checkout::{repo_name, valid_root},
-    valid_branch, Target,
+    valid_branch, Source, Target,
 };
 use boat_sdk::commands::{models::CommandResponse, CommandRequest};
 
@@ -12,6 +12,43 @@ pub(super) struct Worktree<'a> {
 }
 
 impl Boat {
+    async fn workspace<'a>(
+        &'a self,
+        target: &'a Target,
+        initialize: bool,
+    ) -> Result<Worktree<'a>, String> {
+        let root = Source::WORKSPACE;
+        if target.required_base.is_some() || target.root.as_deref().is_some_and(|path| path != root)
+        {
+            return Err("Invalid VM workspace target.".into());
+        }
+        if initialize && target.root.is_none() {
+            let script = format!(
+                r#"set -e
+if mkdir {root} 2>/dev/null; then
+    cd -P {root}
+    git init -q -b main
+    git config user.name Caelum
+    git config user.email caelum@localhost
+    git commit -q --allow-empty -m 'Initialize workspace'
+fi"#
+            );
+            let result = self.exec(target, CommandRequest::new(script)).await?;
+            if !result.success || result.timed_out || result.exit_code != Some(0) {
+                return Err("Could not initialize the VM workspace.".into());
+            }
+        }
+        let tree = Worktree {
+            boat: self,
+            target,
+            root: root.into(),
+        };
+        tree.command("git rev-parse --verify HEAD")
+            .await
+            .map_err(|_| "Could not verify the Git workspace on this VM.")?;
+        Ok(tree)
+    }
+
     async fn exec(
         &self,
         target: &Target,
@@ -29,6 +66,9 @@ impl Boat {
         target: &'a Target,
         new_clone: Option<(&str, &str)>,
     ) -> Result<Worktree<'a>, String> {
+        if target.repository == Source::WORKSPACE {
+            return self.workspace(target, new_clone.is_some()).await;
+        }
         let (repo, base) = new_clone.unwrap_or((&target.repository, ""));
         repo_name(repo)?;
         if !repo.eq_ignore_ascii_case(&target.repository)

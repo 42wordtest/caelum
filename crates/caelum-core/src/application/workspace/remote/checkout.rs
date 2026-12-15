@@ -114,7 +114,9 @@ impl Workspace {
         let Some(Picker::Ready(source)) = self.remote.picker.clone() else {
             return None;
         };
-        source.published_tip.as_ref()?;
+        if !source.is_workspace() {
+            source.published_tip.as_ref()?;
+        }
         let branch = source.base.clone();
         let id = self.register_vm(source, &branch, size, lifetime)?;
         let checkout = self.remote.saved.checkouts.get_mut(&id)?;
@@ -134,7 +136,15 @@ impl Workspace {
         if !source.valid_plan_branch(branch) {
             return None;
         }
-        let id = uuid::Uuid::new_v4().to_string();
+        let id = if source.is_workspace() {
+            let id = checkout_id(&source.project)?;
+            if self.remote.saved.checkouts.contains_key(id) {
+                return None;
+            }
+            id.to_owned()
+        } else {
+            uuid::Uuid::new_v4().to_string()
+        };
         let branch = if let Some(publication) = &source.publish {
             source.base = publication.destination(&id);
             source.base.clone()
@@ -254,7 +264,15 @@ impl Workspace {
             return;
         }
         self.dismiss_vm_destination(id);
-        self.remote.branch_checks.insert(id.into(), project);
+        if !self
+            .remote
+            .saved
+            .checkouts
+            .get(id)
+            .is_some_and(|c| c.source.is_workspace() && c.source.project == project)
+        {
+            self.remote.branch_checks.insert(id.into(), project);
+        }
         self.select_remote(id);
     }
 
