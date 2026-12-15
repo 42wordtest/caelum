@@ -30,7 +30,7 @@ pub(super) fn scene(state: &mut Workspace, name: &str) -> bool {
     }
     if matches!(
         name,
-        "files-tree" | "files-image" | "files-search" | "files-browse"
+        "files-tree" | "files-image" | "files-binary" | "files-search" | "files-browse"
     ) {
         let checkout = l.app.services.checkouts.get_mut(project).unwrap();
         let browse = name == "files-browse";
@@ -170,7 +170,13 @@ pub(super) fn scene(state: &mut Workspace, name: &str) -> bool {
             .entry(project.into())
             .or_default()
             .expanded;
-        if name == "files-image" {
+        if name == "files-binary" {
+            let path = "assets/data.bin";
+            checkout.tabs.push(path.into());
+            checkout
+                .binaries
+                .insert(path.into(), (4096, (0..=255).cycle().take(1024).collect()));
+        } else if name == "files-image" {
             let image = caelum_core::application::Attachment::image(
                 format!("assets/{IMAGE_NAME}"),
                 include_bytes!("../../assets/black-hole-ascii.png"),

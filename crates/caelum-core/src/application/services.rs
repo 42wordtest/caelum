@@ -25,6 +25,8 @@ macro_rules! project_field {
             | Task::EncodeImage { project, .. }
             | Task::Reveal { project, .. }
             | Task::Usage { project, .. }
+            | Task::VmChatGptLoginStart { project }
+            | Task::VmChatGptLoginPoll { project, .. }
             | Task::Stats { project, .. }
             | Task::AttachPullRequest { project, .. }
             | Task::HydratePaste { project, .. }
@@ -65,7 +67,9 @@ impl Task {
     /// The Files inspector and file attachments share the checkout's bounded readers.
     /// SVG stays on the text path so its source remains available.
     pub fn file_preview(project: &str, path: &str) -> Self {
-        if crate::images::is_raster_path(path) {
+        // Absolute paths are allowed only through explicitly opened Files tasks.
+        // Image tasks also originate in untrusted Markdown.
+        if crate::images::is_raster_path(path) && !std::path::Path::new(path).is_absolute() {
             Self::Image {
                 project: project.into(),
                 source: path.into(),
@@ -76,6 +80,20 @@ impl Task {
                 path: path.into(),
             }
         }
+    }
+
+    pub fn visual_preview(&self) -> bool {
+        match self {
+            Self::Image { .. } => true,
+            Self::File { path, .. } => {
+                crate::images::is_raster_path(path) || files::preview::pdf(path)
+            }
+            _ => false,
+        }
+    }
+
+    pub fn pdf_preview(&self) -> bool {
+        matches!(self, Self::File { path, .. } if files::preview::pdf(path))
     }
 
     fn mutates_review(&self) -> bool {
@@ -119,6 +137,13 @@ impl Task {
             Self::EncodeImage { .. } => "encode-image".into(),
             Self::Image { source, .. } => format!("image:{source}"),
             Self::Usage { provider, .. } => format!("usage:{}", provider.as_str()),
+            Self::VmChatGptLoginStart { project } => {
+                format!("vm-chatgpt-login:{project}")
+            }
+            Self::VmChatGptLoginPoll {
+                project,
+                attempt_id,
+            } => format!("vm-chatgpt-login:{project}:{attempt_id}"),
             Self::Stats { .. } => "stats".into(),
             Self::AttachPullRequest { url, .. } => format!("attach-pr:{url}"),
             Self::HydratePaste { .. } => "hydrate-paste".into(),
@@ -267,6 +292,29 @@ impl Task {
                 }
                 _ => reply!(runtime.opencode.usage_limits(project), Usage),
             },
+            Self::VmChatGptLoginStart { project } => {
+                if runtime.vm.is_none() {
+                    return Err("ChatGPT login is only available on a VM runner.".into());
+                }
+                runtime
+                    .opencode
+                    .start_chatgpt_login(project)
+                    .map(TaskReply::VmChatGptLogin)
+                    .map_err(|error| error.to_string())
+            }
+            Self::VmChatGptLoginPoll {
+                project,
+                attempt_id,
+            } => {
+                if runtime.vm.is_none() {
+                    return Err("ChatGPT login is only available on a VM runner.".into());
+                }
+                runtime
+                    .opencode
+                    .poll_chatgpt_login(project, attempt_id)
+                    .map(TaskReply::VmChatGptLoginStatus)
+                    .map_err(|error| error.to_string())
+            }
             Self::Stats { project, filter } => {
                 let server = crate::remote::native::checkout_id(project)
                     .is_none()
@@ -295,16 +343,7 @@ impl Task {
                 files::list_directory(project, path, *offset, 200),
                 Directory
             ),
-            Self::File { project, path } => {
-                if std::path::Path::new(path).is_absolute() {
-                    if crate::remote::native::checkout_id(project).is_some() {
-                        return Err("External paths are unavailable for remote checkouts".into());
-                    }
-                    reply!(files::read_external_text_file(path), File)
-                } else {
-                    reply!(files::read_text_file(project, path), File)
-                }
-            }
+            Self::File { project, path } => files::preview::local(project, path),
             Self::Search {
                 project,
                 query,
@@ -518,6 +557,7 @@ pub struct Checkout {
     /// Last listing change, independent of background services and other checkouts.
     pub directory_revision: u64,
     pub files: BTreeMap<String, ProjectFileContent>,
+    pub binaries: BTreeMap<String, (u64, Vec<u8>)>,
     pub tabs: Vec<String>,
     pub selected_file: Option<String>,
     pub search: Option<ProjectSearchResults>,
@@ -546,6 +586,7 @@ pub struct Services {
     pub images: BTreeMap<(String, String), String>,
     pub revision: u64,
     requests: HashMap<String, requests::Slot>,
+    branch_error_deadlines: HashMap<String, Option<f64>>,
     pub update: Option<UpdateCheck>,
     pub updater: crate::updates::State,
     pub host: Option<crate::host_stats::HostHistory>,
@@ -572,11 +613,7 @@ impl Services {
         );
     }
 
-    pub(super) fn branch_pull_request(
-        &self,
-        project: &str,
-        branch: &str,
-    ) -> Option<&GitHubPullRequest> {
+    pub fn branch_pull_request(&self, project: &str, branch: &str) -> Option<&GitHubPullRequest> {
         let found = self
             .discovered
             .get(&(project.into(), branch.into()))?

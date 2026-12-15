@@ -1,23 +1,25 @@
-# Run Codex or Pi on Boat, or Codex or OpenCode over SSH
+# Remote machines
 
-A Boat VM has its own Git checkout and disk. Choose it as the destination for
-a native Codex session or a Boat-managed Pi conversation. Both run on the VM.
-You can also create or open a checkout on a machine you already reach with SSH;
-see [Use your own SSH machine](#use-your-own-ssh-machine).
-
-Configure credentials for the harness and model in [Boat → Agents & Proxying](https://boat.dev/dashboard?tab=agents).
+- **Already have an SSH host?** [Use your own machine](#use-your-own-ssh-machine)
+  to run Codex or OpenCode. You don’t need a Boat account.
+- **Need a VM?** [Create or attach a Boat checkout](#create-or-attach-a-checkout)
+  for Codex, [OpenCode](#prepare-an-opencode-runner) or a Boat-managed Pi conversation.
+  The VM has its own Git checkout and disk.
 
 ## Create or attach a checkout
 
 1. Connect GitHub and agent credentials in your
    [Boat account](https://docs.boat.dev/integrated-agents/keys.md). In Caelum,
-   open **Settings → Remote machines**, enter your Boat API key and click
-   **Connect Boat**. The key is stored in Keychain or Linux Secret Service.
+   open **Settings → Remote machines**, click **Sign in with Boat**, and
+   approve access in your browser. Allow account and sandbox read access
+   to list machines. You can also enter a Boat API key instead.
 2. Click **Create VM…** in **Settings → Remote machines** or **New session**.
    Use the current project, choose another, or open a project folder with a GitHub `origin`.
-3. Choose **Codex** or **Pi**, the [machine size](https://docs.boat.dev/machines.md)
+3. Choose **Codex**, **Pi** or **OpenCode** (when available), the [machine size](https://docs.boat.dev/machines.md)
    and auto-stop, then click **Create VM**. Creation prepares the checkout;
-   your first **Send** starts the conversation.
+   your first **Send** starts the conversation. For OpenCode, follow the
+   runner setup below before sending. For managed agents, configure credentials
+   in [Boat → Agents & Proxying](https://boat.dev/dashboard?tab=agents).
    Caelum uses an existing published feature branch. If the branch only exists
    locally, Caelum creates the same branch name on GitHub at the published tip of
    `origin/main`. From `main` or detached HEAD, it creates `caelum/<session-id>`
@@ -73,12 +75,40 @@ stop that service on the VM, then choose **Refresh checkout**. This retries
 on the same machine. A ready runner confirms API compatibility; provider
 credentials and model access are configured on the VM.
 
+### Sign in to ChatGPT on the VM
+
+The VM's OpenCode service owns its ChatGPT credential. Caelum does not copy
+your laptop's OpenCode login to the VM. After the runner is ready, choose
+**Sign in on VM…** in its setup card. You can also use **ChatGPT sign-in on
+VM** from a VM session's **…** menu, the VM row's context menu, the command
+palette, or **Settings → Providers → OpenCode** while that VM is selected.
+
+Caelum asks the VM's OpenCode service for a device sign-in, then shows a
+one-time code and the ChatGPT sign-in page. Open that page on your computer,
+enter the code there, and leave Caelum open while it waits. On success the
+new credential is active in the VM's OpenCode service and Caelum refreshes
+the VM's model catalogue. **Cancel** stops waiting; the code expires on its
+own. A failed or expired attempt can be retried from the same surface.
+
+This is separate from your laptop's provider login. Signing in on the VM does
+not sign this computer in or out, and signing in locally does not change the
+VM. To reconnect an existing runner, use the same action even if its old
+credential still appears active. This is useful when an earlier credential
+was copied from another machine or is rejected by OpenAI. You do not need to
+sign out on this computer or remove the VM's old credential first. Starting a
+new sign-in does not delete the VM's previous credentials; OpenCode activates
+the newly created one. If the VM's OpenCode service restarts before the
+attempt finishes, start a new sign-in because the old attempt no longer
+exists.
+
+![ChatGPT device sign-in waiting for its one-time code on a VM](design/previews/rune-dark-remote-login-small.png)
+
 When the checkout says **OpenCode runner ready**, Caelum opens an OpenCode
 session directly on the remote checkout (and selecting the VM from the sidebar
 or **New session** opens straight into that OpenCode lane). Choose **Remote VM…**
 in the composer’s execution target menu to hand off a local conversation.
 
-![Ready Boat runner with the Open OpenCode session action](design/previews/rune-dark-remote-runner-small.png)
+![Ready Boat runner with sign-in and Open OpenCode session actions](design/previews/rune-dark-remote-runner-small.png)
 
 You can disconnect while the VM is running and return to the same session;
 Caelum reconciles existing history and pending input. **Stop machine** stops
@@ -87,9 +117,10 @@ timer; detaching does not extend it.
 
 ## Open a VM session
 
-Click a VM in the sidebar to return to its session, or open **New session**
-(**⇧⌘N**) and pick the VM under the project. Click the machine name for native
-Codex or **Pi** for a managed conversation. You can search
+Click a VM in the sidebar to return to its session. From a conversation, open
+**New session** (**⇧⌘N**) and find the VM under its project. Click the machine
+name to start the provider shown beneath it (Codex or OpenCode), or click
+**Pi** for a managed conversation. You can search
 by machine name, repository or branch. **⌘N** in a VM session
 starts another draft on that checkout. Select any local or VM row in **Sessions**
 to switch back, even while another session streams.
@@ -102,7 +133,7 @@ sessions does not submit a message.
 
 ![New session with a Codex VM destination listed under its project](design/previews/rune-dark-vm-session-launcher-small.png)
 
-The Boat key needs the [`ssh` action](https://docs.boat.dev/ssh-access).
+Allow the [`ssh` action](https://docs.boat.dev/ssh-access) for native sessions.
 No Caelum installation is needed on the VM. Caelum verifies its SSH host key,
 Git root and origin, then forwards a loopback port to the VM’s Codex WebSocket
 `app-server`. The installed `codex` must support `app-server --listen ws://…`
@@ -293,7 +324,7 @@ provider and leaves the checkout and its files in place.
 
 ## Connected, but Create VM returns 403
 
-Connecting checks that the key can read the account and list VMs. Creating a VM
+Connecting checks that Caelum can read the account and list VMs. Creating a VM
 needs `sandbox.create` for its environment. **First-time repository setup also
 needs `environment.write`** to create and configure the Boat environment.
 

@@ -40,8 +40,10 @@ pub use crate::palette::destinations::open_launcher;
 pub(crate) use appearance::State as AppearanceState;
 pub(crate) use appearance::{appearance_settings, sync as sync_appearance};
 pub use changes::select_change;
+pub(crate) use changes::status_badge;
 pub use context_breakdown::context_meter;
 pub use context_breakdown::context_pill;
+pub(crate) use context_breakdown::{compact_tokens, resolved_limit};
 use files::find_next;
 pub(crate) use files::{
     close_file, context_project as inspector_project, file_search_scene, poll as poll_files,
@@ -93,6 +95,7 @@ pub enum Screen {
     Runner,
     Review,
     Remote,
+    VmLogin,
     VmSetup,
     RemoveVm,
     VmStats,
@@ -396,7 +399,9 @@ impl Panels {
             self.active_document = document.clone();
             if let Some((p, f)) = &document {
                 let saved = app.preferences.files.get(p);
-                if matches!(Task::file_preview(p, f), Task::Image { .. }) {
+                if Task::file_preview(p, f).visual_preview()
+                    || app.services.checkouts[p].binaries.contains_key(f)
+                {
                     self.close_find();
                     self.pending_line = None;
                 } else if self.pending_line.is_none() {

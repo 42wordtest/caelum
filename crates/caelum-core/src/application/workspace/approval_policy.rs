@@ -1,5 +1,5 @@
 use super::{Pending, Workspace};
-use crate::application::{Command, Entry, EntryKind, Reply, SessionKey};
+use crate::application::{CodexPermissions, Command, Entry, EntryKind, Reply, SessionKey};
 use caelum_protocol::{ApprovalDecision, ApprovalPrompt, ApprovalRule};
 use std::collections::HashMap;
 
@@ -200,18 +200,46 @@ impl Workspace {
         );
     }
 
+    fn vm_codex_auto_approves(&self, slot: usize, prompt: &ApprovalPrompt) -> bool {
+        prompt.provider == "codex"
+            && crate::remote::native::checkout_id(&prompt.project_path).is_some()
+            && matches!(
+                self.sessions[slot].options.permissions,
+                Some(CodexPermissions::AutoWorkspace | CodexPermissions::FullAccess)
+            )
+    }
+
+    fn issue_auto(&mut self, prompt: ApprovalPrompt) {
+        let token = prompt.attempt.clone();
+        self.policy
+            .responses
+            .insert(token.clone(), Response::Issued);
+        let owner = Pending::Request {
+            approval_attempt: Some(token),
+            provider: prompt.provider.clone(),
+            project: prompt.project_path.clone(),
+            session: prompt.session_id.clone(),
+        };
+        self.request(Command::Approve(prompt, ApprovalDecision::AllowOnce), owner);
+    }
+
     pub(super) fn apply_rules(&mut self, prompts: &[ApprovalPrompt]) {
         self.policy
             .responses
             .retain(|id, _| prompts.iter().any(|p| p.attempt == *id));
         for p in prompts {
-            let Some(rule) = &p.repeatable else { continue };
             if p.attempt.is_empty() || self.policy.responses.contains_key(&p.attempt) {
                 continue;
             }
             if let Some(owner) = self.approval_owner(p) {
-                if self.approval_rules(&owner.1).contains(rule) {
-                    self.issue_scoped(p.clone(), owner, rule.clone(), Decision::Automatic);
+                if self.vm_codex_auto_approves(owner.0, p) {
+                    self.issue_auto(p.clone());
+                    continue;
+                }
+                if let Some(rule) = &p.repeatable {
+                    if self.approval_rules(&owner.1).contains(rule) {
+                        self.issue_scoped(p.clone(), owner, rule.clone(), Decision::Automatic);
+                    }
                 }
             }
         }

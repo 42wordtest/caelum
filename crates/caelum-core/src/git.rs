@@ -139,6 +139,13 @@ impl GitClient {
                 self.run(&repository_project, &["switch", branch])?
             }
         };
+        if !output.status.success()
+            && output_text(&output.stderr).contains(
+                "Your local changes to the following files would be overwritten by checkout:",
+            )
+        {
+            return Err(GitError::LocalChangesBlockSwitch(branch.to_owned()));
+        }
         self.require_success(&output, "switch branch")?;
         self.repository_status(project.path())
     }
@@ -500,6 +507,8 @@ pub enum GitError {
         operation: &'static str,
         message: String,
     },
+    #[error("Commit or stash your changes before switching to {0}.")]
+    LocalChangesBlockSwitch(String),
     #[error("the selected folder is not inside a Git repository")]
     NotRepository,
     #[error("'{0}' is not a changed file in this project")]
@@ -825,6 +834,29 @@ mod tests {
             GitClient::new().file_diff(&project, "linked.txt"),
             Err(GitError::Project(ProjectError::OutsideProject { .. }))
         ));
+    }
+
+    #[test]
+    fn switch_conflict_reports_the_next_step_without_listing_files() {
+        let directory = TestDirectory::new("switch-conflict");
+        let project = directory.init_repository();
+        let file = project.join("readme.md");
+        fs::write(&file, "base\n").unwrap();
+        git(&project, &["add", "readme.md"]);
+        git(&project, &["commit", "-m", "init"]);
+        git(&project, &["branch", "target"]);
+        fs::write(&file, "current\n").unwrap();
+        git(&project, &["commit", "-am", "update"]);
+        fs::write(&file, "local\n").unwrap();
+
+        let error = GitClient::new()
+            .switch_branch(&project, "target")
+            .unwrap_err();
+        assert_eq!(
+            error.to_string(),
+            "Commit or stash your changes before switching to target."
+        );
+        assert_eq!(fs::read_to_string(file).unwrap(), "local\n");
     }
 
     #[test]

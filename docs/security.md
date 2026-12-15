@@ -78,8 +78,10 @@ Workspace JSON is private, atomically replaced and locked for the desktop's
 lifetime. Migration copies legacy data and preserves the sources. Credentials
 remain provider-owned; they do not belong in workspace snapshots or branch metadata.
 
-**Settings → Remote machines** authenticates a Boat key before saving it to macOS
-Keychain or Linux Secret Service. Disconnect removes it. The adapter exposes
+**Settings → Remote machines** uses Boat OAuth with PKCE and a temporary
+localhost callback. Caelum verifies access before storing the rotating token
+pair or an optional API key in macOS Keychain or Linux Secret Service.
+Disconnect revokes OAuth access and removes the stored credential. The adapter exposes
 account-scoped machine metadata and process names, not desktop access URLs,
 environment secrets or process arguments. Boat manages credentials and tool
 permissions for its integrated Codex and OpenCode conversations.
@@ -93,4 +95,8 @@ Boat response. The private key stays in the machine-scoped laptop profile.
 Drafts stay in the laptop workspace, scoped to the owning VM checkout. The
 desktop verifies the checkout’s physical Git root and origin over SSH. Native
 sessions connect to Codex only through the forwarded loopback port. File operations resolve paths
-using SFTP on the VM. The VM receives neither the Boat API key nor laptop provider credentials.
+using SFTP on the VM. Caelum never sends Boat OAuth tokens, Boat API keys, or
+laptop provider credentials to the VM. VM-owned ChatGPT device sign-in carries
+only its one-time code and sign-in link between the VM's OpenCode service and
+Caelum; the resulting credential stays on the VM, and Caelum does not persist
+it or write it to logs.

@@ -1,4 +1,4 @@
-use super::super::{prepare_at, ssh, valid_root, Boat, NativeTarget, VERSION};
+use super::super::{prepare_at, ssh, valid_root, NativeTarget, VERSION};
 use super::Release;
 use crate::remote::{credentials, Host, MachineId};
 use tokio::io::AsyncWriteExt;
@@ -11,10 +11,7 @@ async fn live_boat_runner_provision_and_reopen() -> Result<(), String> {
     let id = arg("CAELUM_TEST_BOAT_VM")?;
     let repository = arg("CAELUM_TEST_BOAT_REPO")?;
     let checkout_root = arg("CAELUM_TEST_BOAT_ROOT")?;
-    let credential = credentials::read().await?;
-    let boat =
-        Boat::authenticate(boat_sdk::Client::new(credential.0.trim()).map_err(|e| e.to_string())?)
-            .await?;
+    let boat = credentials::saved().await?.boat;
     let target = NativeTarget {
         machine: MachineId {
             host: Host::Boat,

@@ -26,30 +26,43 @@ pub(crate) fn wordmark(k: &Kit, scale: f32) -> El {
         .label("Caelum")
 }
 
-pub fn view(s: &Workspace, k: &Kit, reduced_motion: bool, layers: &mut Vec<El>) -> El {
+pub fn view(
+    s: &Workspace,
+    k: &Kit,
+    sidebar_open: bool,
+    inspector_open: bool,
+    reduced_motion: bool,
+    layers: &mut Vec<El>,
+) -> El {
     let l = live(s);
     let size = rune::memo::window_layout("main-pane").unwrap_or([0.0, 0.0, 1000.0, 900.0]);
     let compact = size[3] < 680.0;
+    let inset = 8.0;
+    let radius = k.radius.lg + 2.0;
     let background = el()
         .key("home-background")
         .pin(Some(0.0), Some(0.0), Some(0.0), Some(0.0))
         .fill(k.c.bg_base)
         .a11y_hidden();
-    let background = if let Some(artwork) = &l.home.background {
-        let image = if k.dark {
-            &artwork.dark
-        } else {
-            &artwork.light
-        };
-        background.pixels_fit(image.pixels(), SurfaceFit::Fill)
-    } else {
-        background
+    let id = super::backgrounds::normalized(&l.app.preferences.home_background);
+    let is_default = id == super::backgrounds::DEFAULT;
+    let dark = is_default && k.dark;
+    let background = {
+        // Only the default preset has separate light and dark artwork.
+        let mut cached = l.home.background.borrow_mut();
+        if cached
+            .as_ref()
+            .is_some_and(|b| b.id != id || b.dark != dark)
+        {
+            cached.take();
+        }
+        let art = cached.get_or_insert_with(|| super::Background {
+            id,
+            dark,
+            image: l.media.home_background(id, dark),
+        });
+        background.pixels_fit(art.image.pixels(), SurfaceFit::Fill)
     };
-    let is_default = l
-        .home
-        .background
-        .as_ref()
-        .is_none_or(|artwork| artwork.id == super::backgrounds::DEFAULT);
     let background = background.children(
         (is_default
             && k.dark
@@ -95,16 +108,25 @@ pub fn view(s: &Workspace, k: &Kit, reduced_motion: bool, layers: &mut Vec<El>) 
     } else {
         (k.alpha(k.c.bg_base, 0.36), k.alpha(k.c.bg_base, 0.62))
     };
-    col()
-        .key("home")
+    let canvas = col()
+        .key("home-canvas")
         .w_full()
         .h_full()
         .min_h(0.0)
-        .clip_rounded(0.0)
+        .radius(radius)
+        .continuous_corners()
+        .clip_rounded(radius)
         .child(background)
         .child(
             el().pin(Some(0.0), Some(0.0), Some(0.0), Some(0.0))
                 .gradient(top, bottom)
+                .a11y_hidden(),
+        )
+        .child(
+            el().pin(Some(0.0), Some(0.0), Some(0.0), Some(0.0))
+                .radius(radius)
+                .continuous_corners()
+                .border(1.0, k.c.border_weak)
                 .a11y_hidden(),
         )
         .child(
@@ -119,13 +141,23 @@ pub fn view(s: &Workspace, k: &Kit, reduced_motion: bool, layers: &mut Vec<El>) 
                 .child(
                     col()
                         .w_full()
-                        .min_h(size[3])
+                        .min_h((size[3] - inset).max(0.0))
                         .py(32.0)
                         .items_center()
                         .justify_center()
                         .child(content),
                 ),
-        )
+        );
+    col()
+        .key("home")
+        .w_full()
+        .h_full()
+        .min_h(0.0)
+        .fill(k.c.bg_deep)
+        .pl(if sidebar_open { 0.0 } else { inset })
+        .pr(if inspector_open { 0.0 } else { inset })
+        .pb(inset)
+        .child(canvas)
 }
 
 fn destination(s: &Workspace, k: &Kit) -> El {

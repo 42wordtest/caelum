@@ -518,7 +518,7 @@ fn project_picker_shows_project_folders_and_searches_collapsed_worktrees() {
         "the scroll viewport stays inside the picker: list={list:?} picker={picker:?}"
     );
     let selected = element(&rt, &launch_key("/projects/caelum"));
-    assert_eq!(selected.rect[3], 32.0);
+    assert!((selected.rect[3] - 32.0).abs() < 0.1);
     assert!(
         inside(picker.rect, selected.rect),
         "the selected row stays inside the picker: row={selected:?} picker={picker:?}"

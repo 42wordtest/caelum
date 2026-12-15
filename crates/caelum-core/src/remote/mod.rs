@@ -107,7 +107,7 @@ trait Machines {
 
 #[derive(Clone, Debug)]
 pub enum Operation {
-    Connect(Credential),
+    Connect(Option<Credential>),
     Inventory,
     Models,
     Disconnect,

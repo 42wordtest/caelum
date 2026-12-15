@@ -19,12 +19,79 @@ fn history() -> Runtime<Workspace> {
 }
 
 #[test]
+fn replacing_a_completed_reply_refreshes_its_markdown_under_the_same_id() {
+    use caelum_core::application::{Entry, EntryKind};
+
+    let mut rt = live_runtime();
+    rt.update(|s, _| {
+        let live = crate::live::live_mut(s);
+        live.app.sessions[0].conversation.entries = vec![Entry::new(
+            "reply".into(),
+            EntryKind::Assistant,
+            "First answer".into(),
+            true,
+        )];
+    });
+    advance(&mut rt, 0.4);
+    let shown = |rt: &Runtime<Workspace>, text: &str| {
+        rt.elements()
+            .iter()
+            .any(|e| !e.exiting && e.visible[3] > 0. && e.text.as_deref() == Some(text))
+    };
+    assert!(shown(&rt, "First answer"));
+    rt.update(|s, _| {
+        let live = crate::live::live_mut(s);
+        live.app.sessions[0].conversation.entries[0].text = "Final answer".into();
+    });
+    advance(&mut rt, 0.4);
+    assert!(shown(&rt, "Final answer"));
+    assert!(!shown(&rt, "First answer"));
+}
+
+#[test]
+fn continued_scrolling_away_from_the_tail_does_not_rebuild_for_bookmarks() {
+    let mut rt = history();
+    let [left, top, _, height] = element(&rt, "live-transcript-0").rect;
+    let scroll = |rt: &mut Runtime<Workspace>, delta| {
+        rt.wheel(left + 2., top + height / 2., delta);
+        rt.frame(1. / 120.);
+    };
+    scroll(&mut rt, 320.);
+    advance(&mut rt, 0.5);
+    let pos =
+        |rt: &Runtime<Workspace>| rt.state.live.as_ref().unwrap().reading_position(0).offset[1];
+    let start = pos(&rt);
+    let commits = rt.stats.commits;
+    for _ in 0..24 {
+        scroll(&mut rt, 2.);
+    }
+    let end = pos(&rt);
+    assert!(start - end > 40.);
+    assert!(
+        rt.stats.commits - commits < 6,
+        "scrolling rebuilt the view on most frames"
+    );
+    click(&mut rt, "live-session-1");
+    click(&mut rt, "live-session-0");
+    advance(&mut rt, 0.5);
+    assert!(
+        (pos(&rt) - end).abs() < 1.,
+        "restored {} instead of {end}",
+        pos(&rt)
+    );
+}
+
+#[test]
 fn scrolling_within_mounted_rows_updates_the_timeline_without_rebuilding_the_view() {
     let mut rt = history();
-    let prompt = rt.state.live.as_ref().unwrap().current_prompt.clone();
-    let commits = rt.stats.commits;
+    // The first wheel movement can mount more history. Measure the return
+    // through those rows, where only the visible prompt should change.
     let [left, top, _, height] = element(&rt, "live-transcript-0").rect;
     rt.wheel(left + 2.0, top + height / 2.0, 120.0);
+    advance(&mut rt, 0.3);
+    let prompt = rt.state.live.as_ref().unwrap().current_prompt.clone();
+    let commits = rt.stats.commits;
+    rt.wheel(left + 2.0, top + height / 2.0, -80.0);
     advance(&mut rt, 0.1);
     assert_eq!(rt.scroll_at_bottom("live-transcript-0"), Some(false));
     assert_ne!(rt.state.live.as_ref().unwrap().current_prompt, prompt);

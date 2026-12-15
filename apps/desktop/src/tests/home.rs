@@ -543,6 +543,10 @@ fn fresh_launch_restores_home_without_background_results_stealing_navigation() {
     );
 }
 
+fn artwork(s: &Workspace) -> std::cell::Ref<'_, crate::home::Background> {
+    std::cell::Ref::map(live(s).home.background.borrow(), |bg| bg.as_ref().unwrap())
+}
+
 #[test]
 fn home_layout_fits_compact_and_large_windows_and_settles_when_idle() {
     for size in [(800.0, 620.0), (1280.0, 1000.0)] {
@@ -558,11 +562,9 @@ fn home_layout_fits_compact_and_large_windows_and_settles_when_idle() {
             rt.poll = app.poll;
             advance(&mut rt, 0.4);
 
-            for _ in 0..2 {
-                receive
-                    .recv_timeout(std::time::Duration::from_secs(5))
-                    .expect("both Home background decoders must notify completion");
-            }
+            receive
+                .recv_timeout(std::time::Duration::from_secs(5))
+                .expect("Home artwork must notify completion");
             advance(&mut rt, 1.0);
             for key in [
                 DESTINATION,
@@ -584,12 +586,14 @@ fn home_layout_fits_compact_and_large_windows_and_settles_when_idle() {
             assert!(element(&rt, "home-composer").rect[2] <= 640.1);
             assert!(rt.find("message-composer").is_none());
             let commits = rt.stats.commits;
-            let background = live(&rt.state).home.background.as_ref().unwrap();
-            let images = (background.dark.id(), background.light.id());
+            let image = artwork(&rt.state).image.id();
             advance(&mut rt, 1.0);
             assert_eq!(rt.stats.commits, commits, "{scene} {size:?}");
-            let background = live(&rt.state).home.background.as_ref().unwrap();
-            assert_eq!((background.dark.id(), background.light.id()), images);
+            assert_eq!(artwork(&rt.state).image.id(), image);
+            assert!(
+                receive.try_recv().is_err(),
+                "only decode the active artwork"
+            );
         }
     }
 }
@@ -652,10 +656,7 @@ fn home_editor_restores_long_draft_scroll_after_navigation() {
 #[test]
 fn home_background_presets_decode_swap_and_persist() {
     let mut rt = design_runtime("home", (1280.0, 1000.0));
-    assert_eq!(
-        live(&rt.state).home.background.as_ref().unwrap().id,
-        crate::home::backgrounds::DEFAULT
-    );
+    assert_eq!(artwork(&rt.state).id, crate::home::backgrounds::DEFAULT);
     assert!(rt.find("home-ascii").is_some());
 
     for preset in crate::home::backgrounds::PRESETS {
@@ -663,14 +664,11 @@ fn home_background_presets_decode_swap_and_persist() {
             live_mut(s).app.preferences.home_background = preset.id.into();
         });
         advance(&mut rt, 0.2);
-        let bg = live(&rt.state).home.background.as_ref().unwrap();
+        let bg = artwork(&rt.state);
         assert_eq!(bg.id, preset.id);
-        bg.dark
+        bg.image
             .wait()
-            .unwrap_or_else(|e| panic!("{} dark: {e}", preset.id));
-        bg.light
-            .wait()
-            .unwrap_or_else(|e| panic!("{} light: {e}", preset.id));
+            .unwrap_or_else(|e| panic!("{}: {e}", preset.id));
         assert_eq!(
             rt.find("home-ascii").is_some(),
             preset.id == crate::home::backgrounds::DEFAULT
@@ -681,10 +679,7 @@ fn home_background_presets_decode_swap_and_persist() {
         live_mut(s).app.preferences.home_background = "unknown-preset".into();
     });
     advance(&mut rt, 0.2);
-    assert_eq!(
-        live(&rt.state).home.background.as_ref().unwrap().id,
-        crate::home::backgrounds::DEFAULT
-    );
+    assert_eq!(artwork(&rt.state).id, crate::home::backgrounds::DEFAULT);
 
     rt.update(|s, _| {
         live_mut(s).app.preferences.home_background = "starry-columns".into();
@@ -693,4 +688,23 @@ fn home_background_presets_decode_swap_and_persist() {
         serde_json::from_slice(&serde_json::to_vec(&live(&rt.state).app.snapshot()).unwrap())
             .unwrap();
     assert_eq!(snapshot.preferences.home_background, "starry-columns");
+}
+
+#[test]
+fn home_canvas_is_inset_and_rounded_against_shell_chrome() {
+    let mut rt = design_runtime("home", (1280.0, 900.0));
+    let home = element(&rt, "home");
+    let canvas = element(&rt, "home-canvas");
+    assert_eq!(canvas.rect[0], home.rect[0]);
+    assert_eq!(home.rect[2] - canvas.rect[2], 8.0);
+    assert_eq!(home.rect[3] - canvas.rect[3], 8.0);
+    assert!(rt.find("sidebar-divider").is_none());
+
+    click(&mut rt, "sidebar-toggle");
+    advance(&mut rt, 0.8);
+    let home = element(&rt, "home");
+    let canvas = element(&rt, "home-canvas");
+    assert_eq!(canvas.rect[0] - home.rect[0], 8.0);
+    assert_eq!(home.rect[2] - canvas.rect[2], 16.0);
+    assert_eq!(home.rect[3] - canvas.rect[3], 8.0);
 }

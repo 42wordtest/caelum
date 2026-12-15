@@ -86,6 +86,10 @@ fn tracking_records_codex_antigravity_and_boat_native_turns() {
         }),
         &conv,
     );
+    let live = tracking.snapshot(1_700_000_003_000).unwrap();
+    assert_eq!(live.duration_ms, 3000);
+    assert_eq!(live.output, Some(500));
+    assert!(live.cost_usd.unwrap() > 0.);
     let record = tracking
         .event(
             &scope,
@@ -98,6 +102,9 @@ fn tracking_records_codex_antigravity_and_boat_native_turns() {
         .unwrap();
     assert_eq!(record.provider, StatsProvider::Codex);
     assert_eq!(record.duration, 4200);
+    let finished = tracking.snapshot(1_700_000_010_000).unwrap();
+    assert_eq!(finished.duration_ms, record.duration);
+    assert_eq!(finished.cost_usd, live.cost_usd);
     assert_eq!(record.meter.input, 800);
     assert_eq!(record.meter.read, 200);
     assert_eq!(record.meter.output, 500);

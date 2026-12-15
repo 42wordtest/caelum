@@ -415,3 +415,80 @@ fn vm_codex_permissions_picker_updates_session_defaults_and_commands_only_on_vms
     };
     assert_eq!(options.permissions, Some(CodexPermissions::FullAccess));
 }
+
+#[test]
+fn vm_codex_auto_approve_button_approves_current_and_subsequent_turn_requests() {
+    use caelum_core::application::{CodexPermissions, Event};
+    use caelum_protocol::{ApprovalDecision, ApprovalPrompt};
+
+    let mut rt = design_runtime("", (800., 620.));
+    rt.update(|s, _| crate::remote::scene(s, "native-connected"));
+    advance(&mut rt, 0.2);
+    let slot = live(&rt.state).app.selected.unwrap();
+    let project = live(&rt.state).app.sessions[slot].scope.project.clone();
+    let session_id = live(&rt.state).app.sessions[slot]
+        .remote_id
+        .clone()
+        .expect("connected native VM session has remote_id");
+
+    let first = ApprovalPrompt {
+        provider: "codex".into(),
+        project_path: project.clone(),
+        session_id: Some(session_id.clone()),
+        request_id: "vm-req-1".into(),
+        attempt: "vm-attempt-1".into(),
+        summary: "Codex requests approval to run a command".into(),
+        description: "Command: cargo build".into(),
+        repeatable: None,
+    };
+    rt.update(|s, _| {
+        let app = &mut live_mut(s).app;
+        let _ = app.commands();
+        app.apply(Event::Approvals(vec![first.clone()]));
+    });
+    advance(&mut rt, 0.2);
+
+    assert!(rt.find("auto-approve-vm-vm-req-1").is_some());
+    assert!(rt.find("allow-similar-vm-req-1").is_none());
+
+    click(&mut rt, "auto-approve-vm-vm-req-1");
+    advance(&mut rt, 0.2);
+
+    assert_eq!(
+        live(&rt.state).app.sessions[slot].options.permissions,
+        Some(CodexPermissions::AutoWorkspace)
+    );
+    assert!(rt.find("session-vm-permissions").is_some());
+    let commands = live_mut(&mut rt.state).app.commands();
+    assert!(
+        commands.iter().any(|(_, c)| matches!(
+            c,
+            Command::Approve(p, ApprovalDecision::AllowOnce) if p.request_id == "vm-req-1"
+        )),
+        "expected immediate approval for pending VM request, got {commands:?}"
+    );
+
+    let second = ApprovalPrompt {
+        request_id: "vm-req-2".into(),
+        attempt: "vm-attempt-2".into(),
+        description: "Command: rm -rf target/tmp".into(),
+        ..first
+    };
+    rt.update(|s, _| {
+        live_mut(s)
+            .app
+            .apply(Event::Approvals(vec![second.clone()]));
+    });
+    let commands = live_mut(&mut rt.state).app.commands();
+    assert!(
+        commands.iter().any(|(_, c)| matches!(
+            c,
+            Command::Approve(p, ApprovalDecision::AllowOnce) if p.request_id == "vm-req-2"
+        )),
+        "expected automatic approval for subsequent in-flight VM request, got {commands:?}"
+    );
+
+    click(&mut rt, "session-vm-permissions");
+    advance(&mut rt, 0.1);
+    assert!(rt.find("permission-full-access").is_some());
+}

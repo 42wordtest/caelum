@@ -27,6 +27,9 @@ impl Services {
         let reply = match reply {
             Ok(reply) => reply,
             Err(error) => {
+                if matches!(task, Task::SwitchBranch { .. }) {
+                    self.branch_error_deadlines.insert(task.slot(), None);
+                }
                 self.requests
                     .insert(task.slot(), requests::Slot::Failed(error.clone()));
                 if let Some((url, _)) = task.review() {
@@ -41,13 +44,15 @@ impl Services {
                         self.revision += 1;
                     }
                 } else if let Task::File { project, path } = task {
-                    // Text and SVG previews report the error in their own tab, too.
-                    if self
-                        .checkouts
-                        .get_mut(project)
-                        .and_then(|c| c.files.remove(path))
-                        .is_some()
-                    {
+                    let mut removed = self
+                        .images
+                        .remove(&(project.clone(), path.clone()))
+                        .is_some();
+                    if let Some(c) = self.checkouts.get_mut(project) {
+                        removed |= c.files.remove(path).is_some();
+                        removed |= c.binaries.remove(path).is_some();
+                    }
+                    if removed {
                         self.revision += 1;
                     }
                 } else if matches!(task, Task::ProjectConfig { .. }) {
@@ -90,8 +95,16 @@ impl Services {
                     .shell_output
                     .insert((session.clone(), id.clone()), output);
             }
-            (Task::Image { project, source }, TaskReply::Image(data)) => {
+            (Task::Image { project, source }, TaskReply::Image(data))
+            | (
+                Task::File {
+                    project,
+                    path: source,
+                },
+                TaskReply::Image(data) | TaskReply::PdfPage(data),
+            ) => {
                 let key = (project.clone(), source.clone());
+                checkout.binaries.remove(source);
                 self.images.remove(&key);
                 while self.images.len() >= 24
                     || self.images.values().map(String::len).sum::<usize>() + data.len()
@@ -138,7 +151,13 @@ impl Services {
                 checkout.directory_revision = self.revision;
             }
             (Task::File { path, .. }, TaskReply::File(file)) => {
+                checkout.binaries.remove(path);
                 checkout.files.insert(path.clone(), file);
+            }
+            (Task::File { project, path }, TaskReply::Binary { size, prefix }) => {
+                checkout.files.remove(path);
+                self.images.remove(&(project.clone(), path.clone()));
+                checkout.binaries.insert(path.clone(), (size, prefix));
             }
             (Task::Search { query, mode, .. }, TaskReply::Search(results)) => {
                 checkout.search = Some(results);

@@ -8,18 +8,23 @@ such as GTK, GNOME or KDE. Notifications use `org.freedesktop.Notifications`.
 
 ## Install and update
 
-Download the matching AppImage and `SHA256SUMS` from the
-[GitHub release](https://github.com/caelurium/caelum/releases). For example,
-substituting the downloaded version:
+Run `uname -m` to find your architecture (`x86_64` or `aarch64`). Download
+the matching AppImage and `SHA256SUMS` from the [latest release](https://github.com/caelurium/caelum/releases/latest)
+into an empty folder. Open a terminal there and verify the download:
 
 ```sh
-VERSION=v1.2.3 # Replace with the downloaded release tag.
 sha256sum --ignore-missing -c SHA256SUMS
-chmod +x "Caelum-${VERSION}-x86_64.AppImage"
-"./Caelum-${VERSION}-x86_64.AppImage" --install
 ```
 
-Use `aarch64` on ARM64. `--install` copies the app to
+Check that the AppImage filename is followed by `OK` before continuing.
+With only that one AppImage in the folder, run:
+
+```sh
+chmod +x Caelum-*-"$(uname -m)".AppImage
+./Caelum-*-"$(uname -m)".AppImage --install
+```
+
+`--install` copies the app to
 `${XDG_DATA_HOME:-$HOME/.local/share}/caelum/Caelum.AppImage`, installs its icon and
 application-menu entry, and registers `caelum://` project links for your user.
 It requires `xdg-mime` (the `xdg-utils` package) and `update-desktop-database`
@@ -30,7 +35,7 @@ re-run `--install` with a newer download. See [updates and recovery](updates.md)
 The AppImage can also launch directly. If FUSE is unavailable, use:
 
 ```sh
-"./Caelum-${VERSION}-x86_64.AppImage" --appimage-extract-and-run
+./Caelum-*-"$(uname -m)".AppImage --appimage-extract-and-run
 ```
 
 Add `--install` to that command to install without FUSE. To launch an installed

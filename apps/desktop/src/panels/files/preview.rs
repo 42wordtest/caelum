@@ -25,7 +25,10 @@ pub(super) fn selected(s: &Workspace, k: &Kit, project: &str, path: &str) -> El 
     if let Some(error) = services.error(&task) {
         return unavailable(s, k, project, path, error);
     }
-    let body = if matches!(task, Task::Image { .. }) {
+    if let Some((size, bytes)) = services.checkouts[project].binaries.get(path) {
+        return binary(s, k, project, path, *size, bytes);
+    }
+    let body = if task.visual_preview() {
         if let Some(data) = services.images.get(&owner) {
             return image(s, k, project, path, media::Source::Data(data));
         }
@@ -50,6 +53,61 @@ pub(super) fn selected(s: &Workspace, k: &Kit, project: &str, path: &str) -> El 
     } else {
         ui::skeleton("Loading preview", 4, k)
     };
+    pending(s, k, project, body)
+}
+
+fn binary(s: &Workspace, k: &Kit, project: &str, path: &str, size: u64, bytes: &[u8]) -> El {
+    use std::fmt::Write;
+    let mut dump = String::new();
+    for (i, chunk) in bytes.chunks(8).enumerate() {
+        let _ = write!(dump, "{:04x}  ", i * 8);
+        for byte in chunk {
+            let _ = write!(dump, "{byte:02x} ");
+        }
+        dump.push('\n');
+    }
+    let summary = if size > bytes.len() as u64 {
+        format!("First {} of {size} bytes", bytes.len())
+    } else {
+        format!("Binary · {size} bytes")
+    };
+    let task = Task::file_preview(project, path);
+    let body = col()
+        .w_full()
+        .grow(1.)
+        .min_h(0.)
+        .child(
+            row()
+                .w_full()
+                .center_y()
+                .px(8.)
+                .child(ui::caption(summary, k).grow(1.))
+                .child(
+                    quiet_button(&ui::REFRESH, "Refresh preview")
+                        .disabled(live(s).app.services.busy(&task))
+                        .on_press(move |s: &mut Workspace| live_mut(s).app.task(task.clone()))
+                        .build(k)
+                        .key("refresh-file-preview"),
+                ),
+        )
+        .child(
+            col()
+                .key(code_view::source_key(project, path))
+                .w_full()
+                .grow(1.)
+                .min_h(0.)
+                .scroll(ScrollSpec {
+                    stick_bottom: false,
+                })
+                .child(
+                    ui::metadata(dump, k)
+                        .color(k.c.text_base)
+                        .selectable(true)
+                        .wrap()
+                        .padding(8.)
+                        .key("binary-preview"),
+                ),
+        );
     pending(s, k, project, body)
 }
 
@@ -219,12 +277,16 @@ fn document(
                 )
                 .child(
                     quiet_button(&glyphs::CHEVRON_UP, "Previous match")
-                        .on_press_tx(|s: &mut Workspace, tx| super::find_next(s, true, tx))
+                        .on_press(|s: &mut Workspace, tx: &mut rune::Tx| {
+                            super::find_next(s, true, tx)
+                        })
                         .build(k),
                 )
                 .child(
                     quiet_button(&glyphs::CHEVRON_DOWN, "Next match")
-                        .on_press_tx(|s: &mut Workspace, tx| super::find_next(s, false, tx))
+                        .on_press(|s: &mut Workspace, tx: &mut rune::Tx| {
+                            super::find_next(s, false, tx)
+                        })
                         .build(k),
                 ),
         );
@@ -255,7 +317,8 @@ fn actions(s: &Workspace, k: &Kit, project: &str, path: &str, media_actions: Opt
         .is_some_and(|selection| selection.project == project && selection.path == path);
     let owner = (project.to_owned(), path.to_owned());
     let refresh = Task::file_preview(project, path);
-    let raster = matches!(refresh, Task::Image { .. });
+    let pdf = refresh.pdf_preview();
+    let raster = refresh.visual_preview();
     let checkout = &live(s).app.services.checkouts[project];
     let single = checkout.tabs.len() == 1;
     let label = if has_selection {
@@ -325,7 +388,11 @@ fn actions(s: &Workspace, k: &Kit, project: &str, path: &str, media_actions: Opt
         .gap(4.0)
         .center_y()
         .children(single.then(|| super::tabs(s, k, project, checkout).grow(1.)))
-        .child(add.key("attach-preview"))
+        .child(if pdf {
+            ui::caption("Page 1", k)
+        } else {
+            add.key("attach-preview")
+        })
         .children((!single).then(|| rune::el().grow(1.0)))
         .child(
             quiet_button(&ui::REFRESH, "Refresh preview")

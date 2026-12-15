@@ -247,12 +247,12 @@ impl Workspace {
         }
         checkout.selected_file = Some(path.clone());
         let task = Task::file_preview(&project, &path);
-        let needs_read = match task {
-            Task::Image { .. } => {
+        let needs_read = !checkout.binaries.contains_key(&path)
+            && if task.visual_preview() {
                 !self.services.images.contains_key(&(project, path)) && !self.services.busy(&task)
-            }
-            _ => !checkout.files.contains_key(&path),
-        };
+            } else {
+                !checkout.files.contains_key(&path)
+            };
         if needs_read {
             self.task(task);
         }
@@ -297,10 +297,10 @@ impl Workspace {
             return;
         }
         let refresh = self.refresh_after.remove(&task.slot());
-        if let Some(next @ Task::Image { .. }) = refresh {
+        if let Some(next) = refresh.as_ref().filter(|t| t.visual_preview()) {
             // An invalidated read cannot supply an attachable snapshot or a current error.
             self.services.finish_slot(&task, request);
-            self.task(next);
+            self.task(next.clone());
             return;
         }
         let result = result.and_then(|r| {

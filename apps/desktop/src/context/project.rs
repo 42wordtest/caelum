@@ -11,13 +11,8 @@ use rune_kit::glyphs;
 pub(crate) fn remote_checkout(el: El, id: String, origin: String) -> El {
     el.on_secondary_press(move |s: &mut Workspace, at, _| {
         let id = id.clone();
-        let personal = live(s)
-            .app
-            .remote
-            .saved
-            .checkouts
-            .get(&id)
-            .is_some_and(|c| c.ssh_machine_id().is_some());
+        let checkout = live(s).app.remote.saved.checkouts.get(&id);
+        let personal = checkout.is_some_and(|c| c.is_personal(&id));
         let mut menu = Menu::new()
             .item(Item::new("open", "Open session").icon(&ui::SERVER))
             .item(
@@ -33,6 +28,13 @@ pub(crate) fn remote_checkout(el: El, id: String, origin: String) -> El {
                 .enabled(live(s).app.can_open_vm_session(&id)),
             );
         if !personal {
+            if checkout.is_some_and(|c| c.opencode_runner) {
+                menu = menu.item(
+                    Item::new("chatgpt", "ChatGPT sign-in on VM…")
+                        .icon(&ui::SERVER)
+                        .enabled(live(s).app.can_open_vm_session(&id)),
+                );
+            }
             menu = menu.separator().item(
                 Item::new(
                     "remove",
@@ -58,6 +60,7 @@ pub(crate) fn remote_checkout(el: El, id: String, origin: String) -> El {
         show(s, at, origin.clone(), menu, move |s, pick, _| match pick {
             "open" => crate::remote::select(s, &id),
             "new" => crate::remote::new_session(s, &id),
+            "chatgpt" => crate::remote::login::open_for(s, &id),
             "remove" => crate::remote::request_removal(s, &id),
             _ => {}
         });

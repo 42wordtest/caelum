@@ -1,0 +1,17 @@
+[cache]
+sccache = true
+
+[[artifacts]]
+command = ["make", "cli"]
+paths = ["target/debug/caelum"]
+
+[[artifacts]]
+command = ["make", "app"]
+paths = ["target/aarch64-apple-darwin/release/bundle/macos/Caelum.app"]
+
+[[artifacts]]
+command = ["make", "build"]
+paths = [
+    "target/debug/caelum",
+    "target/aarch64-apple-darwin/release/bundle/macos/Caelum.app",
+]

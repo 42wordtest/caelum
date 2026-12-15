@@ -111,6 +111,8 @@ struct ParkedDocks {
 }
 
 pub struct Workspace {
+    pub(crate) monitor: crate::monitor::State,
+    pub(crate) performance: crate::performance::Monitor,
     pub handle: Option<rune::AppHandle<Self>>,
     pub live: Option<crate::live::Live>,
     pub sample: Sample,
@@ -144,6 +146,8 @@ impl Workspace {
         let sidebar = PaneState::new(312.0).range(200.0, 360.0);
         Self {
             handle: None,
+            performance: Default::default(),
+            monitor: Default::default(),
             live: None,
             sample,
             sessions: vec![first, second],
@@ -302,6 +306,7 @@ pub fn poll(s: &mut Workspace, now: f64, tx: &mut Tx) -> bool {
     // Overview and PR review start with the full canvas. Reopening or resizing
     // a dock there is independent of the thread's layout.
     let mut docks_changed = false;
+    let perf_changed = crate::monitor::poll(s, now, tx);
     if let Some(l) = &mut s.live {
         if l.dedicated_workspace() {
             if s.parked_docks.is_none() {
@@ -343,6 +348,11 @@ pub fn poll(s: &mut Workspace, now: f64, tx: &mut Tx) -> bool {
         }
         crate::remote::native::ensure_terminal(live);
         let mut changed = live.poll(tx);
+        let (expired, next) = live.app.services.expire_branch_errors(now);
+        changed |= expired;
+        if let Some(seconds) = next {
+            tx.wake_after(Duration::from_secs_f64(seconds));
+        }
         if !live.app.window_background {
             changed |= live.subagents.tick(tick, tx);
         }
@@ -367,7 +377,11 @@ pub fn poll(s: &mut Workspace, now: f64, tx: &mut Tx) -> bool {
             crate::remote::enter_new(s);
             return true;
         }
-        return feedback_expired || crate::context::sync(live, tx) || changed || docks_changed;
+        return feedback_expired
+            || crate::context::sync(live, tx)
+            || changed
+            || docks_changed
+            || perf_changed;
     }
     let mut changed = feedback_expired;
     for session in &mut s.sessions {

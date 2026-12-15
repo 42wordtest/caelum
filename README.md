@@ -1,29 +1,48 @@
 # Caelum
 
-An AI coding workspace for Apple Silicon Macs and Linux, with a native Rune desktop app and standalone Rust CLI. Work with project-scoped **Codex** and **OpenCode** sessions, browse files, review changes and manage GitHub pull requests in one place.
-
-- Native Codex and OpenCode sessions on Boat VMs or your own SSH machines.
-- Independent session drafts, streamed responses, tool activity and restored history.
-- Project and worktree navigation with remembered sessions and live Git status.
-- File search, read-only previews and file/selection attachments.
-- Pull-request reviews, checks, branch updates and merging through GitHub CLI.
-- Local themes, model favourites and provider defaults.
+Caelum is a desktop app for working with coding agents on Apple Silicon Macs
+and Linux. Open a folder, ask an agent about the code, and review its changes
+alongside the conversation. You can keep separate chats for different projects
+and Git worktrees.
 
 ## Get started
 
-[Download a release](https://github.com/caelurium/caelum/releases), then configure [Codex](docs/codex.md) or [OpenCode](docs/opencode.md). Open a project and send your first message.
+### 1. Install the desktop app
 
-Installed macOS apps and Linux AppImages can [download and install updates](docs/updates.md) from **Settings → About**.
+Choose the installer for your computer from the [latest release](https://github.com/caelurium/caelum/releases/latest).
+The separate `caelum-cli` archive is optional.
 
-For Linux AppImage installation and runtime requirements, see the [Linux guide](docs/linux.md).
+| Computer | Filename ends in | Install |
+| --- | --- | --- |
+| Apple Silicon Mac (macOS 13+) | `aarch64.dmg` | Open the disk image, drag **Caelum.app** into **Applications**, then launch it from there. |
+| Linux (Intel or AMD) | `x86_64.AppImage` | Follow the [Linux installation steps](docs/linux.md#install-and-update). |
+| Linux (ARM64) | `aarch64.AppImage` | Follow the [Linux installation steps](docs/linux.md#install-and-update). |
 
-For local development, install Rust 1.95.0 and the [platform prerequisites](docs/development.md), then run:
+The macOS app is ad-hoc signed and not notarized. If macOS blocks the first
+launch, see [Apple’s instructions for opening an app you trust](https://support.apple.com/en-us/102445).
 
-```sh
-make dev
-```
+### 2. Set up a local agent
 
-The repository also provides a `nix develop` shell. See [development setup](docs/development.md) for build commands and [contributing](docs/contributing.md) for checks.
+Caelum uses tools installed on your computer. You only need one:
+
+- [Codex](docs/codex.md#setup) — install the Codex CLI, then run `codex login` in a terminal.
+- [OpenCode](docs/opencode.md#setup) — install the OpenCode **v2 CLI**, run `opencode`, then enter `/connect` in OpenCode to connect a model provider.
+- **Antigravity** — if you already use the Antigravity CLI, make sure `agy` is on your `PATH`.
+
+If your agent already works in a terminal, try it in Caelum. You don’t need
+the Caelum CLI, Rust, or GitHub CLI to start a local chat.
+
+### 3. Ask about a project
+
+1. On **Home**, press **⌘O** on macOS or **Ctrl+O** on Linux. Choose a folder containing code.
+2. Check that the folder name appears above the message field. In the toolbar, choose your agent if you have more than one installed.
+3. Try asking “Where does this project start, and how do I run its tests? Don’t change any files.” Press **Enter**.
+
+The conversation appears in the sidebar. If you don’t get a reply, see
+[first-session troubleshooting](docs/desktop.md#first-session-troubleshooting).
+
+For updates, open [Settings → About](docs/updates.md). To build Caelum from
+source, see [Development](docs/development.md).
 
 ## Documentation
 

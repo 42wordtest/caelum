@@ -7,7 +7,25 @@ use caelum_protocol::StatsProvider;
 use serde_json::Value;
 
 #[derive(Default)]
-pub(crate) struct Tracking(Option<Active>);
+pub(crate) struct Tracking(Option<Active>, Option<TurnUsage>);
+
+/// Numeric snapshot of the current or most recently metered turn in this process.
+#[derive(Clone, Copy)]
+pub struct TurnUsage {
+    pub duration_ms: u64,
+    pub output: Option<u64>,
+    pub cost_usd: Option<f64>,
+}
+
+impl TurnUsage {
+    fn new(duration_ms: u64, meter: Option<&Meter>, model: &str) -> Self {
+        Self {
+            duration_ms,
+            output: meter.map(|m| m.output),
+            cost_usd: meter.and_then(|m| m.cost.or_else(|| m.price(model))),
+        }
+    }
+}
 
 struct Active {
     id: String,
@@ -18,6 +36,19 @@ struct Active {
 }
 
 impl Tracking {
+    pub(crate) fn snapshot(&self, now: u64) -> Option<TurnUsage> {
+        self.0
+            .as_ref()
+            .map(|active| {
+                TurnUsage::new(
+                    now.saturating_sub(active.started),
+                    active.meter.as_ref(),
+                    &active.model,
+                )
+            })
+            .or(self.1)
+    }
+
     pub(crate) fn event(
         &mut self,
         scope: &Scope,
@@ -123,6 +154,14 @@ impl Tracking {
                         session.into(),
                     )
                 };
+                let duration = v["turn"]["durationMs"]
+                    .as_u64()
+                    .unwrap_or_else(|| timestamp.saturating_sub(active.started));
+                self.1 = Some(TurnUsage::new(
+                    duration,
+                    (!estimated).then_some(&meter),
+                    &active.model,
+                ));
                 return Some(Record {
                     project: scope.project.clone(),
                     provider,
@@ -130,9 +169,7 @@ impl Tracking {
                     turn: active.id,
                     model: active.model,
                     timestamp,
-                    duration: v["turn"]["durationMs"]
-                        .as_u64()
-                        .unwrap_or_else(|| timestamp.saturating_sub(active.started)),
+                    duration,
                     meter,
                     estimated,
                 });

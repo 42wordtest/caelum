@@ -208,8 +208,7 @@ pub(super) async fn open(target: &NativeTarget, parent_store: &Path) -> Result<T
     };
     let authenticate = async {
         tokio::time::timeout(Duration::from_secs(60), async {
-            let key = credentials::read().await?;
-            Boat::authenticate(boat_sdk::Client::new(key.0.trim()).map_err(api)?).await
+            credentials::saved().await.map(|session| session.boat)
         })
         .await
         .map_err(|_| "Boat timed out verifying the account for SSH.".to_owned())?

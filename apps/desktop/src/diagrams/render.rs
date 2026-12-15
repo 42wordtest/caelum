@@ -338,10 +338,18 @@ fn rasterize(tree: &usvg::Tree, raster: Raster, palette: Palette) -> Option<Vec<
 }
 
 fn image(raster: (u32, u32), rgba: Vec<u8>) -> Option<Image> {
-    let cache = ImageCache::new(Arc::new(|| {}));
+    let (send, ready) = std::sync::mpsc::channel();
+    let cache = ImageCache::new(Arc::new(move || {
+        let _ = send.send(());
+    }));
     let image = cache.rgba(raster.0, raster.1, rgba);
     image.wait().ok()?;
-    Some(image)
+    // Without a GPU uploader Rune can publish decoded pixels just before
+    // marking the image ready. Wait for the worker's completion notification.
+    if !image.is_ready() {
+        ready.recv_timeout(std::time::Duration::from_secs(5)).ok()?;
+    }
+    image.is_ready().then_some(image)
 }
 
 fn bounded(source: &str) -> Option<GraphFamily> {

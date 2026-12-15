@@ -124,9 +124,20 @@ fn long_project_names_leave_room_for_the_sidebar_actions_at_minimum_width() {
 #[test]
 fn session_hover_swaps_the_age_for_actions_without_covering_the_title_or_pr() {
     let mut rt = design_runtime("session-feed", (800., 620.));
+    rt.check_live_only(false);
     let (x, y) = rt.find("live-session-1").unwrap();
+    let commits = rt.stats.commits;
     rt.pointer_move(x, y);
-    advance(&mut rt, 1.);
+    advance(&mut rt, 0.1);
+    assert_eq!(
+        rt.stats.commits, commits,
+        "entering the feed only freezes its order"
+    );
+    rt.pointer_move(700., 500.);
+    advance(&mut rt, 0.1);
+    assert_eq!(rt.stats.commits, commits, "no activity to reorder on exit");
+    rt.pointer_move(x, y);
+    advance(&mut rt, 0.9);
     assert!(rt.help_tooltip().unwrap().0.contains("Codex"));
 
     rt.update(|s, _| s.sidebar.set_width(200.));
@@ -608,6 +619,31 @@ fn feed_filters_and_scope_keep_session_identity_drafts_and_saved_preferences() {
     }
 }
 
+fn mounted_sessions(rt: &Runtime<Workspace>) -> usize {
+    rt.elements()
+        .iter()
+        .filter(|e| {
+            !e.exiting
+                && e.key
+                    .as_ref()
+                    .is_some_and(|k| k.starts_with("live-session-"))
+        })
+        .count()
+}
+
+#[test]
+fn searching_thousands_of_sessions_keeps_a_small_window_of_results() {
+    let mut rt = design_runtime("session-feed-many", (800., 620.));
+    click(&mut rt, "search-sessions");
+    fill(&mut rt, "session-search", "Historical");
+    advance(&mut rt, 0.4);
+    let mounted = mounted_sessions(&rt);
+    assert!(
+        (1..20).contains(&mounted),
+        "mounted {mounted} search results"
+    );
+}
+
 #[test]
 fn thousands_of_sessions_mount_only_a_window_and_keyboard_reaches_later_rows() {
     let mut rt = design_runtime("session-feed-many", (800.0, 620.0));
@@ -622,18 +658,13 @@ fn thousands_of_sessions_mount_only_a_window_and_keyboard_reaches_later_rows() {
         }
     });
     advance(&mut rt, 0.3);
-    let mounted = rt
-        .elements()
-        .iter()
-        .filter(|e| {
-            !e.exiting
-                && e.key
-                    .as_ref()
-                    .is_some_and(|k| k.starts_with("live-session-"))
-        })
-        .count();
-    assert!(mounted < 40, "mounted {mounted} session rows");
+    let mounted = mounted_sessions(&rt);
     let app = &rt.state.live.as_ref().unwrap().app;
+    // Each project has its own virtual window, including offscreen sections.
+    assert!(
+        mounted <= 10 * app.projects.len(),
+        "mounted {mounted} session rows"
+    );
     let mut order = app.session_feed(None, "", false);
     let first_project = &app.sessions[order[0]].scope.project;
     order.retain(|&i| app.sessions[i].scope.project == *first_project);

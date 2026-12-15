@@ -33,6 +33,7 @@ enum Replay {
 
 #[derive(Default)]
 pub struct State {
+    pub(super) capture: Option<diagnostics::Capture>,
     pending: RefCell<Vec<Pending>>,
     navigation: Cell<u64>,
     replay: Cell<Replay>,
@@ -119,6 +120,74 @@ pub fn edit(live: &Live) {
         .flatten();
     live.latency
         .track(live.latency.begin("edit"), target, false);
+}
+
+fn finish_replay(handle: rune::AppHandle<Workspace>) {
+    // Native quit can exit the process before the launch stack unwinds.
+    // Flush the trace after all queued workload updates, before requesting quit.
+    handle.update(|state, tx| {
+        drop(crate::live::live_mut(state).latency.capture.take());
+        tx.quit();
+    });
+}
+
+pub fn presentation(event: &rune::FrameObservation<'_>) {
+    match event {
+        rune::FrameObservation::Encoded(frame) if frame.outcome() == rune::FrameOutcome::Drawn => {
+            if let Some(mark) = diagnostics::mark("display", "submission", frame.seq(), 0) {
+                if let Some(target) = frame.presents_at() {
+                    if let Some(lead) = target.checked_duration_since(frame.at()) {
+                        mark.record("lead", lead.as_micros() as u64);
+                    } else {
+                        mark.record("overdue", (frame.at() - target).as_micros() as u64);
+                    }
+                }
+                if let Some(end) = frame.present_returned() {
+                    mark.record(
+                        "present_call",
+                        end.saturating_duration_since(frame.at()).as_micros() as u64,
+                    );
+                }
+                if let Some(us) = frame.gpu_stats().and_then(|gpu| gpu.gpu_us) {
+                    mark.record("gpu", us.into());
+                }
+            }
+            if let Some(gpu) = frame.gpu_stats()
+                && let Some(mark) = diagnostics::mark("display", "damage", frame.seq(), 0)
+            {
+                mark.record(gpu.whole_why.unwrap_or("partial"), gpu.damage_pct.into());
+            }
+        }
+        rune::FrameObservation::GpuTime(sample) => {
+            if let Some(mark) = diagnostics::mark("display", "submission", sample.seq, 0) {
+                mark.record("gpu", sample.gpu_us.into());
+            }
+        }
+        rune::FrameObservation::PresentedTime(p) => {
+            if let Some(mark) = diagnostics::mark("display", "presented", p.seq, 0) {
+                if let Some(dt) = p.present_dt_us {
+                    mark.record("interval", dt.into());
+                }
+                if let Some(lag) = p.target_lag_us {
+                    mark.record(
+                        if lag < 0 { "early" } else { "late" },
+                        lag.unsigned_abs().into(),
+                    );
+                }
+            }
+        }
+        rune::FrameObservation::GateSkip(reason) => {
+            if let Some(mark) = diagnostics::next("display", "gate", 0) {
+                mark.record(reason.as_str(), 1);
+            }
+        }
+        rune::FrameObservation::GpuMeta(gpu) => {
+            if let Some(mark) = diagnostics::next("display", "surface", 0) {
+                mark.record(gpu.present_mode, gpu.frame_latency.into());
+            }
+        }
+        _ => {}
+    }
 }
 
 pub fn encoded(frame: &rune::FrameEncoded) {

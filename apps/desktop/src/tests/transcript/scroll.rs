@@ -18,6 +18,16 @@ fn runtime() -> Runtime<Workspace> {
 fn transcript_scrollback_profile() {
     for streaming in [false, true] {
         let mut rt = runtime();
+        if std::env::var_os("CAELUM_PROFILE_MONITOR").is_some() {
+            rt.update(|s, tx| {
+                crate::monitor::toggle(
+                    s,
+                    Some(caelum_core::application::MonitorKind::Performance),
+                    tx,
+                )
+            });
+            advance(&mut rt, 0.3);
+        }
 
         let [left, top, _, height] = element(&rt, "live-transcript-0").rect;
         let (x, y) = (left + 2.0, top + height / 2.0);

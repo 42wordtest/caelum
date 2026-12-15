@@ -162,7 +162,7 @@ impl Access {
         .await
     }
 
-    async fn bytes(&self, path: &str, limit: u64) -> Result<(Vec<u8>, u64), String> {
+    pub(super) async fn bytes(&self, path: &str, limit: u64) -> Result<(Vec<u8>, u64), String> {
         self.bounded(Duration::from_secs(20), async {
             files::validate_relative_path(path).map_err(error)?;
             let (_child, s) = self.sftp().await?;

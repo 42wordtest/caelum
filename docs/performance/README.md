@@ -18,6 +18,50 @@ Retained transcript row identities: [transcript row-key reuse](transcript-keys.m
 Native text-shaping attribution and optimization: [system-font layout](native-text-layout.md).
 Long-session scrolling and visible-row invalidation: [scrollback](scrollback.md).
 
+## Live desktop monitor
+
+Run **Toggle performance monitor** from the command palette. Pause to hold
+the plots, reset to clear the window, or copy a numeric summary. The monitor
+doesn't capture session content. Closing it drops the frame history and stops
+the process sampler. An already scheduled wake may still fire once.
+
+- FPS counts drawn frames in the last second, including monitor updates.
+  Percentiles cover the last 600 drawn frames. Each bar retains the maximum
+  CPU work in its bucket. Idle gaps and presentation waits aren't frame work.
+- The horizontal line is the reported display budget. Update includes events,
+  view, layout and paint; encode measures CPU work submitting the frame.
+  The spike column shows both stages of the same slowest frame.
+- On macOS, check **GPU** to capture GPU timing, presentation intervals and
+  pacing events in the copied summary. Switching modes starts a new frame
+  history. Metal timestamp queries can reserve extra driver memory until
+  process exit, so leave this unchecked after a fresh launch for memory runs.
+  Full redraws are grouped by Rune's reason for the last second. For example,
+  `apple tbdr size` means the window texture exceeds the renderer's retention
+  limit. Traced scroll replays always collect detailed pacing data and report
+  `redraws` by reason (or `partial`) for each direction.
+- Submit-to-target time is negative when submission missed the target.
+  Lag rises and falls count changes of at least half a refresh between
+  consecutive draws with presentation timing. Matched drains compare the
+  draws immediately before and after a drain. GPU work measures execution,
+  excluding queue waits. GPU margin is submit-to-target time minus GPU
+  work, so the under-1-ms count includes negative margins.
+  Replay `present_call` measures CPU time from
+  submission until present returns, not time to scanout.
+- CPU and resident memory cover the desktop process, sampled once a second
+  for up to 60 readings. CPU is relative to one core and can exceed 100%.
+  RSS bars show change above the minimum. A dash means unavailable. On macOS,
+  use `vmmap -summary PID` for physical footprint including unmapped graphics
+  allocations, which are not part of RSS.
+
+For a repeatable example, open the monitor during the 1,000-turn scroll
+workload. A macOS headless run at 1280×1000, scale 1, scrolling 16,000 points
+out and back over five seconds, showed 5.4 ms median work, 11.9 ms peak
+and RSS moving from a minimum of 84.8 to 89.1 MiB. Headless FPS follows
+the scripted frame rate. To compare the UI cost alone, run the
+`transcript_scrollback_profile` command in [scrollback](scrollback.md)
+with and without `CAELUM_PROFILE_MONITOR=1`. That runtime-only profile
+doesn't submit GPU frames or invoke the encoded-frame callback.
+
 ## Synthetic native frame measurement
 
 ```sh
@@ -162,7 +206,7 @@ changed focus key is copied into application state.
 
 Upstream Rune added `Runtime::presented_focus_key()` in
 [Rune #1976](https://github.com/anomalyco/rune/pull/1976) (resolving
-[Rune #833](https://github.com/anomalyco/rune/issues/833)). Caelum now pins
+[Rune #833](https://github.com/anomalyco/rune/issues/833)). Caelum first adopted it from
 upstream `anomalyco/rune` at `9396dcb898b906c9b542fa28e728738f882cdfd7`
 (closing [Caelum #167](https://github.com/caelurium/caelum/issues/167)). The
 before/after numbers below are from the original `e5e9ea9a` measurement pass.

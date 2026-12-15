@@ -33,7 +33,7 @@ jobs:
       - uses: dtolnay/rust-toolchain@master
         if: ${{ matrix.language == 'rust' }}
         with:
-          toolchain: '1.95.0'
+          toolchain: '1.99.1'
       - name: Set persistent Rust extractor output
         if: ${{ matrix.language == 'rust' }}
         run: echo "CODEQL_EXTRACTOR_RUST_OPTION_CARGO_TARGET_DIR=$RUNNER_TEMP/codeql-cargo-target" >> "$GITHUB_ENV"

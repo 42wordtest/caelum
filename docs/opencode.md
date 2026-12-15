@@ -1,8 +1,21 @@
 # OpenCode provider
 
+## Setup
+
+1. Install the [OpenCode v2 CLI](https://opencode.ai/docs/#cli). Run `opencode --version` in a terminal and check that the version starts with `2.`.
+2. Run `opencode`. In its terminal interface, enter `/connect`, choose a model provider and follow the prompts. If you already have a working connection, reuse it.
+3. Send a short message in OpenCode to check that the model responds.
+4. [Open a project](desktop.md#start-a-session) in Caelum and choose **OpenCode** in the composer. Caelum connects automatically; you don’t need to run `opencode serve` yourself.
+
+If OpenCode works in a terminal but not in Caelum, see [first-session troubleshooting](desktop.md#first-session-troubleshooting).
+
+A [Boat runner](remote-machines.md#prepare-an-opencode-runner) needs its own **Sign in on VM…** step. For [personal SSH machines](remote-machines.md#opencode-on-a-personal-machine), install OpenCode and sign in on the host.
+
+## Connections and sessions
+
 Caelum integrates with the local OpenCode v2 server API and `/api/event` SSE stream. It attaches to a healthy registered background service so sessions running in other OpenCode clients update live. If no healthy service is available, it starts an owned `opencode serve` process per project, bound to `127.0.0.1` on an available local port.
 
-On a [personal SSH machine](remote-machines.md#opencode-on-a-personal-machine), Caelum reuses or starts the SSH user’s shared OpenCode v2 service. Install OpenCode and sign in on that machine. Caelum connects over SSH and leaves the service running when you disconnect.
+On a personal SSH machine, Caelum reuses or starts the SSH user’s shared OpenCode v2 service and leaves it running when you disconnect.
 
 Session operations validate the current session ID and checkout from fresh
 metadata. Activity is fetched separately for history, resume, session lists and
@@ -19,7 +32,7 @@ history and reading position. In-flight local operations finish with their
 original owner; old-checkout read results are discarded. Desktop-held queued
 prompts remain paused after a move. If the session moved to a different project,
 open its **exact destination directory** in Caelum and choose **Refresh sessions**
-beside **Sessions**. Caelum verifies the session ID and current directory with
+above the sidebar session list. Caelum verifies the session ID and current directory with
 OpenCode, then shows the original conversation under the destination project,
 even if the previous directory is gone. Moves between open projects also update
 from OpenCode’s live move event. If the conversation was archived, look for it
@@ -88,17 +101,13 @@ you were viewing a nested subagent.
 
 ![A child conversation expanded beneath its parent prompt](design/previews/rune-dark-subagent-peek-small.png)
 
-## Setup
-
-1. Install OpenCode and make `opencode` available on `PATH`. Finder launches also discover common Homebrew, Nix, user-local and Node-manager installations, including their runtime PATH.
-2. Configure and sign in to at least one provider in OpenCode. Caelum relies on OpenCode's existing provider configuration and credentials and does not copy or store them.
-3. Open a project in Caelum and select **OpenCode** in the new-session composer. Caelum connects when sessions are loaded or created.
+## Server authentication
 
 Service discovery reads `${XDG_STATE_HOME:-~/.local/state}/opencode/service.json`, verifies the loopback endpoint's readiness, PID, and version through `/api/info`, and uses the registered Basic authentication password when present. The shared service remains running when Caelum closes. An explicitly configured executable uses an owned server instead.
 
 OpenCode's managed v2 server always uses Basic authentication: when `OPENCODE_SERVER_PASSWORD` is unset, the CLI generates a random password and prints it during startup. Caelum captures that startup password privately and authenticates using OpenCode's default `opencode` username. If `OPENCODE_SERVER_PASSWORD` is set for Caelum, the managed server inherits and reuses it instead. You do not need to configure a password manually. Authentication failures and HTTP/API errors appear in the relevant session or provider surface.
 
-### Code Mode
+## Code Mode
 
 OpenCode exposes [Code Mode](https://opencode.ai/docs/tools/#execute) through
 `execute`. Caelum's Orchestrator preset inherits that permission while denying

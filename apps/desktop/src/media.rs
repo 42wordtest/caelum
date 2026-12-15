@@ -21,6 +21,9 @@ use std::{
 
 const MAX_DECODED_ENTRIES: usize = 32;
 const MAX_DECODED_BYTES: usize = 64 * 1024 * 1024;
+// Allow a larger working set for visible images. After a view change, keep
+// only a small warm cache for scrolling back to recently seen content.
+pub(crate) const WARM_BYTES: usize = 12 * 1024 * 1024;
 const MAX_HASH_CACHE: usize = 64;
 pub(crate) const THUMBNAIL_WIDTH: f32 = 420.;
 
@@ -45,8 +48,24 @@ fn decoded_bytes(entry: &Option<Result<Image, String>>) -> usize {
     entry
         .as_ref()
         .and_then(|res| res.as_ref().ok())
-        .and_then(|img| img.size())
-        .map_or(0, |[w, h]| (w as usize) * (h as usize) * 4)
+        .map_or(0, Image::decoded_bytes)
+}
+
+fn trim_decoded(decoded: &mut Decoded, commit: u64, budget: usize) {
+    let mut bytes: usize = decoded.values().map(|(_, res)| decoded_bytes(res)).sum();
+    while bytes > budget {
+        let Some(id) = decoded
+            .iter()
+            .filter(|(_, (used, res))| commit.saturating_sub(*used) > 1 && decoded_bytes(res) > 0)
+            .min_by_key(|(_, (used, _))| *used)
+            .map(|(id, _)| *id)
+        else {
+            break;
+        };
+        if let Some((_, old)) = decoded.remove(&id) {
+            bytes = bytes.saturating_sub(decoded_bytes(&old));
+        }
+    }
 }
 
 pub struct State {
@@ -108,6 +127,9 @@ impl State {
     }
     pub fn poll(&self) -> bool {
         self.changed.swap(false, Ordering::AcqRel)
+    }
+    pub(crate) fn trim(&self, commit: u64) {
+        trim_decoded(&mut self.decoded.lock().unwrap(), commit, WARM_BYTES);
     }
     pub(crate) fn home_background(&self, id: &str, dark: bool) -> Image {
         self.cache.load(crate::home::backgrounds::bytes(id, dark))
@@ -220,8 +242,9 @@ pub(crate) fn review_image(
     let l = live(s);
     let image = if l.fixture {
         let image = l.media.image(data(s, project, source)?, true).ok()??;
+        // Headless fixtures can use decoded pixels before the ready wake.
         image.wait().ok()?;
-        image
+        return Some(image);
     } else {
         l.media
             .cached(
@@ -361,8 +384,7 @@ pub fn attachment_thumbnail(s: &Workspace, k: &Kit, attachment: &Attachment) -> 
     };
     if live(s).fixture {
         let _ = image.wait();
-    }
-    if !image.is_ready() {
+    } else if !image.is_ready() {
         return ui::caption("…", k)
             .label("Loading image preview")
             .size(22.0, 22.0);
@@ -436,8 +458,7 @@ impl Picture {
         };
         if l.fixture {
             let _ = image.wait();
-        }
-        if !image.is_ready() {
+        } else if !image.is_ready() {
             return Ok(None);
         }
         if let Some(error) = image.error() {
@@ -514,7 +535,7 @@ impl Picture {
                 )
                 .child(
                     copy_feedback::button(s, &key, "Copy diagram source")
-                        .on_press_tx(move |s, tx| {
+                        .on_press(move |s: &mut Workspace, tx: &mut rune::Tx| {
                             copy_feedback::text(s, tx, key.clone(), copy.to_string())
                         })
                         .build(k),
@@ -526,7 +547,7 @@ impl Picture {
         let image = self.image.clone();
         tools = tools.child(
             copy_feedback::button_with_icon(s, &copy_key, "Copy image", icon)
-                .on_press_tx(move |_: &mut Workspace, tx| {
+                .on_press(move |_: &mut Workspace, tx: &mut rune::Tx| {
                     copy_feedback::image(tx, copy_key.clone(), &image)
                 })
                 .build(k)
@@ -536,7 +557,7 @@ impl Picture {
             let picture = self.clone();
             tools = tools.child(
                 quiet_button(&ui::EXPAND, "Expand")
-                    .on_press(move |s| picture.expand(s, "media-expand".into()))
+                    .on_press(move |s: &mut Workspace| picture.expand(s, "media-expand".into()))
                     .build(k)
                     .key("media-expand"),
             );
@@ -707,6 +728,23 @@ impl Picture {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn trim_counts_materialized_mips_and_keeps_recent_and_pending_images() {
+        let cache = ImageCache::new(Arc::new(|| {}));
+        let mut decoded = Decoded::new();
+        for i in 1..=3 {
+            let image = cache.rgba(4, 4, vec![i; 64]);
+            image.wait().unwrap();
+            image.with_mip(1, |_, _, _| ()).unwrap();
+            decoded.insert(blake3::hash(&[i]), (u64::from(i), Some(Ok(image))));
+        }
+        decoded.insert(blake3::hash(&[0]), (0, None));
+        trim_decoded(&mut decoded, 3, 3 * 64);
+        assert!(!decoded.contains_key(&blake3::hash(&[1])));
+        trim_decoded(&mut decoded, 3, 0);
+        assert_eq!(decoded.len(), 3);
+    }
 
     #[test]
     fn image_decode_completion_wakes_loading_and_error_previews() {

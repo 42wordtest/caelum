@@ -166,7 +166,11 @@ a tab strip. Drag the handle above the preview to resize it or double-click to r
 [Images](previews/rune-dark-files-image.png) fit below the tabs. Copy and Expand
 sit beside Refresh, with zoom controls below the image even in a
 [narrow window](previews/rune-light-files-image-small.png). SVG files also
-offer a source view.
+offer a source view. Local image links can point outside the checkout.
+On macOS, Files previews the first page of PDFs up to 10 MiB. UTF-16 text
+with a byte-order mark opens as text. Other binary files show up to the
+first 1,024 bytes in hexadecimal. PDF pages and hex previews are read-only
+and cannot be added to a prompt as the original file.
 
 Press ⌘P to search **Paths** or ⇧⌘F to find **Text** in this checkout.
 Use ↑/↓ to choose a result and Enter to open it at the matching line.
@@ -254,7 +258,8 @@ share a restrained 2.2-second text sheen; icon-only progress uses the same effec
 Thinking uses a brain glyph. Active threads and the composer use a small matrix
 drawn from the wordmark’s geometry.
 Reduced motion holds the highlight still. [Failed tool calls](previews/rune-dark-work-fold-failed-small.png)
-show status, elapsed time and non-zero exits on one line. Expand a step to see
+stay grouped with surrounding work. Expand the group to see each call’s status,
+elapsed time and non-zero exit code on one line. Expand a step to see
 its output and errors. Raw arguments and model diagnostics stay hidden. Compaction is a quiet
 conversation divider with an optional expandable, copyable Markdown summary. Empty
 summaries still produce a milestone, and failures survive history refreshes.

@@ -149,6 +149,18 @@ pub(crate) fn actions(l: &Live, prompt: &ApprovalPrompt, k: &Kit) -> El {
         .repeatable
         .as_ref()
         .map(|r| r.to_string().replace('`', ""));
+    let can_similar = l.app.can_allow_similar(prompt);
+    let vm_codex_ask = (prompt.provider == "codex"
+        && caelum_core::remote::native::checkout_id(&prompt.project_path).is_some())
+    .then(|| owner_index(l, prompt))
+    .flatten()
+    .filter(|&index| {
+        l.app.sessions[index]
+            .options
+            .permissions
+            .unwrap_or_default()
+            == caelum_core::application::CodexPermissions::Ask
+    });
     col()
         .w_full()
         .gap(6.0)
@@ -175,10 +187,10 @@ pub(crate) fn actions(l: &Live, prompt: &ApprovalPrompt, k: &Kit) -> El {
                         .build(k)
                         .key(format!("allow-once-{}", prompt.request_id)),
                 )
-                .child(
+                .children((can_similar || vm_codex_ask.is_none()).then(|| {
                     Button::new("Allow similar in session")
                         .variant(ButtonVariant::Neutral)
-                        .disabled(busy || !l.app.can_allow_similar(prompt))
+                        .disabled(busy || !can_similar)
                         .on_press(move |s: &mut Workspace| {
                             live_mut(s).app.allow_similar(grant.clone())
                         })
@@ -186,8 +198,24 @@ pub(crate) fn actions(l: &Live, prompt: &ApprovalPrompt, k: &Kit) -> El {
                         .help(detail.unwrap_or_else(|| {
                             "This request cannot be matched by a session rule.".into()
                         }))
-                        .key(format!("allow-similar-{}", prompt.request_id)),
-                )
+                        .key(format!("allow-similar-{}", prompt.request_id))
+                }))
+                .children(vm_codex_ask.map(|owner| {
+                    Button::new("Auto-approve in VM")
+                        .variant(ButtonVariant::Neutral)
+                        .disabled(busy)
+                        .on_press(move |s: &mut Workspace| {
+                            live_mut(s).app.set_permissions(
+                                owner,
+                                caelum_core::application::CodexPermissions::AutoWorkspace,
+                            )
+                        })
+                        .build(k)
+                        .help(
+                            "Switch this VM to Auto-approve workspace so Codex runs commands without asking.",
+                        )
+                        .key(format!("auto-approve-vm-{}", prompt.request_id))
+                }))
                 .child(
                     Button::new("Deny")
                         .variant(ButtonVariant::GhostMuted)

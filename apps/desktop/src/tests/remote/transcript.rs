@@ -111,20 +111,20 @@ fn vm_work_groups_live_steps_and_fetches_details_on_demand() {
     let tool = "vm-tool-checkout-example-test-call";
     assert_eq!(
         element(&rt, group).label.as_deref(),
-        Some("1 thought · 1 read · 2 tool calls")
+        Some("1 thought · 1 read · 3 tool calls")
     );
     assert!(rt.find(summary).is_none() && rt.find(tool).is_none());
-    assert!(has(&rt, "Lint") && !has(&rt, "Check") && has(&rt, "health check test passed"));
+    assert!(!has(&rt, "Lint") && !has(&rt, "Check") && has(&rt, "health check test passed"));
     rt.update(|s, _| thread(s).lines[4].speaker = Speaker::Tool(ToolState::Complete));
     advance(&mut rt, 0.2);
     assert_eq!(
         element(&rt, group).label.as_deref(),
-        Some("1 thought · 1 read · 2 tool calls")
+        Some("1 thought · 1 read · 3 tool calls")
     );
     assert!(!has(&rt, "Check"));
     click(&mut rt, group);
     advance(&mut rt, 0.4);
-    assert!(has(&rt, "Check"));
+    assert!(has(&rt, "Check") && has(&rt, "Lint"));
     assert!(
         live_mut(&mut rt.state)
             .app

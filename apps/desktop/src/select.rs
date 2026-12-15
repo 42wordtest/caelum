@@ -143,7 +143,7 @@ impl Select {
     ) -> Self {
         self.choose = Some(Box::new(move |value, el| {
             let (f, value) = (f.clone(), value.to_owned());
-            el.on_press_tx(move |s: &mut S, tx| f(s, &value, tx))
+            el.on_press(move |s: &mut S, tx: &mut rune::Tx| f(s, &value, tx))
         }));
         self
     }
