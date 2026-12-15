@@ -19,7 +19,7 @@ the host supplies the desktop session, portals and Vulkan driver.
 make dev PROJECT=.                # Run the native desktop
 make app                          # Build the native macOS bundle or Linux AppImage
 make cli                          # Build the standalone CLI
-make cli-run PROJECT=.            # Open a project in the installed app
+make cli-run PROJECT=.            # Open a project in the installed macOS app
 make previews                     # Capture offline native reference scenes
 make check                        # Structure, formatting, lint, Rust and Python tests
 ```

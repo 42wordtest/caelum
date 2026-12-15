@@ -1,17 +1,48 @@
 # CLI
 
-The standalone `caelum` CLI shares the desktop's Rust core and provider adapters. Terminal workflows work without the desktop app.
+Use `caelum` to chat, send a single prompt or list sessions from a terminal.
+These commands work without the desktop app.
+
+## Install
+
+- **Apple Silicon Mac:** download the `caelum-cli` archive ending in
+  `aarch64-apple-darwin.tar.gz` from the [latest release](https://github.com/caelurium/caelum/releases/latest).
+  Extract it and put the `caelum` executable in a directory on your `PATH`.
+- **Linux:** the AppImage is the desktop app. To build the CLI, follow the
+  [development prerequisites](development.md#prerequisites), run `make cli`
+  from the repository root, and put `target/debug/caelum` on your `PATH`.
+
+Run `caelum --help` to check the installation. You also need a configured
+agent: [Codex](codex.md#setup) (the default), [OpenCode](opencode.md#setup)
+or Antigravity (`agy`).
+
+## Work in the current folder
+
+Run these examples from a project directory. Choose the command you need:
 
 ```sh
-caelum [PROJECT]
-caelum chat [PROJECT] --provider codex
-caelum chat [PROJECT] --provider opencode
-caelum run "Fix the failing tests" --project .
-caelum sessions [PROJECT] --provider opencode
+caelum chat
+caelum run "How do I run the tests here?" --project .
+caelum chat . --provider opencode
+caelum sessions . --provider opencode
+caelum chat . --provider antigravity
 ```
 
-Without a subcommand, `caelum [PROJECT]` opens the project in the installed Caelum desktop app on macOS. The project defaults to the current directory; terminal provider commands default to Codex. A validated, encoded `caelum://open?path=…` URL reaches both cold and already-running apps, including a hidden window.
+Replace `.` with a directory path to work elsewhere. `chat` and `sessions`
+take the folder as a positional argument; `run` uses `--project`.
+Type `/quit` or `/exit` to leave a chat. When prompted to allow an action,
+`y` approves it once and **Enter** denies it.
 
-Use `--session ID` with `chat` or `run` to resume a provider-owned session. `/quit` exits interactive chat. Provider permissions are denied unless explicitly approved once in the terminal.
+To resume a conversation, copy its ID from `caelum sessions` and pass it to
+`chat` or `run` with the same provider and project. For example, replace
+`SESSION_ID` with an ID from the OpenCode listing above:
 
-See [development](development.md) to build the CLI, and the [Codex](codex.md) and [OpenCode](opencode.md) setup guides for provider requirements.
+```sh
+caelum chat . --provider opencode --session SESSION_ID
+```
+
+## Open the desktop app (macOS only)
+
+Run `caelum .` to open the current folder in the installed Caelum app.
+Omitting the subcommand launches the desktop app, even if it’s already
+running with its window closed. On Linux, open the app and press **Ctrl+O**.

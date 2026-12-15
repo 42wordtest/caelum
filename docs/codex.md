@@ -1,16 +1,20 @@
 # Codex provider
 
-Local Caelum sessions use the installed Codex CLI through its official app-server protocol over stdio JSONL. The provider starts one `codex app-server --listen stdio://` child process per project, sends `initialize` followed by the `initialized` notification, and uses Codex-owned threads for session history. The local adapter does not use the experimental WebSocket transport; native VM sessions instead forward the VM's WebSocket app-server, as described in [remote machines](remote-machines.md).
-
 ## Setup
 
-1. Install the [Codex CLI](https://developers.openai.com/codex/cli) and make `codex` available on `PATH`. Finder launches also discover Homebrew, Nix, npm-global, Volta, Bun, mise/asdf and nvm installations. The child PATH includes the selected installation's runtime directory. If the executable is elsewhere, add it to `PATH` before launching Caelum.
-2. Sign in from a terminal with `codex login`. Check the current auth state with `codex login status`.
-3. Open a project in Caelum. Codex sessions are listed by the selected project's working directory; new threads request the `workspace-write` sandbox and `untrusted` approval policy. Workspace permission modes (`Ask` and `Auto (workspace)`) keep filesystem writes scoped to the workspace while allowing outbound network (`networkAccess: true`) on turns.
+1. Install the [Codex CLI](https://developers.openai.com/codex/cli). In a terminal, run `codex --version` to check that your shell can find it.
+2. Run `codex login` and follow the sign-in prompts. Run `codex login status` to confirm you’re signed in.
+3. [Open a project](desktop.md#start-a-session) in Caelum and choose **Codex** in the composer. Caelum uses your Codex login; you don’t need to enter it again in Caelum.
 
-Caelum relies on Codex-managed credentials and does not copy or store them. Missing installation and authentication appear with setup guidance in the relevant session/model picker and **Settings → Providers**. Use **Refresh status** after installing or signing in.
+If Codex is missing or unavailable, see [first-session troubleshooting](desktop.md#first-session-troubleshooting).
+
+## Permissions
+
+New threads request the `workspace-write` sandbox and `untrusted` approval policy. Workspace permission modes (`Ask` and `Auto (workspace)`) keep filesystem writes scoped to the workspace while allowing outbound network (`networkAccess: true`) on turns.
 
 ## Protocol behavior
+
+Caelum starts one `codex app-server --listen stdio://` process per local project and uses Codex threads for history. [VM sessions](remote-machines.md) forward the VM’s WebSocket app-server instead.
 
 The implementation follows the current [Codex app-server documentation](https://developers.openai.com/codex/app-server) and [authentication documentation](https://developers.openai.com/codex/auth). JSON-RPC responses are correlated independently from notifications; output deltas and item lifecycle events are forwarded to the desktop. Command execution and file-change approval requests are shown inline in the requesting session. Cancelling a turn sends `turn/interrupt`; exited app-server processes are reaped and recreated on reconnect.
 
