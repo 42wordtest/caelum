@@ -12,6 +12,37 @@ fn tab(path: &str) -> String {
 }
 
 #[test]
+fn external_image_and_binary_previews_switch_without_stale_actions() {
+    let mut rt = design_runtime("files-image", (800., 620.));
+    let path = "/Downloads/02-latency.png";
+    rt.update(|s, _| live_mut(s).app.open_file(PROJECT.into(), path.into()));
+    let png = Attachment::image(path.into(), include_bytes!("../../../assets/icon.png")).unwrap();
+    complete_preview(&mut rt, path, Ok(TaskReply::Image(png.content)));
+    assert_eq!(
+        element(&rt, "media-image").label.as_deref(),
+        Some("02-latency.png")
+    );
+    click(&mut rt, "attach-preview");
+    assert_eq!(live(&rt.state).app.sessions[0].attachments[0].path, path);
+    let bin = "data.bin";
+    rt.update(|s, _| live_mut(s).app.open_file(PROJECT.into(), bin.into()));
+    complete_preview(
+        &mut rt,
+        bin,
+        Ok(TaskReply::Binary {
+            size: 3,
+            prefix: vec![0, 127, 255],
+        }),
+    );
+    assert!(rt.find("binary-preview").is_some());
+    assert!(rt.find("attach-preview").is_none());
+    click(&mut rt, "refresh-file-preview");
+    complete_preview(&mut rt, bin, Err("File removed".into()));
+    assert!(rt.find("binary-preview").is_none());
+    assert_visible_once(&rt, "File removed");
+}
+
+#[test]
 fn image_tabs_fit_expand_and_return_to_the_file_browser() {
     let mut rt = design_runtime("files-image", (1512., 982.));
     let canvas = element(&rt, "image-canvas").rect;

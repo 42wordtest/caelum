@@ -233,6 +233,11 @@ pub enum TaskReply {
     Stats(OpenCodeStats, Vec<OpenCodeStatsProject>),
     Directory(ProjectDirectoryListing),
     File(ProjectFileContent),
+    Binary {
+        size: u64,
+        prefix: Vec<u8>,
+    },
+    PdfPage(String),
     Hydrated(crate::application::Attachment),
     Search(ProjectSearchResults),
     Git(GitRepositoryStatus, Vec<SessionBranchUpdate>),

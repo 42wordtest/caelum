@@ -393,7 +393,7 @@ interactions = {
     ]),
 }
 scenes += ("worktree-create", "shell-output", "shells-many", "messages", "archive", "overview", "overview-empty", "overview-blocked", "overview-long", "overview-stale")
-scenes += ("composer-options", "composer-commands", "composer-long-command", "composer-split", "files-tabs", "files-image", "files-browse", "files-search", "tools-collapsed", "merge-ready", "merge-blocked", "merge-pending", "merge-conflicts", "merge-behind", "merge-draft", "merge-merged", "merge-closed")
+scenes += ("composer-options", "composer-commands", "composer-long-command", "composer-split", "files-tabs", "files-image", "files-binary", "files-browse", "files-search", "tools-collapsed", "merge-ready", "merge-blocked", "merge-pending", "merge-conflicts", "merge-behind", "merge-draft", "merge-merged", "merge-closed")
 scenes += ("terminal", "vercel-solo", "vercel-workspace", "thread-tabs", "thread-catchup", "thread-subagents")
 scenes += ("merge-auto-enabled", "merge-auto-error")
 scenes += ("overview-cached", "overview-image")
@@ -505,6 +505,7 @@ EXPECTATIONS = {
     ),
     "file-switcher": Expect((("menu", "Open files"), ("menuitemcheckbox", "independent_session_workspace.rs"))),
     "files-tree": Expect((("tree", "Project files"), ("treeitem", "src/main.rs"), ("separator", "Resize file tree")), texts=("workspace.rs", "M")),
+    "files-binary": Expect((("tab", "assets/data.bin"),), texts=("First 1024 of 4096 bytes",)),
     "files-image": Expect(
         (("treeitem", f"assets/{FILE_IMAGE}"), ("tab", "src/main.rs"), ("tab", f"assets/{FILE_IMAGE}"),
          ("img", FILE_IMAGE), ("group", "Zoom"), ("button", "Expand")),

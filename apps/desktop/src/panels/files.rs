@@ -238,6 +238,7 @@ fn refresh_tree(app: &mut Application, project: &str) {
 fn has_cached_files(app: &Application, project: &str, checkout: &Checkout) -> bool {
     !checkout.directories.is_empty()
         || !checkout.files.is_empty()
+        || !checkout.binaries.is_empty()
         || checkout.search.is_some()
         || checkout.selected_file.as_ref().is_some_and(|path| {
             app.services

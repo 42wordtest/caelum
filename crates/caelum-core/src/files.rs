@@ -13,6 +13,8 @@ use thiserror::Error;
 
 use crate::projects::{Project, ProjectError};
 
+pub(crate) mod preview;
+
 pub const DEFAULT_DIRECTORY_PAGE_SIZE: usize = 200;
 pub const MAX_DIRECTORY_PAGE_SIZE: usize = 500;
 pub const MAX_TEXT_FILE_BYTES: usize = 1024 * 1024;
@@ -302,6 +304,11 @@ pub fn read_external_text_file(
     path: impl AsRef<Path>,
 ) -> Result<ProjectFileContent, FileBrowserError> {
     let path = path.as_ref();
+    validate_external(path)?;
+    read_bounded_text_file(path, &path.to_string_lossy())
+}
+
+fn validate_external(path: &Path) -> Result<(), FileBrowserError> {
     if !path.is_absolute()
         || path
             .components()
@@ -311,14 +318,22 @@ pub fn read_external_text_file(
             path.to_string_lossy().into_owned(),
         ));
     }
-    let display = path.to_string_lossy().into_owned();
-    read_bounded_text_file(path, &display)
+    Ok(())
 }
 
 fn read_bounded_text_file(
     path: &Path,
     display_path: &str,
 ) -> Result<ProjectFileContent, FileBrowserError> {
+    let (bytes, size) = bounded_bytes(path, display_path, MAX_TEXT_FILE_BYTES)?;
+    text_preview(display_path, size, bytes)
+}
+
+fn bounded_bytes(
+    path: &Path,
+    display_path: &str,
+    limit: usize,
+) -> Result<(Vec<u8>, u64), FileBrowserError> {
     let metadata = fs::metadata(path).map_err(|source| FileBrowserError::ReadFile {
         path: path.to_path_buf(),
         source,
@@ -331,12 +346,12 @@ fn read_bounded_text_file(
         path: path.to_path_buf(),
         source,
     })?;
-    let capacity = (metadata.len() as usize).min(MAX_TEXT_FILE_BYTES) + 1;
+    let capacity = (metadata.len() as usize).min(limit) + 1;
     let mut bytes = Vec::with_capacity(capacity);
-    let mut limited = file.take((MAX_TEXT_FILE_BYTES + 1) as u64);
+    let mut limited = file.take((limit + 1) as u64);
     read_preview(&mut limited, path, &mut bytes)?;
 
-    text_preview(display_path, metadata.len(), bytes)
+    Ok((bytes, metadata.len()))
 }
 pub(crate) fn text_preview(
     relative_path: &str,

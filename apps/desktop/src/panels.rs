@@ -399,7 +399,9 @@ impl Panels {
             self.active_document = document.clone();
             if let Some((p, f)) = &document {
                 let saved = app.preferences.files.get(p);
-                if matches!(Task::file_preview(p, f), Task::Image { .. }) {
+                if Task::file_preview(p, f).visual_preview()
+                    || app.services.checkouts[p].binaries.contains_key(f)
+                {
                     self.close_find();
                     self.pending_line = None;
                 } else if self.pending_line.is_none() {

@@ -67,7 +67,9 @@ impl Task {
     /// The Files inspector and file attachments share the checkout's bounded readers.
     /// SVG stays on the text path so its source remains available.
     pub fn file_preview(project: &str, path: &str) -> Self {
-        if crate::images::is_raster_path(path) {
+        // Absolute paths are allowed only through explicitly opened Files tasks.
+        // Image tasks also originate in untrusted Markdown.
+        if crate::images::is_raster_path(path) && !std::path::Path::new(path).is_absolute() {
             Self::Image {
                 project: project.into(),
                 source: path.into(),
@@ -78,6 +80,20 @@ impl Task {
                 path: path.into(),
             }
         }
+    }
+
+    pub fn visual_preview(&self) -> bool {
+        match self {
+            Self::Image { .. } => true,
+            Self::File { path, .. } => {
+                crate::images::is_raster_path(path) || files::preview::pdf(path)
+            }
+            _ => false,
+        }
+    }
+
+    pub fn pdf_preview(&self) -> bool {
+        matches!(self, Self::File { path, .. } if files::preview::pdf(path))
     }
 
     fn mutates_review(&self) -> bool {
@@ -327,16 +343,7 @@ impl Task {
                 files::list_directory(project, path, *offset, 200),
                 Directory
             ),
-            Self::File { project, path } => {
-                if std::path::Path::new(path).is_absolute() {
-                    if crate::remote::native::checkout_id(project).is_some() {
-                        return Err("External paths are unavailable for remote checkouts".into());
-                    }
-                    reply!(files::read_external_text_file(path), File)
-                } else {
-                    reply!(files::read_text_file(project, path), File)
-                }
-            }
+            Self::File { project, path } => files::preview::local(project, path),
             Self::Search {
                 project,
                 query,
@@ -550,6 +557,7 @@ pub struct Checkout {
     /// Last listing change, independent of background services and other checkouts.
     pub directory_revision: u64,
     pub files: BTreeMap<String, ProjectFileContent>,
+    pub binaries: BTreeMap<String, (u64, Vec<u8>)>,
     pub tabs: Vec<String>,
     pub selected_file: Option<String>,
     pub search: Option<ProjectSearchResults>,

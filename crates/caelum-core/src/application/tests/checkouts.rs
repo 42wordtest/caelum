@@ -55,7 +55,24 @@ fn raster_preview_and_attachment_share_the_scoped_untruncated_snapshot() {
 
     let outside = dir.path().join("outside.gif");
     std::fs::write(&outside, b"GIF89a").unwrap();
-    for path in ["../outside.gif", outside.to_str().unwrap()] {
+    let external = outside.to_str().unwrap();
+    assert!(Task::file_preview("ssh://checkout/ssh-test", external)
+        .execute(&runtime)
+        .is_err());
+    assert!(matches!(
+        Task::file_preview(project, external).execute(&runtime),
+        Ok(TaskReply::Image(_))
+    ));
+    assert!(Task::Image {
+        project: project.into(),
+        source: external.into()
+    }
+    .execute(&runtime)
+    .is_err());
+    for path in [
+        "../outside.gif",
+        root.join("../outside.gif").to_str().unwrap(),
+    ] {
         assert!(Task::file_preview(project, path).execute(&runtime).is_err());
     }
 }
