@@ -85,7 +85,7 @@ exec git "$@"
     Mock::given(method("POST")).and(path("/sandboxes/vm-1/commands")).and(header("authorization","Bearer fixture-key"))
         .respond_with(move |req:&Request| {
             let body:Value=req.body_json().unwrap();
-            let script=body["command"].as_str().unwrap();
+            let script=body["command"].as_str().unwrap().replace(Source::WORKSPACE, wd.canonicalize().unwrap().join("workspace").to_str().unwrap());
             let result=Command::new("/bin/sh").arg("-c").arg(script).current_dir(&wd)
                 .env("HOME", &home).env("UPSTREAM", &upstream).env("GIT_CONFIG_GLOBAL","/dev/null").env("GIT_CONFIG_NOSYSTEM","1")
                 .env("PATH", &path_with_bin).env("FIXTURE_PATH", &original).env("GIT_ALLOW_PROTOCOL","file")
@@ -94,6 +94,107 @@ exec git "$@"
             ResponseTemplate::new(200).set_body_json(json!({"ok":true,"type":"exec","success":result.status.success(),"exitCode":result.status.code(),
                 "timedOut":false,"stdout":String::from_utf8_lossy(&result.stdout),"stderr":String::from_utf8_lossy(&result.stderr)}))
         }).mount(server).await;
+}
+
+#[tokio::test]
+async fn empty_vm_initializes_once_and_reopens_without_an_origin() {
+    let temp = tempfile::tempdir().unwrap();
+    let (server, boat) = fixture().await;
+    serve_checkout(&server, temp.path(), temp.path()).await;
+    let source = Source::empty_workspace(boat.account.clone());
+    let plan = Plan {
+        token: crate::remote::native::checkout_id(&source.project)
+            .unwrap()
+            .into(),
+        branch: "main".into(),
+        size: Size::Small,
+        lifetime: crate::remote::Lifetime::HalfHour,
+    };
+    let name = format!("caelum-{}", plan.token);
+    let mut env = json!({"id":"dedicated","name":name,"isDefault":false,"latestVersionNumber":2,
+        "safeForThirdParties":true,"passGithub":false,"passSecrets":false,"passSandboxCredentials":false,
+        "passAgentsCredentials":false,"envContents":"","secretFiles":[],"versions":[],"selectedRepositories":[]});
+    Mock::given(method("POST"))
+        .and(path("/environments"))
+        .respond_with(ResponseTemplate::new(200).set_body_json(json!({"environments":[env]})))
+        .expect(1)
+        .mount(&server)
+        .await;
+    Mock::given(method("PUT")).and(path("/environments/dedicated")).and(body_json(json!({
+        "safeForThirdParties":false,"passGithub":false,"passSecrets":false,"passSandboxCredentials":false,
+        "passAgentsCredentials":true,"repositories":[]
+    }))).respond_with(ResponseTemplate::new(200).set_body_json(json!({"success":true}))).expect(1).mount(&server).await;
+    env["safeForThirdParties"] = json!(false);
+    env["passAgentsCredentials"] = json!(true);
+    let initial = Mock::given(path("/environments"))
+        .and(method("GET"))
+        .respond_with(ResponseTemplate::new(200).set_body_json(json!({"environments":[]})))
+        .with_priority(1)
+        .up_to_n_times(1);
+    initial.mount(&server).await;
+    Mock::given(path("/environments"))
+        .and(method("GET"))
+        .respond_with(ResponseTemplate::new(200).set_body_json(json!({"environments":[env]})))
+        .with_priority(2)
+        .mount(&server)
+        .await;
+    let mut vm = sandbox("ready");
+    vm["environment"] = json!(name);
+    Mock::given(path("/sandboxes"))
+        .and(method("POST"))
+        .and(wiremock::matchers::body_partial_json(
+            json!({"environment":name}),
+        ))
+        .respond_with(
+            ResponseTemplate::new(200)
+                .set_body_json(json!({"ok":true,"type":"sandbox","status":"ready","sandbox":vm})),
+        )
+        .expect(1)
+        .mount(&server)
+        .await;
+    Mock::given(path("/sandboxes/vm-1"))
+        .and(method("GET"))
+        .respond_with(
+            ResponseTemplate::new(200).set_body_json(json!({"ok":true,"type":"info","sandbox":vm})),
+        )
+        .with_priority(1)
+        .mount(&server)
+        .await;
+    let machine = boat.create(&source, &plan).await.unwrap();
+    let mut target = Target {
+        machine: machine.key,
+        repository: source.repository,
+        root: None,
+        ..super::agent_target()
+    };
+    let dir = temp.path().join("workspace");
+    assert!(boat.prepare(&target, "main", None).await.is_err());
+    for branch in [Some("main"), Some("main"), None] {
+        let Outcome::Prepared {
+            root,
+            branch: current,
+            ..
+        } = boat.prepare(&target, "main", branch).await.unwrap()
+        else {
+            panic!()
+        };
+        assert_eq!(current, "main");
+        assert_eq!(root, Source::WORKSPACE);
+        assert_eq!(git(&dir, &["remote"]), "");
+        assert_eq!(git(&dir, &["rev-list", "--count", "HEAD"]), "1");
+        if !dir.join("draft").exists() && target.root.is_none() {
+            fs::write(dir.join("draft"), "keep").unwrap();
+        } else {
+            assert_eq!(fs::read_to_string(dir.join("draft")).unwrap(), "keep");
+            target.root = Some(root);
+        }
+    }
+    assert!(boat
+        .git(&target, &GitAction::Read)
+        .await
+        .unwrap()
+        .patch
+        .contains("keep"));
 }
 
 #[tokio::test]

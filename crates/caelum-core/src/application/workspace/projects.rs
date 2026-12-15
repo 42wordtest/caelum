@@ -379,7 +379,7 @@ impl Workspace {
     pub fn project_is_open(&self, path: &str) -> bool {
         if self
             .native_checkout(path)
-            .is_some_and(|c| c.ssh_machine_id().is_some())
+            .is_some_and(|c| c.ssh_machine_id().is_some() || c.source.is_workspace())
         {
             return true;
         }
