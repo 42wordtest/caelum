@@ -1,30 +1,47 @@
 # Desktop guide
 
-## Monitors
+## Start a session
 
-Press **⌘⇧M** (**Ctrl+Shift+M** on Linux) to show or hide the bottom dock.
-Use **⌘⇧[** and **⌘⇧]** (**Ctrl+Shift+[** and **Ctrl+Shift+]** on Linux)
-to cycle views, or click the monitor name. Search for **Toggle monitor** or
-an individual monitor in the command palette. Choosing the active monitor
-from the palette hides it.
+If you haven’t installed Caelum and a coding agent yet, [start here](../README.md#get-started).
+Shortcuts below use **⌘** on macOS. On Linux, use **Ctrl** instead.
 
-- **Session** follows the focused chat. Turn speed averages reported output
-  tokens over the whole turn, including tools and waits. Cost appears when
-  pricing is available. The token breakdown is for the latest request.
-- **Workspace** puts waiting sessions first. Click a row to switch chats or
-  the counts to open Overview.
-- **Delivery** shows working tree changes and the current branch’s pull
-  request. Click a file for its diff or the PR to open review.
-- **Performance** shows frame time, CPU and memory. Pause sampling, reset
-  history or copy a snapshot from the dock.
+1. Select **Home** in the sidebar. Press **⌘O** to open a folder, or click
+   the project picker above the message field and choose **… → Open folder…**.
+2. Check the folder name before sending. **General** means the chat isn’t
+   attached to a project. Choose a folder if you want to attach project files.
+3. Choose your provider in the message toolbar and leave the target on **Local**
+   to run on this computer. If only one provider is installed, Caelum can use it directly.
+4. Type a question and press **Enter**. Use **Shift+Enter** for a new line.
+   If the agent asks for permission, review the request in the conversation.
 
-Right-click the dock or click its name to hide individual sections or
-restore defaults for that view. The dock starts hidden. Caelum remembers
-the last view, visibility and section choices across launches.
+Select the conversation in the sidebar to continue it. Return to **Home** to
+start a separate conversation. Switching local folders on Home keeps your
+unsent text and attachments.
+
+[Projects](#projects-and-sessions) · [Drafts and queues](#drafts-queues-and-requests) ·
+[Commands](#composer-context-and-commands) · [Files and worktrees](#files-changes-terminal-and-worktrees) ·
+[Monitors](#monitors) · [Settings](#appearance-and-window-lifecycle) · [Shortcuts](#shortcuts)
+
+## First-session troubleshooting
+
+- **Only General appears in the picker.** Search filters existing projects.
+  Press **⌘O** to add a folder from disk.
+- **Settings → Providers says “No project open”.** Open a folder first, then
+  return to this page to see its models and agents.
+- **Provider missing or unavailable.** Check [Codex](codex.md#setup) or
+  [OpenCode](opencode.md#setup) in a terminal. If it works there, check that
+  the app can find the executable. A [Linux desktop](linux.md#install-and-update)
+  can have a different `PATH` from your shell. After signing in, select the
+  provider in **Settings → Providers** and click **Refresh provider status**.
+- **“This workspace is already open, or cannot be locked”.** Check for another
+  copy of Caelum using the same saved workspace. On macOS, **⌘Q** quits the
+  app; closing the window leaves it running. If no other copy is running,
+  check that you can write to the [saved data directory](#saved-data).
 
 ## Projects and sessions
 
-Open a project with **⌘O** or `caelum /path/to/project`. The
+Open a project with **⌘O**. On macOS, the optional [CLI](cli.md) can also
+open the current directory with `caelum .`. The
 [project switcher](design/previews/rune-dark-project-switcher-small.png) above
 the session list reads **All projects** when the list is grouped by project.
 In a single project it shows the project name, or **General** for unbound chats.
@@ -40,14 +57,15 @@ when needed and reopens the same checkout on later visits. The project
 switcher’s **…** menu holds folder, worktree and remote machine actions.
 
 On **Home**, the destination control above the draft opens the same picker.
-Choosing a local checkout or **General** keeps the text and attachments in place.
 **Continue draft on VM…** asks you to confirm the machine before copying the
 draft text there. Attachments stay on this device.
 
 Right-click a project in the picker to reorder or close it. Closing retains
 its sessions, drafts, attachments, queues and running work.
 
-The sidebar starts at 312 points wide. Drag its right edge to resize it.
+### Find and organize sessions
+
+Drag the right edge of the sidebar to resize it.
 It defaults to **All projects**. [Home](design/previews/rune-dark-home-all-projects.png)
 shows the same groups as conversations, even when the draft targets **General**.
 Choose **Settings → Appearance → Sidebar sessions → Current project** to
@@ -109,6 +127,8 @@ A new VM chat appears before you send its first message. Select a chat to
 return to its transcript and draft. In **Settings → Remote machines**, use
 **Add SSH machine…** for a host you manage or **Create VM…** under **Boat**.
 
+### Overview
+
 **Overview** (**⌘J**, **Ctrl+J** on Linux) groups sessions across checkouts,
 including VMs. **Waiting for you** puts questions and approvals first. Click
 the waiting count to highlight the next request, or use the running and settled
@@ -168,7 +188,7 @@ keyboard-focused or restoring. Undo preserves newer navigation. A local session�
 export and archive. Actions belong to the clicked row, including background
 sessions. Escape returns focus to the control that opened the menu. Use the
 archive icon above the thread list to switch between active and archived
-sessions. The sidebar **+** uses the local project’s default provider or the
+sessions. Outside Home, the sidebar **+** uses the local project’s default provider or the
 current VM. **Refresh sessions** reloads active session history and model,
 effort and agent catalogues across all open
 projects and their worktrees, including catalogues for drafts and busy sessions.
@@ -178,6 +198,8 @@ context menus. Actions apply to the item you clicked, including background sessi
 and files. Text fields offer Undo, Redo, Cut, Copy, Paste and Select all, preserving
 their selection and editing history. **⇧F10** or the Menu key opens the focused
 item's menu; arrows navigate, Enter chooses, and Escape or Tab dismisses it.
+
+### Change providers and models
 
 Use **Provider** beside the model picker between turns to change who answers
 next. The conversation, draft and attachments stay in place. On the next send,
@@ -633,6 +655,28 @@ session, preserving its independent draft and attachments. This bar appears only
 while comments are selected. See
 [pull requests](pull-requests.md) for feedback and merging.
 
+## Monitors
+
+Press **⌘⇧M** (**Ctrl+Shift+M** on Linux) to show or hide the bottom dock.
+Use **⌘⇧[** and **⌘⇧]** (**Ctrl+Shift+[** and **Ctrl+Shift+]** on Linux)
+to cycle views, or click the monitor name. Search for **Toggle monitor** or
+an individual monitor in the command palette. Choosing the active monitor
+from the palette hides it.
+
+- **Session** follows the focused chat. Turn speed averages reported output
+  tokens over the whole turn, including tools and waits. Cost appears when
+  pricing is available. The token breakdown is for the latest request.
+- **Workspace** puts waiting sessions first. Click a row to switch chats or
+  the counts to open Overview.
+- **Delivery** shows working tree changes and the current branch’s pull
+  request. Click a file for its diff or the PR to open review.
+- **Performance** shows frame time, CPU and memory. Pause sampling, reset
+  history or copy a snapshot from the dock.
+
+Right-click the dock or click its name to hide individual sections or
+restore defaults for that view. The dock starts hidden. Caelum remembers
+the last view, visibility and section choices across launches.
+
 ## Appearance and window lifecycle
 
 Open **Settings** at the foot of the sidebar, use **… → Settings…** in the
@@ -657,8 +701,8 @@ page-sized panels. Switching sections resets the page's scroll position. Provide
 defaults/favourites, notification visibility and sounds, worktree storage and
 cleanup policy, legacy settings import and persistence retry live here.
 
-In [**Providers**](design/previews/rune-dark-provider-agents.png), choose **Default
-for new sessions** at the top. Switching provider tabs below it lets you edit
+When multiple providers are available, choose **Default for new sessions** at
+the top of [**Providers**](design/previews/rune-dark-provider-agents.png). Switching provider tabs lets you edit
 each provider’s settings independently. Under **OpenCode**, choose a model and
 reasoning effort for each subagent or select **Inherit parent model** to follow
 the main session. The switch beside **Orchestrator** turns its preset on or off.
@@ -667,13 +711,15 @@ the main session. The switch beside **Orchestrator** turns its preset on or off.
 weekly cleanup that removes only clean worktrees whose pull request was merged;
 it never removes dirty, unpushed, locked or busy worktrees. Unread state persists and clears only when the loaded conversation
 is visible and following the latest messages.
-About brings together the app version and platform, project links, and a manual
-update check. Available updates open in your browser; the page also offers a
-copyable app-details summary and legacy preferences import. Update failures can
-be retried directly from the status panel.
 
-Closing the window keeps sessions running. Clicking the Dock icon or opening
-a project through the CLI brings it back. **⌘Q** quits and saves the latest drafts.
+Use **About → Check for updates** to [install updates](updates.md). If Caelum
+can’t update your installation directly, it offers a link to the release.
+
+On macOS, closing the window keeps sessions running. Click the Dock icon to
+reopen it or press **⌘Q** to quit. On Linux, closing the last window or pressing
+**Ctrl+Q** quits. Quitting saves your drafts.
+
+## Shortcuts
 
 | Shortcut | Action |
 | --- | --- |
@@ -682,7 +728,7 @@ a project through the CLI brings it back. **⌘Q** quits and saves the latest dr
 | Escape | Dismiss the current surface, otherwise stop active work |
 | ⌘O / ⌘N | Open project / new session |
 | ⇧⌘N | Project/provider launcher |
-| ⌘K | Search sessions |
+| ⌘K | Open the command palette |
 | ⌘L | Focus composer |
 | ⌘\\ / ⇧⌘B | Toggle sidebar |
 | ⌥↑ / ⌥↓ | Move the focused sidebar project up / down |
@@ -690,7 +736,7 @@ a project through the CLI brings it back. **⌘Q** quits and saves the latest dr
 | Control + backtick | Show or hide the checkout terminal |
 | ⌘P | Files/search |
 | ⇧⌘F | Content search |
-| ⌘F | Search the open source file |
+| ⌘F | Search the session feed or the open source file, depending on focus |
 | Shift+Tab | Cycle OpenCode agent in the composer |
 | ⌘, | Settings |
 
