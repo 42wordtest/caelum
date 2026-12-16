@@ -235,9 +235,11 @@ fn open_threads_are_a_stable_working_set_not_the_recents_feed() {
     assert!(tab(&rt, 1).is_some());
     let first = tab(&rt, 0).unwrap().rect[0];
     click(&mut rt, "live-session-2");
-    assert!(tab(&rt, 1).is_some());
-    // Opening a later thread appends; it never reorders the set by recency.
-    assert_eq!(tab(&rt, 0).unwrap().rect[0], first);
+    advance(&mut rt, 0.4);
+    // The third thread adds a project header, preserving the order underneath.
+    assert_eq!(element(&rt, "t-project-/project").rect[0], first);
+    let positions = [0, 1, 2].map(|i| tab(&rt, i).unwrap().rect[0]);
+    assert!(positions[0] < positions[1] && positions[1] < positions[2]);
 }
 
 #[test]
