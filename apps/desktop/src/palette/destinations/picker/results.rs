@@ -71,13 +71,27 @@ impl Results {
         }
         let mut groups = Vec::new();
         let mut seen = HashSet::new();
-        let roots: Vec<_> = app
+        let mut roots: Vec<_> = app
             .projects
             .iter()
             .filter(|project| {
                 app.group_path(&project.path) == project.path && seen.insert(&project.path)
             })
             .collect();
+        if home && query.is_empty() {
+            let mut activity = HashMap::new();
+            for session in &app.sessions {
+                if !session.unbound
+                    && let Some(at) = session.last_activity
+                {
+                    let time = activity
+                        .entry(app.group_path(&session.scope.project))
+                        .or_insert(0);
+                    *time = (*time).max(at);
+                }
+            }
+            roots.sort_by_key(|p| std::cmp::Reverse(activity.get(p.path.as_str())));
+        }
         let mut names = HashMap::new();
         for project in &roots {
             *names.entry(project.name.as_str()).or_insert(0) += 1;
