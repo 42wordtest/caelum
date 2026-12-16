@@ -15,12 +15,12 @@ struct Project {
     start: usize,
     len: usize,
     active: bool,
-    manual: Option<bool>,
+    collapsed: bool,
 }
 
 impl Project {
     fn expanded(&self) -> bool {
-        self.manual.unwrap_or(self.active)
+        self.active && !self.collapsed
     }
 }
 
@@ -36,7 +36,8 @@ impl Groups {
                 start: index,
                 len: 0,
                 active: selected == Some(path),
-                manual: self.projects.get(path).and_then(|p| p.manual),
+                collapsed: self.selected.as_ref() == active
+                    && self.projects.get(path).is_some_and(|p| p.collapsed),
             });
             project.len += 1;
         }
@@ -64,11 +65,7 @@ impl Groups {
             }
         }
         for p in projects.values_mut() {
-            if p.len < MIN_GROUP
-                || (p.active && self.selected.as_ref() != active && p.manual == Some(false))
-            {
-                p.manual = None;
-            }
+            p.collapsed &= p.active && p.len >= MIN_GROUP;
         }
         self.selected = active.cloned();
         self.projects = projects
@@ -77,10 +74,20 @@ impl Groups {
             .collect();
     }
 
-    pub fn toggle(&mut self, path: &str) {
-        if let Some(project) = self.projects.get_mut(path) {
-            project.manual = Some(!project.expanded());
+    // Inactive headers navigate first. Only the selected project can unfold.
+    pub fn select(&mut self, path: &str, open: &[Open], recent: &[FeedSession]) -> Option<Open> {
+        let project = self.projects.get_mut(path)?;
+        if project.active {
+            project.collapsed = !project.collapsed;
+            return None;
         }
+        let tabs = open.get(project.start..project.start + project.len)?;
+        recent
+            .iter()
+            .rev()
+            .find_map(|id| tabs.iter().find(|tab| tab.matches(id)))
+            .or_else(|| tabs.first())
+            .cloned()
     }
 
     pub fn single(&self, path: &str) -> bool {
