@@ -19,13 +19,20 @@ mod tests;
 pub(super) const SINGLE_ROW_WIDTH: f32 = 520.0;
 
 pub(super) fn view(s: &Workspace, pane_width: f32, compact: bool, k: &Kit) -> El {
-    let narrow_card = pane_width < 900.0;
+    let card_width = if pane_width >= SINGLE_ROW_WIDTH {
+        pane_width / 3.
+    } else if pane_width >= 356. {
+        pane_width / 2.
+    } else {
+        pane_width
+    };
+    let narrow_card = card_width < 300.;
     let activity = ui::inline_action(section_card("Activity", activity_card(s, compact, k), k), k)
         .key("overview-statistics")
         .label("Session statistics")
         .help("Open statistics")
         .on_press(crate::commands::open_stats);
-    let machines = section_card("Machines", machines_card(s, pane_width, k), k);
+    let machines = section_card("Machines", machines_card(s, card_width, k), k);
     let usage = section_card("Allowances", usage::card(s, narrow_card, k), k);
     let gap = if compact { 8.0 } else { 12.0 };
     let cards = if pane_width >= SINGLE_ROW_WIDTH {
@@ -39,7 +46,7 @@ pub(super) fn view(s: &Workspace, pane_width: f32, compact: bool, k: &Kit) -> El
                 .children([machines, usage]),
         )
     } else {
-        col().children([activity, machines, usage])
+        col().children([activity, ui::divider(k), machines, ui::divider(k), usage])
     };
     cards.key("overview-cards").w_full().gap(gap)
 }
@@ -136,7 +143,7 @@ fn activity_card(s: &Workspace, compact: bool, k: &Kit) -> El {
 
 fn machines_card(s: &Workspace, width: f32, k: &Kit) -> El {
     let l = live(s);
-    let compact = width < 900.;
+    let compact = width < 300.;
     let mut rows = col()
         .key("overview-card-machines")
         .w_full()
@@ -304,8 +311,8 @@ fn host_row(glyph: &'static rune::Icon, host: &HostHistory, width: f32, k: &Kit)
     let row = machine_row(
         glyph,
         &host.name,
-        (width >= 720.).then_some(mem.as_str()),
-        (width >= 900.).then(|| ui::cpu_history(host, k)),
+        (width >= 240.).then_some(mem.as_str()),
+        (width >= 300.).then(|| ui::cpu_history(host, k)),
         &cpu,
         k,
     );
@@ -330,7 +337,7 @@ fn ssh_row(l: &Live, id: &str, machine: &SshMachine, width: f32, k: &Kit) -> El 
                 machine_row(
                     &ui::SERVER,
                     &machine.name,
-                    (width >= 900.).then_some(address.as_str()),
+                    (width >= 300.).then_some(address.as_str()),
                     None,
                     status,
                     k,

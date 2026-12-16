@@ -110,6 +110,7 @@ interactions = {
     "question-invalid": ("questions", [{"t": 0.25, "key": "question-fixture-target-0"}, {"t": 0.5, "key": "question-submit-fixture"}]),
     "question-pending": ("questions", [{"t": 0.25, "key": "question-submit-fixture"}]),
     "conversation-overview-idle": ("session-feed", [{"t": 0.25, "key": "nav-overview"}]),
+    "overview-pr-list": ("session-feed", [{"t": 0.25, "key": "nav-pull-requests"}]),
     "overview-search": ("ssh-worktree", [
         {"t": 0.25, "type": "key", "name": "j", "cmd": True},
         {"t": 0.5, "paste": "build-box /srv"},
@@ -674,6 +675,8 @@ def capture_plan(binary, output, only=()):
                 if only and label not in only:
                     continue
                 scene, events = interactions.get(label, (label, None))
+                if not compact and label in ("overview-activity-usage", "overview-sidebar", "ssh-stats-overview"):
+                    events = events[1:]
                 # The side-by-side layout is available only when both columns fit.
                 if compact and label in ("review-split", "split-overview"):
                     events = events[1:]
@@ -687,6 +690,7 @@ def capture_plan(binary, output, only=()):
                     *(["--chrome"] if label in ("window-chrome", "window-chrome-collapsed") else []),
                     "--scale", "1", "--at", "1.8" if label == "patch-expanded" else "1", "--size",
                     "800x620" if compact or scene in ("compact", "crowded") else
+                    "1600x950" if label in ("conversation-overview-idle", "overview-sidebar", "overview-pr-list", "overview-pr-search", "overview-worktree-search") else
                     "1512x982" if scene == "thread-subagents" else
                     "1512x950" if scene in ("thread-tabs", "thread-catchup") else "1280x1000",
                     *(["--scene", scene] if scene else []),

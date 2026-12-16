@@ -4,8 +4,11 @@ use crate::{
     live::{live, live_mut},
     ui,
 };
-use caelum_core::application::Workspace as Application;
-use caelum_protocol::GitHubPullRequest;
+use caelum_core::application::{
+    Workspace as Application,
+    presentation::{CheckSummary, Outcome},
+};
+use caelum_protocol::{GitHubPullRequest, GitHubStatusCheck};
 use rune::{Color, El, col, icon, row, text};
 use rune_kit::Kit;
 
@@ -56,7 +59,35 @@ pub(crate) fn open(
     }
 }
 
-pub(super) fn view(s: &Workspace, k: &Kit) -> El {
+fn changes(added: u64, removed: u64, checks: Option<&[GitHubStatusCheck]>, k: &Kit) -> El {
+    let mut data = row().center_y().gap(6.);
+    if let Some(checks) = checks.filter(|c| !c.is_empty()) {
+        let summary = CheckSummary::new(Some(checks));
+        let tone = match summary.outcome {
+            Outcome::Success => k.c.success.fg,
+            Outcome::Failure => k.c.danger.fg,
+            Outcome::Running | Outcome::Interrupted => k.c.warning.fg,
+            _ => k.c.text_muted,
+        };
+        data = data.child(
+            ui::metadata(&summary.detail, k)
+                .color(tone)
+                .max_w(118.)
+                .truncate()
+                .help(summary.first_failure.unwrap_or(&summary.detail)),
+        );
+    }
+    data.child(
+        row()
+            .min_w(100.)
+            .justify_end()
+            .gap(6.)
+            .child(ui::metadata(format!("+{added}"), k).color(k.c.success.fg))
+            .child(ui::metadata(format!("−{removed}"), k).color(k.c.danger.fg)),
+    )
+}
+
+pub(super) fn view(s: &Workspace, width: f32, k: &Kit) -> El {
     let l = live(s);
     let app = &l.app;
     let prs: Vec<_> = matching(app, &l.overview.search.text).collect();
@@ -81,15 +112,20 @@ pub(super) fn view(s: &Workspace, k: &Kit) -> El {
     for (project, pr) in prs {
         let name = checkouts::project_name(app, app.group_path(project));
         let selected = matches!(&l.overview.cursor, Some(Target::PullRequest { project: owner, url }) if owner == project && *url == pr.url);
-        // The checkout's PR row only carries review metadata; lifecycle state
-        // (merged/closed) lives in the review cache for the same URL. Prefer it
-        // so a closed or merged pull request is not painted as approved/open.
-        let lifecycle = app
+        // Lifecycle state lives in the review cache for the same URL.
+        let details = app
             .services
             .reviews
             .get(&(project.to_owned(), pr.url.clone()))
-            .and_then(|review| review.details())
-            .map(|details| details.state.as_str());
+            .and_then(|review| review.details());
+        let lifecycle = details.map(|details| details.state.as_str());
+        let stats = pr
+            .summary
+            .as_ref()
+            .map(|m| (m.additions, m.deletions, m.status_check_rollup.as_deref()))
+            .or_else(|| {
+                details.map(|d| (d.additions, d.deletions, d.status_check_rollup.as_deref()))
+            });
         let (status_label, status_tone) = match lifecycle {
             Some("MERGED") => ("Merged", crate::theme::merged_pull_request(k)),
             Some("CLOSED") => ("Closed", k.c.danger.fg),
@@ -147,10 +183,26 @@ pub(super) fn view(s: &Workspace, k: &Kit) -> El {
                                 .min_w(0.0),
                             ),
                     )
+                    .children(
+                        stats
+                            .filter(|_| width >= 660.)
+                            .map(|(added, removed, checks)| changes(added, removed, checks, k)),
+                    )
+                    .children(pr.summary.as_ref().filter(|_| width >= 820.).map(|m| {
+                        row().w(102.).justify_end().child(
+                            ui::metadata(m.updated_at.get(..10).unwrap_or_default(), k)
+                                .help(format!("Updated {}", m.updated_at)),
+                        )
+                    }))
                     .child(
-                        text(status_label)
-                            .font(k.ty.small_medium)
-                            .color(status_tone),
+                        row()
+                            .min_w(if width >= 820. { 124. } else { 0. })
+                            .justify_end()
+                            .child(
+                                text(status_label)
+                                    .font(k.ty.small_medium)
+                                    .color(status_tone),
+                            ),
                     ),
             )
             .key(crate::code_view::source_key(&pr.url, "pull-request"))
@@ -164,7 +216,11 @@ pub(super) fn view(s: &Workspace, k: &Kit) -> El {
             .focus_selected(selected)
             .focus_ring(1.5, 0.0, k.c.border_focus)
             .on_press(move |s: &mut Workspace, tx: &mut rune::Tx| {
-                open(s, project_owned.clone(), url.clone(), false, tx);
+                Target::PullRequest {
+                    project: project_owned.clone(),
+                    url: url.clone(),
+                }
+                .press(s, tx);
             });
         list = list.child(crate::context::pull_request(
             item,

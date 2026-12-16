@@ -105,6 +105,17 @@ pub struct GitHubPullRequest {
     pub base_ref_name: String,
     #[serde(default)]
     pub review_decision: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub summary: Option<GitHubPullRequestSummary>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct GitHubPullRequestSummary {
+    pub updated_at: String,
+    pub additions: u64,
+    pub deletions: u64,
+    pub status_check_rollup: Option<Vec<GitHubStatusCheck>>,
 }
 
 /// On-demand GitHub metadata for a pull request, independent of the checkout.

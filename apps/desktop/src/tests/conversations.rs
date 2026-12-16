@@ -26,6 +26,8 @@ fn tile_shows(rt: &Runtime<Workspace>, key: &str, content: &str) -> bool {
     })
 }
 
+mod inspector;
+
 #[test]
 fn overview_allowance_uses_the_clicked_provider_scope_and_returns_to_its_filter() {
     use caelum_core::application::{Provider, Task};
@@ -140,7 +142,7 @@ fn overview_groups_sessions_and_supports_keyboard_navigation_and_tabs() {
     for size in [(800.0, 620.0), (1280.0, 1000.0)] {
         let mut rt = design_runtime("conversation-overview", size);
         assert_eq!(live(&rt.state).panels.screen, Screen::Overview);
-        assert!(rt.find("overview-cards").is_none());
+        assert_eq!(rt.find("overview-cards").is_some(), size.0 == 1280.);
         let first_request = element(&rt, "overview-session-1");
         assert!(first_request.visible[3] >= first_request.rect[3] - 1.0);
         assert!(rt.find("overview-group-Waiting").is_some());
@@ -823,9 +825,11 @@ fn overview_opens_the_scoped_vm_thread_and_preserves_its_draft() {
     assert!(tile_shows(&rt, &vm, "dev-01"));
     assert!(tile_shows(&rt, &vm, "Running cargo"));
     click(&mut rt, "overview-session-0");
+    click(&mut rt, "overview-preview-open");
     assert_eq!(live(&rt.state).panels.screen, Screen::Conversation);
     overview_shortcut(&mut rt);
     click(&mut rt, &vm);
+    click(&mut rt, "overview-preview-open");
     let l = live(&rt.state);
     assert_eq!(l.panels.screen, Screen::Remote);
     assert_eq!(

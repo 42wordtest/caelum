@@ -531,6 +531,7 @@ fn pull_request_refreshes_include_linked_checkouts_coalesce_and_keep_late_result
                     is_draft: false,
                     base_ref_name: String::new(),
                     review_decision: None,
+                    summary: None,
                 }))
             }
             _ => panic!("unexpected refresh command"),

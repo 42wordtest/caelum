@@ -293,6 +293,7 @@ fn split_secondary_file_and_pr_choices_use_its_own_checkout() {
             is_draft: false,
             base_ref_name: "main".into(),
             review_decision: None,
+            summary: None,
         });
         let primary = l
             .app
@@ -318,6 +319,7 @@ fn split_secondary_file_and_pr_choices_use_its_own_checkout() {
             is_draft: false,
             base_ref_name: "main".into(),
             review_decision: None,
+            summary: None,
         });
         crate::split::open_session(s, 1, crate::split::SplitOrientation::Vertical);
     });

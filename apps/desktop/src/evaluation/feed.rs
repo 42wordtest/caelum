@@ -205,6 +205,18 @@ pub(super) fn scene(state: &mut Workspace, name: &str) -> bool {
                 is_draft: false,
                 base_ref_name: "main".into(),
                 review_decision: None,
+                summary: Some(caelum_protocol::GitHubPullRequestSummary {
+                    updated_at: "2026-12-15T10:30:00Z".into(),
+                    additions: 124,
+                    deletions: 32,
+                    status_check_rollup: Some(vec![
+                        caelum_protocol::GitHubStatusCheck::StatusContext {
+                            context: "Desktop".into(),
+                            state: "SUCCESS".into(),
+                            target_url: None,
+                        },
+                    ]),
+                }),
             });
         l.app
             .services
@@ -531,6 +543,7 @@ pub(super) fn sidebar_projects(l: &mut Live, project: &str) {
         is_draft: false,
         base_ref_name: "main".into(),
         review_decision: None,
+        summary: None,
     })
     .collect();
     l.app.select(0);

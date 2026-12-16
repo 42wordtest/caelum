@@ -181,6 +181,7 @@ fn session_pull_request_stays_strictly_attributed_to_recorded_session_branches()
             is_draft: false,
             base_ref_name: "main".into(),
             review_decision: None,
+            summary: None,
         });
     app.services
         .record_discovered_pull_request("/repository", "feature", URL);
@@ -368,6 +369,7 @@ fn completing_a_turn_rediscovers_pull_requests_on_recorded_branches() {
         is_draft: false,
         base_ref_name: "main".into(),
         review_decision: None,
+        summary: None,
     };
     app.apply(Event::Completed(
         discover,

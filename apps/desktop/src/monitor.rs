@@ -187,7 +187,7 @@ fn content(s: &Workspace, l: &Live, k: &Kit, prefs: &MonitorPreferences) -> El {
 pub(crate) fn view(s: &Workspace, k: &Kit, width: f32) -> Option<El> {
     let l = s.live.as_ref()?;
     let prefs = &l.app.preferences.monitor;
-    if !prefs.visible {
+    if !prefs.visible || (prefs.selected == Session && crate::overview::active(l)) {
         return None;
     }
     let dock = if prefs.selected == Performance {

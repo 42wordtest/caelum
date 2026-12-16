@@ -255,14 +255,24 @@ fn query_pull_request(
         .arg(format!("--head={branch}"))
         .args([
             "--json",
-            "number,title,url,isDraft,baseRefName,reviewDecision",
+            "number,title,url,isDraft,baseRefName,reviewDecision,updatedAt,additions,deletions,statusCheckRollup",
         ]);
     let output = executable.output(command, timeout)?;
-    let requests: Vec<GitHubPullRequest> = serde_json::from_slice(&output)?;
+    #[derive(serde::Deserialize)]
+    struct Listing {
+        #[serde(flatten)]
+        pr: GitHubPullRequest,
+        #[serde(flatten)]
+        summary: Option<caelum_protocol::GitHubPullRequestSummary>,
+    }
+    let requests: Vec<Listing> = serde_json::from_slice(&output)?;
     if requests.len() > 1 {
         return Err(GitHubError::Command(format!("Multiple open pull requests match branch '{branch}'; the session association is ambiguous")));
     }
-    Ok(requests.into_iter().next())
+    Ok(requests.into_iter().next().map(|mut listing| {
+        listing.pr.summary = listing.summary;
+        listing.pr
+    }))
 }
 
 fn github_command(executable: &(impl Gh + ?Sized), project_path: &Path) -> Command {
@@ -465,7 +475,7 @@ mod tests {
 printf '%s\n' "$@" > arguments
 pwd > directory
 printf '%s' "$GH_PROMPT_DISABLED" > no-prompts
-printf '%s' '[{"number":40,"title":"Session UI","url":"https://github.com/example/repo/pull/40","isDraft":true,"baseRefName":"feature/previous","reviewDecision":"CHANGES_REQUESTED"}]'
+printf '%s' '[{"number":40,"title":"Session UI","url":"https://github.com/example/repo/pull/40","isDraft":true,"baseRefName":"feature/previous","reviewDecision":"CHANGES_REQUESTED","updatedAt":"2026-09-30T10:00:00Z","additions":10,"deletions":2,"statusCheckRollup":[]}]'
 "#,
         );
         let pr = fixture.query("feat/$(touch unexpected)").unwrap().unwrap();
@@ -473,7 +483,8 @@ printf '%s' '[{"number":40,"title":"Session UI","url":"https://github.com/exampl
         assert!(pr.is_draft);
         assert_eq!(pr.base_ref_name, "feature/previous");
         assert_eq!(pr.review_decision.as_deref(), Some("CHANGES_REQUESTED"));
-        assert_eq!(fs::read_to_string(fixture.0.join("arguments")).unwrap(), "pr\nlist\n--state=open\n--limit=2\n--head=feat/$(touch unexpected)\n--json\nnumber,title,url,isDraft,baseRefName,reviewDecision\n");
+        assert_eq!(pr.summary.unwrap().additions, 10);
+        assert_eq!(fs::read_to_string(fixture.0.join("arguments")).unwrap(), "pr\nlist\n--state=open\n--limit=2\n--head=feat/$(touch unexpected)\n--json\nnumber,title,url,isDraft,baseRefName,reviewDecision,updatedAt,additions,deletions,statusCheckRollup\n");
         assert_eq!(
             fs::read_to_string(fixture.0.join("directory"))
                 .unwrap()
