@@ -159,7 +159,7 @@ interactions = {
         {"t": 0.6, "type": "key", "name": "Left"},
         {"t": 0.8, "type": "move", "x": 0, "y": 0},
     ]),
-    "sidebar-chats": ("session-feed-colours", [
+    "sidebar-chats": ("session-feed-chats", [
         {"t": 0.2, "key": "nav-chats"},
         {"t": 0.4, "type": "move", "x": 0, "y": 0},
     ]),

@@ -492,11 +492,15 @@ fn action_bar(s: &Workspace, k: &Kit, project: Option<&str>, feed: &Feed) -> El 
         .gap(if compact { 0. } else { 1. })
         .center_y()
         .child(if *feed == Feed::General {
-            text("Chats")
-                .key("sidebar-project-name")
-                .font(k.ty.ui_medium)
-                .color(k.c.text_base)
+            ui::Button::new("New chat")
+                .icon(&PLUS)
+                .variant(rune_kit::ButtonVariant::Neutral)
+                .on_press(sections::new_session_default)
+                .build(k)
+                .h(28.)
+                .self_center()
                 .px(6.)
+                .key("new-session")
         } else {
             k.interactive(
                 row()
@@ -567,18 +571,11 @@ fn action_bar(s: &Workspace, k: &Kit, project: Option<&str>, feed: &Feed) -> El 
                 .key("search-sessions"),
         )
         .children(
-            (l.panels.screen != Screen::Home || *feed == Feed::General).then(|| {
-                quiet_button(
-                    &PLUS,
-                    if *feed == Feed::General {
-                        "New chat"
-                    } else {
-                        "New session in this project"
-                    },
-                )
-                .on_press(sections::new_session_default)
-                .build(k)
-                .key("new-session")
+            (l.panels.screen != Screen::Home && *feed != Feed::General).then(|| {
+                quiet_button(&PLUS, "New session in this project")
+                    .on_press(sections::new_session_default)
+                    .build(k)
+                    .key("new-session")
             }),
         )
         .child(
