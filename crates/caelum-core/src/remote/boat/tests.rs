@@ -20,8 +20,9 @@ async fn fixture() -> (MockServer, Boat) {
         .and(path("/me"))
         .and(header("authorization", "Bearer fixture-key"))
         .respond_with(
-            ResponseTemplate::new(200)
-                .set_body_json(json!({"ok":true,"type":"me","user":{"id":"user-1"}})),
+            ResponseTemplate::new(200).set_body_json(
+                json!({"ok":true,"type":"me","user":{"id":"user-1","login":"alex"}}),
+            ),
         )
         .expect(1)
         .mount(&server)
@@ -47,6 +48,8 @@ async fn lists_every_page_without_exposing_sandbox_secrets() {
         }))).with_priority(rank).expect(1).mount(&server).await;
     }
     let list = boat.inventory().await.unwrap();
+    assert_eq!(list.account_label.as_deref(), Some("alex"));
+    assert_eq!(list.account, "user-1");
     assert_eq!(list.machines.len(), 2);
     assert_ne!(list.machines[0].key, list.machines[1].key);
     assert!(!format!("{list:?}").contains("secret-url"));
@@ -497,6 +500,7 @@ async fn recovery_requests_prompt_status_and_conversations_concurrently() {
         .with_base_url(&format!("http://{}", listener.local_addr().unwrap()))
         .unwrap();
     let boat = Boat {
+        account_label: None,
         client: Client::from_config(config).unwrap(),
         account: "user-1".into(),
     };
