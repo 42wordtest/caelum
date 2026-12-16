@@ -57,7 +57,7 @@ pub(crate) fn composer_list(section: El, header: El, rows: El, k: &Kit) -> El {
                 .w_full()
                 .pt(5.)
                 .pb(6.)
-                .fill(k.c.layer_01)
+                .fill(k.c.layer_02)
                 .sticky_bottom(0.)
                 .child(super::divider(k)),
         )
@@ -93,7 +93,7 @@ pub(crate) fn composer_surface(content: El, k: &Kit) -> El {
         .w_full()
         .padding(12.)
         .radius(k.radius.lg + 5.)
-        .gradient(k.c.layer_02, k.c.layer_01)
+        .fill(k.c.layer_02)
         .border(1., k.c.border_base)
         .focus_within_ring(1., 0., k.c.border_strong)
         .focus_within_flat()
