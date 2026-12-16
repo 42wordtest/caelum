@@ -65,6 +65,8 @@ use rune_kit::Kit;
 pub(crate) struct State {
     open_when_ready: Option<(String, checkout::Open)>,
     key: TextEdit,
+    pub(crate) changing_boat: bool,
+    browser_sign_in: bool,
     form: picker::Form,
     pub(crate) setup: Setup,
     personal: personal::State,
@@ -178,6 +180,10 @@ fn machine_identity(name: &str, address: &str, title: rune::TextStyle, k: &Kit) 
 }
 
 fn machine_status(state: &str, k: &Kit) -> El {
+    status(state, machine_dot_color(state, k), k)
+}
+
+fn status(state: &str, color: rune::Color, k: &Kit) -> El {
     row()
         .role("status")
         .label(state)
@@ -187,7 +193,7 @@ fn machine_status(state: &str, k: &Kit) -> El {
             rune::el()
                 .size(6.0, 6.0)
                 .radius(3.0)
-                .fill(machine_dot_color(state, k))
+                .fill(color)
                 .a11y_hidden(),
         )
         .child(ui::caption(state, k))
@@ -260,6 +266,8 @@ fn connect(s: &mut Workspace) {
         return;
     }
     let mut key = std::mem::take(&mut l.remote.key);
+    l.remote.browser_sign_in = key.text.trim().is_empty();
+    l.remote.changing_boat = false;
     l.app.connect_boat(std::mem::take(&mut key.text));
     l.schedule();
 }
@@ -269,6 +277,8 @@ fn connection(s: &Workspace, k: &Kit) -> El {
     let remote = &l.app.remote;
     let busy = matches!(remote.connection, Connection::Loading(_));
     let connected = remote.inventory.is_some();
+    let failed = matches!(remote.connection, Connection::Failed(_));
+    let editing = l.remote.changing_boat;
     let mut view = col().w_full().gap(10.0).child(
         row()
             .w_full()
@@ -280,7 +290,21 @@ fn connection(s: &Workspace, k: &Kit) -> El {
                     .font(crate::theme::section_title())
                     .color(k.c.text_base),
             )
-            .children(connected.then(|| ui::caption("Connected", k)))
+            .children(
+                remote
+                    .inventory
+                    .as_ref()
+                    .filter(|_| !failed)
+                    .map(|inventory| {
+                        let label = inventory.account_label.as_ref().map_or_else(
+                            || "Connected".to_owned(),
+                            |name| format!("Connected as {name}"),
+                        );
+                        status(&label, k.c.success.icon, k)
+                            .max_w(240.)
+                            .key("boat-connected")
+                    }),
+            )
             .child(rune::el().grow(1.0))
             .child(
                 crate::quiet_button(&ui::REFRESH, "Refresh Boat machines")
@@ -294,11 +318,25 @@ fn connection(s: &Workspace, k: &Kit) -> El {
                     .key("refresh-boat-machines"),
             )
             .children(connected.then(|| {
+                ui::Button::new(if editing { "Cancel" } else { "Change…" })
+                    .variant(rune_kit::ButtonVariant::GhostMuted)
+                    .disabled(busy)
+                    .on_press(|s: &mut Workspace| {
+                        let remote = &mut live_mut(s).remote;
+                        remote.changing_boat = !remote.changing_boat;
+                        remote.key = TextEdit::default();
+                    })
+                    .build(k)
+                    .key("change-boat")
+            }))
+            .children(connected.then(|| {
                 ui::Button::new("Disconnect")
                     .variant(rune_kit::ButtonVariant::GhostMuted)
                     .disabled(busy)
                     .on_press(|s: &mut Workspace| {
                         let l = live_mut(s);
+                        l.remote.changing_boat = false;
+                        l.remote.key = TextEdit::default();
                         l.app.disconnect_boat();
                         l.schedule();
                     })
@@ -309,56 +347,56 @@ fn connection(s: &Workspace, k: &Kit) -> El {
                     .then(|| create_button(k).key("settings-create-vm")),
             ),
     );
-    view = view.child(
-        row()
-            .w_full()
-            .gap(8.0)
-            .center_y()
-            .child(
-                ui::field(
-                    &l.remote.key,
-                    "Boat API key",
-                    if connected {
-                        "Replace Boat API key…"
-                    } else {
-                        "Boat API key (optional)"
-                    },
-                    k,
+    if (!connected || editing) && !l.remote.browser_sign_in {
+        view = view.child(
+            row()
+                .w_full()
+                .gap(8.0)
+                .center_y()
+                .child(
+                    ui::field(&l.remote.key, "Boat API key", "Boat API key (optional)", k)
+                        .secure()
+                        .grow(1.0)
+                        .min_w(0.0)
+                        .key("boat-api-key")
+                        .on_input_key(|s: &mut Workspace, ev, _| {
+                            if ev.key != rune::Key::Enter {
+                                return false;
+                            }
+                            connect(s);
+                            true
+                        })
+                        .on_edit(|s: &mut Workspace| &mut live_mut(s).remote.key),
                 )
-                .secure()
-                .grow(1.0)
-                .min_w(0.0)
-                .key("boat-api-key")
-                .on_input_key(|s: &mut Workspace, ev, _| {
-                    if ev.key != rune::Key::Enter {
-                        return false;
-                    }
-                    connect(s);
-                    true
-                })
-                .on_edit(|s: &mut Workspace| &mut live_mut(s).remote.key),
-            )
-            .child(
-                ui::Button::new(if l.remote.key.text.trim().is_empty() {
-                    "Sign in with Boat"
-                } else if connected {
-                    "Update key"
-                } else {
-                    "Connect Boat"
-                })
-                .variant(if connected {
-                    rune_kit::ButtonVariant::Neutral
-                } else {
-                    rune_kit::ButtonVariant::Contrast
-                })
-                .disabled(busy)
-                .on_press(connect)
-                .build(k)
-                .key("connect-boat"),
-            ),
-    );
+                .child(
+                    ui::Button::new(if l.remote.key.text.trim().is_empty() {
+                        "Sign in with Boat"
+                    } else if connected {
+                        "Update key"
+                    } else {
+                        "Connect Boat"
+                    })
+                    .variant(if connected {
+                        rune_kit::ButtonVariant::Neutral
+                    } else {
+                        rune_kit::ButtonVariant::Contrast
+                    })
+                    .disabled(busy)
+                    .on_press(connect)
+                    .build(k)
+                    .key("connect-boat"),
+                ),
+        );
+    }
     if busy {
-        view = view.child(loading("Connecting to Boat…", k));
+        view = view.child(loading(
+            if l.remote.browser_sign_in {
+                "Finish signing in to Boat in your browser…"
+            } else {
+                "Connecting to Boat…"
+            },
+            k,
+        ));
     }
     if let Connection::Failed(error) = &remote.connection {
         view = view.child(ui::notice("Couldn’t connect to Boat", error, k).role("alert"));

@@ -55,11 +55,14 @@ pub(super) async fn saved() -> Result<Session, String> {
     authenticate(&key).await
 }
 
-pub(super) async fn authorize(key: &Option<Credential>) -> Result<Credential, String> {
+pub(super) async fn authorize(
+    key: &Option<Credential>,
+    finish: impl AsyncFnOnce(Credential) -> Result<super::Inventory, String>,
+) -> Result<super::Inventory, String> {
     match key {
         Some(key) if key.0.starts_with('{') => Err("Invalid Boat API key".into()),
-        Some(key) => Ok(key.clone()),
-        None => oauth::sign_in().await,
+        Some(key) => finish(key.clone()).await,
+        None => oauth::sign_in(finish).await,
     }
 }
 

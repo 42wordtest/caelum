@@ -167,6 +167,7 @@ mod personal_tests {
     #[tokio::test]
     async fn boat_runner_setup_never_runs_for_a_personal_machine() {
         let boat = Boat {
+            account_label: None,
             client: boat_sdk::Client::from_config(boat_sdk::Config::new("example-key").unwrap())
                 .unwrap(),
             account: "account".into(),

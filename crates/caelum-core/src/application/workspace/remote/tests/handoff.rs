@@ -18,6 +18,7 @@ fn local(app: &mut Workspace) -> usize {
         name: "Project".into(),
     });
     app.remote.inventory = Some(Inventory {
+        account_label: None,
         account: "owner".into(),
         machines: vec![machine("vm")],
     });

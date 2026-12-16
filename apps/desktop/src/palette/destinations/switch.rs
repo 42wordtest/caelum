@@ -370,6 +370,7 @@ mod tests {
             machines.push(machine);
         }
         l.app.remote.inventory = Some(Inventory {
+            account_label: None,
             account: "example".into(),
             machines,
         });
@@ -706,6 +707,7 @@ mod tests {
         ));
         l.home.editor.replace_text("Home draft");
         l.app.remote.inventory = Some(Inventory {
+            account_label: None,
             account: "example".into(),
             machines: vec![machine("example")],
         });
@@ -906,6 +908,7 @@ mod tests {
         let a = named_machine("example", "vm-a", "dev-a");
         let b = named_machine("example", "vm-b", "dev-b");
         l.app.remote.inventory = Some(Inventory {
+            account_label: None,
             account: "example".into(),
             machines: vec![a.clone(), b.clone()],
         });
@@ -962,6 +965,7 @@ mod tests {
         let mut stopped = named_machine("example", "vm-a", "dev-a");
         stopped.state = "stopped".into();
         live_mut(&mut s).app.remote.inventory = Some(Inventory {
+            account_label: None,
             account: "example".into(),
             machines: vec![stopped],
         });
@@ -971,6 +975,7 @@ mod tests {
         );
 
         live_mut(&mut s).app.remote.inventory = Some(Inventory {
+            account_label: None,
             account: "switched".into(),
             machines: Vec::new(),
         });
@@ -990,6 +995,7 @@ mod tests {
         l.app.home.draft.text = "Home draft".into();
         l.home.editor.replace_text("Home draft");
         l.app.remote.inventory = Some(Inventory {
+            account_label: None,
             account: "someone-else".into(),
             machines: vec![machine("someone-else")],
         });

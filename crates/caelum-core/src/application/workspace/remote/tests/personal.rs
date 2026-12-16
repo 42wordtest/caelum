@@ -231,6 +231,7 @@ fn boat_account_changes_preserve_personal_checkouts_and_drafts() {
         request,
         Ok(Reply::Remote(crate::remote::Outcome::Inventory(
             crate::remote::Inventory {
+                account_label: None,
                 account: "another-account".into(),
                 machines: Vec::new(),
             },
