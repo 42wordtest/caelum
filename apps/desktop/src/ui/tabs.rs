@@ -4,13 +4,14 @@
 //! session opens it, switching never reorders the set, and closing a tab removes only the
 //! tab: the session, its draft and any running work stay untouched in the sidebar.
 
+mod groups;
 mod layout;
 mod preview;
 mod switching;
 
 pub(crate) use switching::{menu_row, shortcut};
 
-use std::{collections::HashMap, time::Duration};
+use std::time::Duration;
 
 use crate::{
     PLUS, Workspace,
@@ -119,6 +120,7 @@ enum Preview {
 pub struct State {
     open: Vec<Open>,
     recent: Vec<FeedSession>,
+    groups: groups::Groups,
     drag: TabDragState,
     locked_widths: Vec<f32>,
     preview: Preview,
@@ -133,6 +135,7 @@ impl State {
             .filter_map(|id| Open::from_feed(app, id))
             .collect();
         self.recent.clear();
+        self.groups = groups::Groups::default();
     }
 
     fn remember(&self, app: &mut Application) {
@@ -208,6 +211,7 @@ impl State {
         {
             self.open.push(tab);
         }
+        self.groups.sync(app, &mut self.open, active);
         self.remember(app);
         self.recent.retain(|id| app.open_tabs.contains(id));
         if let Some(active) = active.filter(|id| allow && app.open_tabs.contains(id))
@@ -238,7 +242,11 @@ impl State {
         if self.revealed != target {
             self.revealed = target;
             if let Some((index, ..)) = target {
-                tx.scroll_into_view(format!("t-{}", self.open[index].id()));
+                let id = self
+                    .groups
+                    .collapsed_id(index)
+                    .unwrap_or_else(|| self.open[index].id());
+                tx.scroll_into_view(format!("t-{id}"));
             }
         }
     }
@@ -265,14 +273,6 @@ impl State {
             .flatten();
         Close { was_active, next }
     }
-
-    fn reorder(&mut self, reorder: &TabReorder) {
-        if reorder.from >= self.open.len() || reorder.to >= self.open.len() {
-            return;
-        }
-        let tab = self.open.remove(reorder.from);
-        self.open.insert(reorder.to, tab);
-    }
 }
 
 fn activate(s: &mut Workspace, tab: &Open) {
@@ -285,6 +285,11 @@ fn activate(s: &mut Workspace, tab: &Open) {
 }
 
 pub(crate) fn select(s: &mut Workspace, id: &str) {
+    if let Some(path) = id.strip_prefix("project-") {
+        let tabs = &mut live_mut(s).tabs;
+        tabs.groups.toggle(path);
+        return;
+    }
     let tab = live(s).tabs.get(id);
     if let Some(tab) = tab {
         // The switcher can reselect the active tab after the user scrolled it away.
@@ -298,6 +303,9 @@ pub(crate) fn close(s: &mut Workspace, id: &str) {
         let l = live_mut(s);
         let active = l.app.selected_tab();
         let outcome = l.tabs.close(id, active.as_ref());
+        l.tabs
+            .groups
+            .sync(&l.app, &mut l.tabs.open, active.as_ref());
         l.tabs.remember(&mut l.app);
         l.schedule();
         if !outcome.was_active {
@@ -311,13 +319,6 @@ pub(crate) fn close(s: &mut Workspace, id: &str) {
         // it does not archive the session or stop its work.
         None => crate::home::open(s),
     }
-}
-
-pub(crate) fn reorder(s: &mut Workspace, reorder: TabReorder) {
-    let l = live_mut(s);
-    l.tabs.reorder(&reorder);
-    l.tabs.remember(&mut l.app);
-    l.schedule();
 }
 
 pub(crate) fn new_thread(s: &mut Workspace) {
@@ -427,6 +428,7 @@ fn context(l: &crate::live::Live, tab: &Open) -> String {
 }
 
 struct Label<'a> {
+    slot: groups::Slot,
     tab: &'a Open,
     group: Option<&'a str>,
     title: &'a str,
@@ -436,40 +438,35 @@ struct Label<'a> {
 }
 
 fn labels<'a>(l: &'a crate::live::Live, selected: Option<usize>, k: &Kit) -> Vec<Label<'a>> {
-    let mut counts = HashMap::new();
-    let groups: Vec<_> = l
-        .tabs
-        .open
-        .iter()
-        .map(|tab| {
-            let group = tab.feed().project_group(&l.app);
-            if let Some(path) = group {
-                *counts.entry(path).or_insert(0) += 1;
-            }
-            group
-        })
-        .collect();
     let font = layout::font(k);
-    l.tabs
-        .open
-        .iter()
-        .zip(groups)
-        .enumerate()
-        .map(|(i, (tab, group))| {
-            let active = selected == Some(i);
+    let tabs = &l.tabs;
+    tabs.groups
+        .slots(tabs.open.len())
+        .into_iter()
+        .map(|slot| {
+            let tab = &tabs.open[slot.index];
+            let group = tab.feed().project_group(&l.app);
+            let active = selected == Some(slot.index);
             let (title, _) = identity(&l.app, tab);
             let text = group
-                .filter(|path| !active && counts[path] == 1)
+                .filter(|path| slot.header || (!active && tabs.groups.single(path)))
                 .map(|path| crate::checkouts::project_name(&l.app, path))
                 .filter(|name| !name.is_empty())
                 .unwrap_or(title);
+            let status = if slot.header {
+                (!slot.expanded).then(|| groups::summary(l, slot)).flatten()
+            } else {
+                status(&l.app, tab, active)
+            };
             Label {
+                slot,
                 tab,
                 group,
                 title,
                 text,
-                status: status(&l.app, tab, active),
-                text_width: rune::text::measure(text, &[], font, None).0.ceil(),
+                status,
+                text_width: rune::text::measure(text, &[], font, None).0.ceil()
+                    + if slot.header { 20. } else { 0. },
             }
         })
         .collect()
@@ -483,13 +480,34 @@ fn item<'a>(
     shift: f32,
 ) -> TabItem<'a, Workspace> {
     let l = live(s);
-    let badge = l.feed.project_badge(&l.app, label.group, k).size(16., 16.);
+    if label.slot.header {
+        let path = label.group.expect("project group");
+        let count = label.slot.len;
+        let expanded = label.slot.expanded;
+        return TabItem::new(
+            format!("project-{path}"),
+            format!("{}  {count}", label.text),
+        )
+        .avatar(l.feed.project_badge(&l.app, Some(path), k).size(16., 16.))
+        .closable(false)
+        .status(label.status)
+        .decorate(move |slot, _| {
+            slot.w(width)
+                .offset(shift, 0.)
+                .expanded(expanded)
+                .label(format!("{} · {count} tabs", label.text))
+        });
+    }
     let text = layout::shorten(&label, width, k);
     let shortened = text != label.text;
     let mut item = TabItem::new(label.tab.id(), text)
         .status(label.status)
-        .avatar(badge)
         .closable(true);
+    if label.slot.expanded {
+        item = item.avatar(rune::el().size(0., 0.));
+    } else {
+        item = item.avatar(l.feed.project_badge(&l.app, label.group, k).size(16., 16.));
+    }
     if let Open::Local { index, .. } = label.tab
         && let Some(editor) =
             crate::commands::rename::view(s, *index, crate::commands::rename::Place::Heading, k)
@@ -522,8 +540,15 @@ pub(super) fn plus(k: &Kit) -> El {
 pub(crate) fn strip(s: &Workspace, k: &Kit, viewport: Option<f32>) -> El {
     let l = live(s);
     let selected = l.app.selected_tab().and_then(|feed| l.tabs.position(&feed));
-    let active = selected.map(|i| l.tabs.open[i].id());
+    let active = selected.map(|i| {
+        l.tabs
+            .groups
+            .collapsed_id(i)
+            .unwrap_or_else(|| l.tabs.open[i].id())
+    });
     let labels = labels(l, selected, k);
+    let slots: Vec<_> = labels.iter().map(|label| label.slot).collect();
+    let selected = selected.and_then(|i| slots.iter().position(|slot| slot.represents(i)));
     let layout = layout::measure(&l.tabs, &labels, selected, viewport);
     let items: Vec<_> = labels
         .into_iter()
@@ -605,10 +630,16 @@ pub(crate) fn strip(s: &Workspace, k: &Kit, viewport: Option<f32>) -> El {
                 if let Some(drag) = layout.drag {
                     reorder.to = drag.to;
                 }
-                if selected != Some(reorder.from) {
+                if selected != Some(reorder.from) && !reorder.id.starts_with("project-") {
                     select(s, &reorder.id);
                 }
-                self::reorder(s, reorder);
+                let l = live_mut(s);
+                groups::reorder(&mut l.tabs.open, &slots, reorder);
+                l.tabs
+                    .groups
+                    .sync(&l.app, &mut l.tabs.open, l.app.selected_tab().as_ref());
+                l.tabs.remember(&mut l.app);
+                l.schedule();
             },
         )
         .build(k)
