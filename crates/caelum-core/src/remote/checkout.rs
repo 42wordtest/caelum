@@ -2,7 +2,7 @@ use super::{Machine, MachineId};
 use serde::{Deserialize, Serialize};
 use std::{collections::BTreeMap, time::Instant};
 
-/// Boat uses the published GitHub repository and branch. Personal SSH
+/// Boat uses a published GitHub repository or a VM-only workspace. Personal SSH
 /// checkouts keep their physical path or an explicitly supplied clone URL.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Source {
@@ -44,8 +44,35 @@ impl BranchPublication {
 }
 
 impl Source {
+    // An absolute path cannot collide with a GitHub owner/repository. Keep it
+    // in the persisted repository field so targets retain the same identity.
+    pub(crate) const WORKSPACE: &str = "/home/user/workspace";
+
+    pub fn empty_workspace(account: String) -> Self {
+        Self {
+            project: super::native::project_key(&uuid::Uuid::new_v4().to_string()),
+            account,
+            repository: Self::WORKSPACE.into(),
+            base: "main".into(),
+            publish: None,
+            published_tip: None,
+            environment: None,
+        }
+    }
+
+    pub fn is_workspace(&self) -> bool {
+        self.repository == Self::WORKSPACE && self.project.starts_with("boat://checkout/")
+    }
+
     /// Older persisted plans may name a separate working branch.
     pub(crate) fn valid_plan_branch(&self, branch: &str) -> bool {
+        if self.is_workspace() {
+            return branch == "main"
+                && self.base == branch
+                && self.publish.is_none()
+                && self.published_tip.is_none()
+                && self.environment.is_none();
+        }
         valid_branch(&self.base)
             && valid_branch(branch)
             && self

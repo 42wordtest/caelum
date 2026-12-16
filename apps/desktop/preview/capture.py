@@ -89,6 +89,11 @@ interactions = {
     "remote-provider": ("remote-machine", [{"t": 0.1, "type": "key", "name": "Escape"}, {"t": 0.35, "key": "agent-trigger"}]),
     "remote-sessions": ("remote-machine", [{"t": 0.1, "type": "key", "name": "Escape"}, {"t": 0.25, "key": "vm-threads"}, {"t": 0.45, "key": "new-vm-session"}, {"t": 0.7, "key": "vm-threads"}]),
     "remote-create-ready": ("remote-create", []),
+    "remote-project-choice": ("remote-create", [{"t": 0.25, "key": "change-vm-project"}]),
+    "remote-empty-workspace": ("remote-create", [
+        {"t": 0.25, "key": "change-vm-project"},
+        {"t": 0.5, "key": "vm-empty-workspace"},
+    ]),
     "remote-remove": ("remote-working", [
         {"t": 0.15, "type": "key", "name": "n", "cmd": True, "shift": True},
         {"t": 0.35, "type": "secondary-click", "key": "launch-vm-checkout-example"},
@@ -448,6 +453,8 @@ MERMAID = (("figure", "Mermaid"), ("img", "Mermaid diagram"))
 FALLBACK_SOURCE = "flowchart LR\n  A -->"
 FILE_IMAGE = "black-hole-ascii-dark-background.png"
 EXPECTATIONS = {
+    "remote-project-choice": Expect(texts=("Empty workspace", "Open project folder…")),
+    "remote-empty-workspace": Expect(texts=("Empty workspace", "Harness", "Create VM")),
     "terminal-single": Expect((("tab", "Terminal 1"), ("log", "Terminal output")), texts=("$ git status",)),
     "composer-agent": Expect((("option", "Build"), ("option", "Plan"), ("option", "Orchestrator"))),
     "composer-queue-expanded": Expect((("region", "Queued messages"), ("button", "Pause queue"))),
