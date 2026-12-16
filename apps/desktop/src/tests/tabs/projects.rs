@@ -20,7 +20,7 @@ fn dragging_a_collapsed_project_moves_all_its_threads_together() {
 }
 
 #[test]
-fn project_name_toggles_threads_without_switching_or_closing_them() {
+fn project_header_returns_to_recent_thread_and_folds_when_leaving() {
     let mut rt = design_runtime("thread-groups", (1280., 900.));
     let header = "t-project-/projects/caelum";
     let open = live(&rt.state).app.open_tabs.clone();
@@ -28,10 +28,15 @@ fn project_name_toggles_threads_without_switching_or_closing_them() {
     assert!(tab(&rt, 0).is_none());
     click(&mut rt, header);
     advance(&mut rt, 0.4);
-    assert_eq!(live(&rt.state).app.selected, Some(3));
+    assert_eq!(live(&rt.state).app.selected, Some(6));
     assert_eq!(element(&rt, header).expanded, Some(true));
     for index in [0, 1, 2, 6] {
         let path = tab(&rt, index).unwrap().path;
+        assert!(
+            rt.elements()
+                .iter()
+                .any(|e| e.path.starts_with(&path) && e.key.as_deref() == Some("tab-provider"))
+        );
         assert!(
             !rt.elements()
                 .iter()
@@ -39,6 +44,14 @@ fn project_name_toggles_threads_without_switching_or_closing_them() {
         );
     }
     click(&mut rt, "t-local-1");
+    click(&mut rt, "t-local-3");
+    advance(&mut rt, 0.4);
+    assert_eq!(element(&rt, header).expanded, Some(false));
+    assert!(tab(&rt, 1).is_none());
+    click(&mut rt, header);
+    advance(&mut rt, 0.4);
+    assert_eq!(live(&rt.state).app.selected, Some(1));
+    assert!(tab(&rt, 1).is_some());
     click(&mut rt, header);
     advance(&mut rt, 0.4);
     assert_eq!(live(&rt.state).app.selected, Some(1));
