@@ -51,6 +51,7 @@ pub(crate) fn scene(s: &mut Workspace, name: &str) {
         ),
     };
     l.app.remote.inventory = Some(Inventory {
+        account_label: Some("alex".into()),
         account: source.account.clone(),
         machines: vec![machine.clone()],
     });

@@ -199,6 +199,16 @@ pub(super) fn launch_pi(s: &mut Workspace, id: &str) {
 
 pub(crate) fn sync(l: &mut Live, tx: &mut Tx) -> bool {
     let mut changed = super::create::connected(l);
+    if l.remote.browser_sign_in && !matches!(l.app.remote.connection, super::Connection::Loading(_))
+    {
+        l.remote.browser_sign_in = false;
+        if matches!(l.app.remote.connection, super::Connection::Idle)
+            && l.app.remote.inventory.is_some()
+        {
+            tx.focus_window("main");
+        }
+        changed = true;
+    }
     if l.panels.overlay() == Some(Screen::VmSetup)
         && l.remote.setup == super::Setup::Handoff
         && let Some(caelum_core::application::HandoffSource::Composer(i)) =

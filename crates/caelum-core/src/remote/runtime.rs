@@ -249,20 +249,18 @@ impl Backend {
                 .power(key, *resume)
                 .await
                 .map(Outcome::Machine),
-            Operation::Connect(key) => {
+            Operation::Connect(key) => credentials::authorize(key, async |key| {
                 let (reply, result) = oneshot::channel();
                 connection
-                    .send(ConnectionMsg::Connect {
-                        key: credentials::authorize(key).await?,
-                        reply,
-                    })
+                    .send(ConnectionMsg::Connect { key, reply })
                     .await
                     .map_err(|_| "Remote connection closed".to_owned())?;
                 result
                     .await
                     .map_err(|_| "Remote connection closed".to_owned())?
-                    .map(Outcome::Inventory)
-            }
+            })
+            .await
+            .map(Outcome::Inventory),
             Operation::Inventory => Self::connected(connection)
                 .await?
                 .inventory()

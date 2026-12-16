@@ -339,8 +339,8 @@ const SEARCH_ENTRIES: &[SearchEntry] = &[
     },
     SearchEntry {
         page: Page::Remote,
-        title: "Sign in with Boat",
-        terms: "remote boat api key credential connection oauth",
+        title: "Boat account",
+        terms: "remote boat sign in with boat api key credential connection oauth change disconnect",
         target: Target::control("boat-api-key"),
         available: None,
     },
@@ -589,6 +589,15 @@ fn choose_result(s: &mut Workspace, entry: &Hit, tx: &mut Tx) {
     l.panels.settings_search_cursor = None;
     if entry.page == Page::Remote && !matches!(entry.target, Target::Machine(..)) {
         crate::remote::show_machine_list(l);
+        if matches!(
+            entry.target,
+            Target::Key {
+                focus: "boat-api-key",
+                ..
+            }
+        ) {
+            l.remote.changing_boat = true;
+        }
         if matches!(
             entry.target,
             Target::Key {

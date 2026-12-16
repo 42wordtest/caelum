@@ -20,6 +20,7 @@ fn machine() -> Machine {
 
 fn inventory() -> Inventory {
     Inventory {
+        account_label: None,
         account: "example".into(),
         machines: vec![machine()],
     }
