@@ -1,0 +1,182 @@
+//! Project headers are presentation only. Shortcuts, closing and saved tabs
+//! always address conversations in the same order as their expanded groups.
+use super::{Application, FeedSession, Open, TabItemStatus, TabReorder, status};
+use std::collections::HashMap;
+
+const MIN_GROUP: usize = 3;
+
+#[derive(Default)]
+pub(super) struct Groups {
+    projects: HashMap<String, Project>,
+    selected: Option<FeedSession>,
+}
+
+struct Project {
+    start: usize,
+    len: usize,
+    active: bool,
+    manual: Option<bool>,
+}
+
+impl Project {
+    fn expanded(&self) -> bool {
+        self.manual.unwrap_or(self.active)
+    }
+}
+
+impl Groups {
+    pub fn sync(&mut self, app: &Application, open: &mut [Open], active: Option<&FeedSession>) {
+        let selected = active.and_then(|id| id.project_group(app));
+        let mut projects = HashMap::new();
+        for (index, tab) in open.iter().enumerate() {
+            let Some(path) = tab.feed().project_group(app) else {
+                continue;
+            };
+            let project = projects.entry(path).or_insert_with(|| Project {
+                start: index,
+                len: 0,
+                active: selected == Some(path),
+                manual: self.projects.get(path).and_then(|p| p.manual),
+            });
+            project.len += 1;
+        }
+        // Keep a project's first position and the relative order of its tabs,
+        // including when a worktree was opened after a different project.
+        let mut next = 0;
+        while next < open.len() {
+            let start = next;
+            next += 1;
+            let Some(path) = open[start].feed().project_group(app) else {
+                continue;
+            };
+            let group = projects.get_mut(path).unwrap();
+            if group.len < MIN_GROUP {
+                continue;
+            }
+            group.start = start;
+            while next < start + group.len {
+                let offset = open[next..]
+                    .iter()
+                    .position(|tab| tab.feed().project_group(app) == Some(path))
+                    .unwrap();
+                open[next..=next + offset].rotate_right(1);
+                next += 1;
+            }
+        }
+        for p in projects.values_mut() {
+            if p.len < MIN_GROUP
+                || (p.active && self.selected.as_ref() != active && p.manual == Some(false))
+            {
+                p.manual = None;
+            }
+        }
+        self.selected = active.cloned();
+        self.projects = projects
+            .into_iter()
+            .map(|(path, p)| (path.to_owned(), p))
+            .collect();
+    }
+
+    pub fn toggle(&mut self, path: &str) {
+        if let Some(project) = self.projects.get_mut(path) {
+            project.manual = Some(!project.expanded());
+        }
+    }
+
+    pub fn single(&self, path: &str) -> bool {
+        self.projects.get(path).is_none_or(|p| p.len == 1)
+    }
+
+    pub fn collapsed_id(&self, index: usize) -> Option<String> {
+        self.projects.iter().find_map(|(path, p)| {
+            (p.len >= MIN_GROUP && !p.expanded() && (p.start..p.start + p.len).contains(&index))
+                .then(|| format!("project-{path}"))
+        })
+    }
+
+    pub fn slots(&self, count: usize) -> Vec<Slot> {
+        let mut slots = Vec::new();
+        let mut index = 0;
+        while index < count {
+            let group = self
+                .projects
+                .values()
+                .find(|p| p.start == index && p.len >= MIN_GROUP && index + p.len <= count);
+            let len = group.map_or(1, |p| p.len);
+            let expanded = group.is_some_and(Project::expanded);
+            let slot = Slot {
+                index,
+                start: index,
+                len,
+                expanded,
+                header: false,
+            };
+            if group.is_some() {
+                slots.push(Slot {
+                    header: true,
+                    ..slot
+                });
+            }
+            if group.is_none() || expanded {
+                slots.extend((index..index + len).map(|index| Slot { index, ..slot }));
+            }
+            index += len;
+        }
+        slots
+    }
+}
+
+#[derive(Clone, Copy)]
+pub(super) struct Slot {
+    pub index: usize,
+    start: usize,
+    pub len: usize,
+    pub expanded: bool,
+    pub header: bool,
+}
+
+impl Slot {
+    pub fn represents(self, index: usize) -> bool {
+        if self.header {
+            !self.expanded && (self.start..self.start + self.len).contains(&index)
+        } else {
+            self.index == index
+        }
+    }
+}
+
+pub(super) fn summary(l: &crate::live::Live, slot: Slot) -> Option<TabItemStatus> {
+    l.tabs.open[slot.start..slot.start + slot.len]
+        .iter()
+        .filter_map(|tab| status(&l.app, tab, false))
+        .max_by_key(|s| match s {
+            TabItemStatus::Attention => 4,
+            TabItemStatus::Failed => 3,
+            TabItemStatus::Busy => 2,
+            TabItemStatus::Unread => 1,
+            TabItemStatus::Saved => 0,
+        })
+}
+
+pub(super) fn reorder(open: &mut [Open], slots: &[Slot], reorder: TabReorder) {
+    let (Some(from), Some(to)) = (slots.get(reorder.from), slots.get(reorder.to)) else {
+        return;
+    };
+    if from.start + from.len > open.len() || to.start + to.len > open.len() {
+        return;
+    }
+    if from.start == to.start {
+        if !from.header {
+            let (a, b) = (from.index, to.index);
+            if a < b {
+                open[a..=b].rotate_left(1)
+            } else {
+                open[b..=a].rotate_right(1)
+            }
+        }
+    } else if from.start < to.start {
+        open[from.start..to.start + to.len].rotate_left(from.len);
+    } else {
+        open[to.start..from.start + from.len].rotate_right(from.len);
+    }
+}

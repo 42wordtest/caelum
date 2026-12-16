@@ -1,5 +1,66 @@
 use super::*;
 
+#[test]
+fn dragging_a_collapsed_project_moves_all_its_threads_together() {
+    use caelum_core::application::FeedSession::Local;
+    let mut rt = design_runtime("thread-groups", (1280., 900.));
+    let (x, y) = rt.find("t-project-/projects/caelum").unwrap();
+    let [left, _, width, _] = tab(&rt, 3).unwrap().rect;
+    let end = left + width - 8.;
+    rt.pointer_down(x, y);
+    for at in [x + 20., end] {
+        rt.pointer_move(at, y);
+        advance(&mut rt, 0.2);
+    }
+    rt.pointer_up(end, y);
+    advance(&mut rt, 0.5);
+    let app = &live(&rt.state).app;
+    assert_eq!(app.selected, Some(3));
+    assert_eq!(app.open_tabs, [3, 0, 1, 2, 6].map(Local));
+}
+
+#[test]
+fn project_name_toggles_threads_without_switching_or_closing_them() {
+    let mut rt = design_runtime("thread-groups", (1280., 900.));
+    let header = "t-project-/projects/caelum";
+    let open = live(&rt.state).app.open_tabs.clone();
+    assert_eq!(element(&rt, header).expanded, Some(false));
+    assert!(tab(&rt, 0).is_none());
+    click(&mut rt, header);
+    advance(&mut rt, 0.4);
+    assert_eq!(live(&rt.state).app.selected, Some(3));
+    assert_eq!(element(&rt, header).expanded, Some(true));
+    for index in [0, 1, 2, 6] {
+        let path = tab(&rt, index).unwrap().path;
+        assert!(
+            !rt.elements()
+                .iter()
+                .any(|e| e.path.starts_with(&path) && e.key.as_deref() == Some("project-badge"))
+        );
+    }
+    click(&mut rt, "t-local-1");
+    click(&mut rt, header);
+    advance(&mut rt, 0.4);
+    assert_eq!(live(&rt.state).app.selected, Some(1));
+    assert_eq!(live(&rt.state).app.open_tabs, open);
+    assert!(tab(&rt, 1).is_none());
+    key(
+        &mut rt,
+        Key::Command('3'),
+        Mods {
+            cmd: true,
+            ..Default::default()
+        },
+    );
+    advance(&mut rt, 0.4);
+    assert_eq!(live(&rt.state).app.selected, Some(2));
+    assert!(tab(&rt, 2).is_some());
+    close_tab(&mut rt, 1);
+    close_tab(&mut rt, 0);
+    assert!(rt.find(header).is_none());
+    assert!(tab(&rt, 2).is_some() && tab(&rt, 6).is_some());
+}
+
 fn label(rt: &Runtime<Workspace>, index: usize) -> ElementInfo {
     let tab = tab(rt, index).unwrap();
     let mut label = rt

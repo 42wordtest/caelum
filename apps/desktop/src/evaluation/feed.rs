@@ -62,6 +62,18 @@ pub(super) fn scene(state: &mut Workspace, name: &str) -> bool {
         });
         return true;
     }
+    if name == "thread-groups" {
+        scene(state, "session-feed");
+        let l = crate::live::live_mut(state);
+        let fourth = l.app.new_session(l.app.sessions[0].scope.clone());
+        l.app.sessions[fourth].title = "Empty workspace".into();
+        for i in [0, 1, 2, fourth, 3] {
+            l.app.select(i);
+            l.sync_tabs();
+        }
+        l.sync_editors();
+        return true;
+    }
     if name == "session-feed-child" {
         scene(state, "session-feed");
         super::review::scene(state, "session-review-feedback");

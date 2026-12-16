@@ -17,6 +17,8 @@ interactions = {
     "window-chrome": ("inspector", []),
     "window-chrome-collapsed": ("inspector", [{"t": 0.25, "key": "sidebar-toggle"}]),
     "thread-switcher": ("thread-tabs", [{"t": 0.35, "key": "thread-switcher-trigger"}]),
+    "thread-groups": ("thread-groups", []),
+    "thread-groups-open": ("thread-groups", [{"t": 0.35, "key": "t-project-/projects/caelum"}]),
     "thread-preview": ("thread-tabs", [{"t": 0.5, "type": "move", "key": "t-local-4"}]),
     "split-switcher": ("composer-split-many", [{"t": 0.35, "key": "split-switcher-trigger"}]),
     "split-overview": ("composer-split", [

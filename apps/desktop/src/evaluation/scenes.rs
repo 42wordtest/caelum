@@ -18,9 +18,7 @@ pub(crate) const SCENES: &[Scene] = &[
     ("remote-stopped", |s| {
         crate::remote::scene(s, "remote-stopped")
     }),
-    ("remote-create", |s| {
-        crate::remote::scene(s, "remote-create")
-    }),
+    ("remote-create", |s| remote::scene(s, "remote-create")),
     ("remote-handoff", |s| {
         crate::remote::scene(s, "remote-handoff")
     }),
@@ -229,6 +227,7 @@ pub(crate) const SCENES: &[Scene] = &[
     ("session-feed-empty", |s| scene(s, "session-feed-empty")),
     ("session-feed-many", |s| scene(s, "session-feed-many")),
     ("thread-tabs", |s| scene(s, "thread-tabs")),
+    ("thread-groups", |s| scene(s, "thread-groups")),
     ("thread-subagents", |s| scene(s, "thread-subagents")),
     ("thread-catchup", super::feed::catchup),
     ("messages", |s| scene(s, "messages")),
