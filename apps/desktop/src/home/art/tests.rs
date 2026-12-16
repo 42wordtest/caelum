@@ -173,6 +173,16 @@ fn gpu_home_animates_without_commits_and_stops_for_motion_theme_and_navigation()
         "characters must not become UI nodes"
     );
 
+    rt.update(|s, _| crate::home::destination_picker(s));
+    advance(&mut rt, 0.3);
+    assert!(rt.find("project-picker").is_some());
+    draw.frame(&mut rt);
+    assert!(
+        draw.compositor.animating(),
+        "opening the picker paused Home"
+    );
+    rt.update(|s, _| crate::home::destination_picker(s));
+
     rt.set_system_reduced_motion(true);
     advance(&mut rt, 1.0);
     let still = draw.frame(&mut rt);

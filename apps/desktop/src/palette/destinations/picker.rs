@@ -112,7 +112,11 @@ pub(crate) fn overlay(s: &Workspace, k: &Kit, layers: &mut Vec<El>) -> bool {
             view(s, k, state, picker, width, max_list)
                 .role("dialog")
                 .label(title),
-            Placement::BottomStart,
+            if anchor == "home-destination-trigger" {
+                Placement::Bottom
+            } else {
+                Placement::BottomStart
+            },
             close,
             k,
             layers,
