@@ -4,6 +4,7 @@ use crate::{
     context::EditMenu,
     live::{Live, live, live_mut},
     panels::Screen,
+    theme::palette_ink,
     ui,
 };
 use caelum_core::application::Task;
@@ -219,7 +220,7 @@ pub(crate) fn view(s: &Workspace, k: &Kit, layers: &mut Vec<El>) -> El {
             summary(stats, k),
             activity(stats, l.focus_key.as_deref(), k),
             breakdown(&stats.tokens, k),
-            models(stats, k),
+            models(stats, l, k),
         ] {
             body = body.child(ui::divider(k)).child(section);
         }
@@ -372,14 +373,14 @@ fn activity(stats: &OpenCodeStats, focus: Option<&str>, k: &Kit) -> El {
                             .w_full()
                             .h((day.steps as f32 / peak.max(1) as f32 * 96.0).max(2.0))
                             .radius(2.0)
-                            .fill(k.c.text_accent)
+                            .fill(palette_ink(3, k))
                             .group_opacity(
                                 if day.steps == 0 {
                                     0.12
                                 } else if day.steps == peak || focused {
                                     1.0
                                 } else {
-                                    0.54
+                                    0.42 + 0.45 * day.steps as f32 / peak as f32
                                 },
                                 1.0,
                             ),
@@ -408,32 +409,40 @@ fn activity(stats: &OpenCodeStats, focus: Option<&str>, k: &Kit) -> El {
     activity
 }
 
+fn percent(share: f64) -> String {
+    if share > 0.0 && share < 0.01 {
+        "<1%".to_owned()
+    } else {
+        format!("{:.0}%", share * 100.0)
+    }
+}
+
 fn breakdown(usage: &StatsTokens, k: &Kit) -> El {
     let total = token_total(usage);
+    let input = usage.input + usage.cache.read + usage.cache.write;
+    let mut summary = format!("{} tokens", compact(total));
+    if input > 0. {
+        summary.push_str(&format!(
+            " · {} of input cached",
+            percent(usage.cache.read / input)
+        ));
+    }
     let mut tokens = col().w_full().gap(10.0).child(
         row()
             .w_full()
             .center_y()
             .justify_between()
             .child(heading("Token breakdown", k))
-            .child(
-                ui::metadata(format!("{} tokens", compact(total)), k)
-                    .help(format!("{total:.0} tokens")),
-            ),
+            .child(ui::metadata(summary, k).help(format!("{total:.0} tokens"))),
     );
-    for (name, n) in [
-        ("Input", usage.input),
-        ("Output", usage.output),
-        ("Reasoning", usage.reasoning),
-        ("Cache read", usage.cache.read),
-        ("Cache write", usage.cache.write),
+    for (name, n, ink) in [
+        ("Input", usage.input, 3),
+        ("Output", usage.output, 1),
+        ("Reasoning", usage.reasoning, 0),
+        ("Cache read", usage.cache.read, 2),
+        ("Cache write", usage.cache.write, 4),
     ] {
         let share = (n / total.max(1.0)).clamp(0.0, 1.0);
-        let percent = if share > 0.0 && share < 0.01 {
-            "<1%".to_owned()
-        } else {
-            format!("{:.0}%", share * 100.0)
-        };
         tokens = tokens.child(
             row()
                 .w_full()
@@ -452,10 +461,15 @@ fn breakdown(usage: &StatsTokens, k: &Kit) -> El {
                                 .w_frac(share as f32)
                                 .h_full()
                                 .radius(3.0)
-                                .fill(k.alpha(k.c.text_accent, 0.65)),
+                                .fill(palette_ink(ink, k)),
                         ),
                 )
-                .child(row().w(36.0).justify_end().child(ui::metadata(percent, k)))
+                .child(
+                    row()
+                        .w(36.0)
+                        .justify_end()
+                        .child(ui::metadata(percent(share), k)),
+                )
                 .child(
                     row()
                         .w(68.0)
@@ -468,7 +482,32 @@ fn breakdown(usage: &StatsTokens, k: &Kit) -> El {
     tokens
 }
 
-fn models(stats: &OpenCodeStats, k: &Kit) -> El {
+fn model_identity(id: &str) -> (String, usize) {
+    let slug = id.rsplit('/').next().unwrap_or(id);
+    let (family, ink) = match slug.split('-').next() {
+        Some("gpt") => ("GPT", 1),
+        Some("claude") => ("Claude", 6),
+        Some("gemini") => ("Gemini", 3),
+        Some("grok") => ("Grok", 0),
+        Some("deepseek") => ("DeepSeek", 7),
+        _ => return (id.to_owned(), 8),
+    };
+    let mut name = family.to_owned();
+    let mut version = false;
+    for part in slug.split('-').skip(1).filter(|part| !part.is_empty()) {
+        let digit = part.len() == 1 && part.as_bytes()[0].is_ascii_digit();
+        name.push(if version && digit { '.' } else { ' ' });
+        version = digit;
+        let mut chars = part.chars();
+        if let Some(first) = chars.next() {
+            name.push(first.to_ascii_uppercase());
+            name.push_str(chars.as_str());
+        }
+    }
+    (name, ink)
+}
+
+fn models(stats: &OpenCodeStats, l: &Live, k: &Kit) -> El {
     let column = |width, value| row().w(width).justify_end().child(value);
     let number = |value: String, color| {
         text(&value)
@@ -488,8 +527,26 @@ fn models(stats: &OpenCodeStats, k: &Kit) -> El {
             .child(column(64.0, ui::caption("Steps", k)))
             .child(column(80.0, ui::caption("Cost", k))),
     );
+    let total = token_total(&stats.tokens);
     for model in &stats.models {
-        let mut provider = model.model.provider_id.clone();
+        let id = &model.model.id;
+        let (fallback, ink) = model_identity(id);
+        let name = l
+            .app
+            .choices
+            .values()
+            .flat_map(|c| &c.models)
+            .find(|m| m.id == *id && m.name != *id && !m.name.is_empty())
+            .map_or(fallback.as_str(), |m| m.name.as_str());
+        let tokens = token_total(&model.tokens);
+        let mut provider = match model.model.provider_id.as_str() {
+            "openai" => "OpenAI",
+            "anthropic" => "Anthropic",
+            "google" => "Google",
+            "opencode" => "OpenCode",
+            other => other,
+        }
+        .to_owned();
         if let Some(variant) = model.model.variant.as_deref().filter(|v| !v.is_empty()) {
             provider.push_str(" · ");
             provider.push_str(variant);
@@ -505,10 +562,10 @@ fn models(stats: &OpenCodeStats, k: &Kit) -> El {
                         .min_w(0.0)
                         .gap(3.0)
                         .child(
-                            text(&model.model.id)
+                            text(name)
                                 .font(k.ty.ui_medium)
-                                .color(k.c.text_base)
-                                .help_when_truncated(&model.model.id)
+                                .color(palette_ink(ink, k))
+                                .help(id)
                                 .truncate(),
                         )
                         .child(
@@ -519,7 +576,15 @@ fn models(stats: &OpenCodeStats, k: &Kit) -> El {
                 )
                 .child(column(
                     68.0,
-                    ui::metadata(compact(token_total(&model.tokens)), k),
+                    col()
+                        .gap(3.)
+                        .child(number(compact(tokens), k.c.text_base))
+                        .children((total > 0.).then(|| {
+                            row()
+                                .justify_end()
+                                .child(ui::metadata(percent(tokens / total), k))
+                        }))
+                        .help(format!("{tokens:.0} tokens")),
                 ))
                 .child(column(
                     64.0,
