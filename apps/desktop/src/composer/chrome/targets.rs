@@ -62,7 +62,7 @@ pub(super) fn machines(s: &Workspace, owner: &Draft) -> Vec<Item> {
         Item::new(
             "target-local",
             "Local machine",
-            local_source.unwrap_or("General"),
+            local_source.unwrap_or("No project"),
             move |s, _| {
                 if personal {
                     crate::remote::ssh_target::local(live_mut(s), &draft, local.as_deref());

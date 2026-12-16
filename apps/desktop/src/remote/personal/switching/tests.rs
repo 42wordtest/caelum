@@ -216,7 +216,7 @@ fn returning_to_local_with_a_closed_source_keeps_the_primary_pane() {
     l.sync_editors();
     rt.update(|s, _| split::open_session(s, secondary, SplitOrientation::Vertical));
     advance(&mut rt, 0.2);
-    back(&mut rt, "General");
+    back(&mut rt, "No project");
     let l = live(&rt.state);
     assert_eq!(l.app.selected, Some(primary));
     let active = split::composer_target(l).unwrap();

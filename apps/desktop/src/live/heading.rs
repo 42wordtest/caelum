@@ -19,34 +19,34 @@ pub(crate) fn heading(s: &Workspace, k: &Kit) -> El {
             .as_deref()
             .map(|p| l.app.checkout_directory(p))
     });
-    let project =
-        s.live
-            .as_ref()
-            .and_then(|l| match l.panels.screen {
-                Screen::Remote => l
-                    .app
-                    .remote
-                    .saved
-                    .selected
-                    .as_ref()
-                    .and_then(|id| l.app.remote.saved.checkouts.get(id))
-                    .and_then(|c| c.source.repository.rsplit('/').next()),
-                Screen::Home => Some(l.app.home.draft.project.as_deref().map_or(
-                    "General",
-                    |path| {
-                        l.app.native_checkout(path).map_or_else(
-                            || checkouts::project_name(&l.app, path),
-                            |vm| vm.source.repository.as_str(),
-                        )
-                    },
-                )),
-                Screen::Overview => None,
-                _ => directory
-                    .as_deref()
-                    .and_then(|path| std::path::Path::new(path).file_name())
-                    .and_then(|name| name.to_str()),
-            })
-            .unwrap_or("caelum");
+    let project = s
+        .live
+        .as_ref()
+        .and_then(|l| match l.panels.screen {
+            Screen::Remote => l
+                .app
+                .remote
+                .saved
+                .selected
+                .as_ref()
+                .and_then(|id| l.app.remote.saved.checkouts.get(id))
+                .and_then(|c| c.source.repository.rsplit('/').next()),
+            Screen::Home => Some(l.app.home.draft.project.as_deref().map_or(
+                "No project",
+                |path| {
+                    l.app.native_checkout(path).map_or_else(
+                        || checkouts::project_name(&l.app, path),
+                        |vm| vm.source.repository.as_str(),
+                    )
+                },
+            )),
+            Screen::Overview => None,
+            _ => directory
+                .as_deref()
+                .and_then(|path| std::path::Path::new(path).file_name())
+                .and_then(|name| name.to_str()),
+        })
+        .unwrap_or("caelum");
     base.child(
         ui::caption(project, k)
             .max_w(160.0)
@@ -75,7 +75,7 @@ pub(crate) fn session_heading(s: &Workspace, k: &Kit, index: usize, split: bool)
     };
     let path = &session.scope.project;
     let (project, ink) = if session.unbound {
-        ("General".to_owned(), k.c.border_strong)
+        ("Chats".to_owned(), k.c.border_strong)
     } else {
         let name = checkouts::project_name(&l.app, l.app.group_path(path));
         let project = l

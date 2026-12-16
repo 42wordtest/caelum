@@ -220,7 +220,7 @@ fn keyboard_input_dismisses_the_preview_until_the_pointer_moves_to_another_tab()
     let (x, y) = rt.find("t-local-8").unwrap();
     rt.pointer_move(x, y);
     advance(&mut rt, 0.6);
-    assert!(preview_text(&rt).starts_with("Workshop notes for the next release\nGeneral"));
+    assert!(preview_text(&rt).starts_with("Workshop notes for the next release\nChats"));
     key(&mut rt, Key::Text("u".into()), Mods::default());
     advance(&mut rt, 0.6);
     assert!(rt.find("thread-preview").is_none());

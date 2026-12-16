@@ -36,7 +36,7 @@ fn vm_link(checkout: &str, thread: &Thread) -> VmLink {
 }
 
 impl FeedSession {
-    /// The project family shown in navigation. Unbound chats belong to General.
+    /// The project family shown in navigation, or None for unbound chats.
     pub fn project_group<'a>(&self, app: &'a Workspace) -> Option<&'a str> {
         match self {
             Self::Local(i) => app
@@ -137,21 +137,31 @@ impl Workspace {
         local.chain(managed)
     }
 
-    /// Count of non-archived dashboard sessions currently waiting for input.
-    pub fn waiting_session_count(&self) -> usize {
+    /// Count requests separately so the hidden sidebar destination can signal attention.
+    pub fn waiting_by_section(&self) -> (usize, usize) {
         let includes = |path: &str| self.project_is_open(path);
-        let local = self
-            .matching_local_sessions(&includes, true, "", false)
-            .filter(|(i, _)| {
-                self.session_bucket(&FeedSession::Local(*i)) == super::SessionBucket::Waiting
-            })
-            .count();
+        let mut chats = 0;
+        let mut projects = 0;
+        for (i, session) in self.matching_local_sessions(&includes, true, "", false) {
+            if self.session_bucket(&FeedSession::Local(i)) == super::SessionBucket::Waiting {
+                if session.unbound {
+                    chats += 1;
+                } else {
+                    projects += 1;
+                }
+            }
+        }
         let vm = self
             .matching_vm_threads("", includes)
             .map(|(link, _)| FeedSession::Vm(link))
             .filter(|row| self.session_bucket(row) == super::SessionBucket::Waiting)
             .count();
-        local + vm
+        (chats, projects + vm)
+    }
+
+    pub fn waiting_session_count(&self) -> usize {
+        let (chats, projects) = self.waiting_by_section();
+        chats + projects
     }
 
     fn feed_rows(&self, feed: Feed<'_>, query: &str) -> Vec<FeedRow> {
@@ -160,10 +170,7 @@ impl Workspace {
             Feed::General { .. } => false,
             Feed::Overview | Feed::Dashboard { .. } => self.project_is_open(path),
         };
-        let include_unbound = match feed {
-            Feed::Sidebar { project, .. } => self.feed_project(project).is_none(),
-            Feed::General { .. } | Feed::Overview | Feed::Dashboard { .. } => true,
-        };
+        let include_unbound = !matches!(feed, Feed::Sidebar { .. });
         let archived = matches!(
             feed,
             Feed::Sidebar { archived: true, .. }

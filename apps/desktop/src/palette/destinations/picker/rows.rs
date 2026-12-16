@@ -38,12 +38,16 @@ pub(super) fn general(l: &Live, k: &Kit, focused: Option<&Choice>) -> El {
             .gap(7.0)
             .radius(6.0)
             .center_y()
-            .child(l.feed.project_badge(&l.app, None, k))
-            .child(title("General", selected, k)),
+            .child(
+                icon(&ui::navigation::CHAT_ICON, 16.)
+                    .color(k.c.icon_muted)
+                    .a11y_hidden(),
+            )
+            .child(title("No project", selected, k)),
     )
     .key("launch-general")
     .role("button")
-    .label("General")
+    .label("No project")
     .description("Continue without a project")
     .fill(super::super::focus_fill(
         focused == Some(&Choice::General),

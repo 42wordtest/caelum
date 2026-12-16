@@ -211,8 +211,7 @@ pub(super) fn view(
         session.options.model.as_deref(),
     );
     let (owner, detail, location) = if session.unbound {
-        let mixed = !projects && super::Feed::for_view(l) != super::Feed::General;
-        (mixed.then_some("General"), "", "General".to_owned())
+        (None, "", "Chats".to_owned())
     } else if let Some((checkout, id)) = personal {
         let machine = app.remote.saved.ssh_machines.get(id);
         // A blank name in Settings defaults to the SSH destination.

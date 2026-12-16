@@ -3,6 +3,12 @@ use caelum_core::application::{Provider, Scope};
 use rune::{Color, El, Icon, col, icon, row, text};
 use rune_kit::Kit;
 
+pub(crate) const CHAT_ICON: Icon = Icon {
+    name: "rail-chats",
+    view: 16.0,
+    body: r#"<path d="M5 2.5h6a3 3 0 0 1 3 3v4a3 3 0 0 1-3 3H7l-4 2v-3A3 3 0 0 1 2 9.3V5.5a3 3 0 0 1 3-3Z" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linejoin="round"/>"#,
+};
+
 const HOME_ICON: Icon = Icon {
     name: "rail-home",
     view: 16.0,
@@ -114,7 +120,7 @@ fn provider_status(
 
 pub(super) fn destinations(l: &crate::live::Live, k: &Kit, in_sidebar: bool) -> [El; 2] {
     let screen = l.panels.screen;
-    let waiting = l.app.waiting_session_count() > 0;
+    let waiting = !in_sidebar && l.app.waiting_session_count() > 0;
     let [home, overview] = [
         button(
             &HOME_ICON,
@@ -135,7 +141,7 @@ pub(super) fn destinations(l: &crate::live::Live, k: &Kit, in_sidebar: bool) -> 
             screen == Screen::Stats
                 || (crate::overview::active(l)
                     && l.overview.tab != crate::overview::Tab::PullRequests),
-            (waiting && !in_sidebar).then_some(k.c.warning.fg),
+            waiting.then_some(k.c.warning.fg),
             15.0,
             k,
             |s, tx| {
@@ -146,17 +152,18 @@ pub(super) fn destinations(l: &crate::live::Live, k: &Kit, in_sidebar: bool) -> 
         .key("nav-overview"),
     ];
     if in_sidebar {
-        [
-            labelled(home, "Home", k),
-            labelled(overview, "Overview", k)
-                .children(waiting.then(|| ui::status_dot(k.c.warning.fg))),
-        ]
+        [labelled(home, "Home", k), labelled(overview, "Overview", k)]
     } else {
         [home, overview]
     }
 }
 
 pub(crate) fn sidebar(l: &crate::live::Live, k: &Kit) -> El {
+    let chats = l.showing_chats();
+    let conversation = matches!(l.panels.screen, Screen::Conversation | Screen::Remote)
+        && !crate::overview::active(l)
+        && !l.review_visible();
+    let (chat_requests, project_requests) = l.app.waiting_by_section();
     col()
         .key("sidebar-navigation")
         .role("navigation")
@@ -187,6 +194,35 @@ pub(crate) fn sidebar(l: &crate::live::Live, k: &Kit) -> El {
             "Pull requests",
             k,
         ))
+        .children(
+            [
+                ("nav-chats", "Chats", &CHAT_ICON, true, chat_requests),
+                (
+                    "nav-projects",
+                    "Projects",
+                    &ui::FOLDER,
+                    false,
+                    project_requests,
+                ),
+            ]
+            .map(|(key, name, glyph, is_chat, waiting)| {
+                labelled(
+                    button(
+                        glyph,
+                        name,
+                        conversation && chats == is_chat,
+                        None,
+                        15.,
+                        k,
+                        move |s, tx| crate::live::open_section(s, is_chat, tx),
+                    )
+                    .key(key),
+                    name,
+                    k,
+                )
+                .children((waiting > 0 && chats != is_chat).then(|| ui::status_dot(k.c.warning.fg)))
+            }),
+        )
 }
 
 pub(crate) fn footer(l: &crate::live::Live, k: &Kit) -> El {

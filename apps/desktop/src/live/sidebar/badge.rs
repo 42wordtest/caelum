@@ -4,15 +4,8 @@ use std::{
 };
 
 use caelum_core::application::Workspace;
-use rune::{El, Icon, TextStyle, color::hex, icon, row, text};
+use rune::{El, TextStyle, color::hex, icon, row, text};
 use rune_kit::Kit;
-
-// General's G uses the stepped corners of the Caelum wordmark.
-const GENERAL: Icon = Icon {
-    name: "general",
-    view: 10.0,
-    body: r#"<path fill="currentColor" d="M2 0H10V2H3V3H2V7H3V8H7V7H8V6H5V4H10V8H8V10H2V8H0V2H2Z"/>"#,
-};
 
 const PALETTE: [(&str, &str); 12] = [
     ("#6c56b0", "#a39af6"),
@@ -92,7 +85,7 @@ impl State {
                 self.ink(app, path, k),
             )
         } else {
-            (icon(&GENERAL, 10.0), k.c.icon_muted)
+            (icon(&crate::ui::navigation::CHAT_ICON, 13.), k.c.icon_muted)
         };
         row()
             .key("project-badge")

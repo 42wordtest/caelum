@@ -99,15 +99,12 @@ impl Feed {
         {
             return false;
         }
-        // General and standalone SSH checkouts can be the second group even
+        // Standalone SSH checkouts can be the second group even
         // when the switcher has just one local project.
         let local = app.projects.iter().map(|p| app.group_path(&p.path));
         let others = app.sessions.iter().filter_map(|session| {
             if session.pinned || session.archived() || session.forgotten() {
                 return None;
-            }
-            if session.unbound {
-                return Some("");
             }
             let path = &session.scope.project;
             app.native_checkout(path)?.ssh_machine_id()?;
@@ -234,12 +231,17 @@ pub(super) fn group_of(
     } else if projects {
         Group::Project(session.project_group(app).unwrap_or_default().into())
     } else {
-        Group::Time(
-            state
-                .navigation
-                .time(session)
-                .unwrap_or_else(|| temporal(session.last_activity(app), state.displayed_at())),
-        )
+        let time = state
+            .navigation
+            .time(session)
+            .unwrap_or_else(|| temporal(session.last_activity(app), state.displayed_at()));
+        if time == Temporal::Recent && session.project_group(app).is_none() {
+            return Group::Time(calendar_day(
+                session.last_activity(app),
+                state.displayed_at(),
+            ));
+        }
+        Group::Time(time)
     }
 }
 
@@ -250,6 +252,13 @@ pub(super) fn temporal(at: Option<u64>, now: u64) -> Temporal {
     if now.saturating_sub(at) <= RECENT_MS {
         return Temporal::Recent;
     }
+    calendar_day(Some(at), now)
+}
+
+fn calendar_day(at: Option<u64>, now: u64) -> Temporal {
+    let Some(at) = at else {
+        return Temporal::Earlier;
+    };
     let today = now / DAY_MS;
     let day = at / DAY_MS;
     if day == today {
@@ -441,13 +450,12 @@ pub(super) fn header(
                 .children(count_label),
         ),
         Group::Project(path) => {
-            let project = (!path.is_empty()).then_some(path.as_str());
-            let name = project.map_or("General", |p| crate::checkouts::project_name(&l.app, p));
+            let name = crate::checkouts::project_name(&l.app, path);
             let title = title
                 .h(PROJECT_HEIGHT)
                 .px(6.)
                 .gap(6.)
-                .child(l.feed.project_badge(&l.app, project, k))
+                .child(l.feed.project_badge(&l.app, Some(path), k))
                 .child(
                     text(name)
                         .font(if active {

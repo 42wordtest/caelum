@@ -229,7 +229,7 @@ fn polling_tracks_the_home_destination_independently_of_the_active_project() {
 
     for (screen, destination, expected_row, expected_projects) in [
         (Screen::Conversation, None, 0, vec!["/active"]),
-        (Screen::Home, None, general, vec![]),
+        (Screen::Home, None, 0, vec![]),
         (Screen::Home, Some("/destination"), 1, vec!["/destination"]),
         (
             Screen::Conversation,
@@ -240,10 +240,12 @@ fn polling_tracks_the_home_destination_independently_of_the_active_project() {
     ] {
         panels.screen = screen;
         app.home.draft.project = destination.map(str::to_owned);
-        state.visible.update(
-            None,
-            (0..app.sessions.len()).map(FeedSession::Local).collect(),
-        );
+        if screen != Screen::Home || destination.is_some() {
+            state.visible.update(
+                None,
+                (0..app.sessions.len()).map(FeedSession::Local).collect(),
+            );
+        }
         state.poll(&mut app, &panels, &mut tx, false, None);
         assert!(state.visible.rows().eq([&FeedSession::Local(expected_row)]));
         assert_eq!(finish_refreshes(&mut app), expected_projects);

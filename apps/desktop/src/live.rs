@@ -31,6 +31,7 @@ pub(crate) use reading::{Bookmark, wrap_with_jump};
 pub use runtime::setup;
 pub(crate) use sidebar::SESSION_ROW_HEIGHT;
 pub use sidebar::on_key as sidebar_key;
+pub(crate) use sidebar::open_section;
 pub(crate) use sidebar::select as select_session;
 pub(crate) use sidebar::select_history;
 pub use sidebar::sidebar;
