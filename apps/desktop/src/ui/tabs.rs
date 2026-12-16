@@ -466,7 +466,11 @@ fn labels<'a>(l: &'a crate::live::Live, selected: Option<usize>, k: &Kit) -> Vec
                 text,
                 status,
                 text_width: rune::text::measure(text, &[], font, None).0.ceil()
-                    + if slot.header { 20. } else { 0. },
+                    + if slot.header && !slot.expanded {
+                        20.
+                    } else {
+                        0.
+                    },
             }
         })
         .collect()
@@ -484,19 +488,21 @@ fn item<'a>(
         let path = label.group.expect("project group");
         let count = label.slot.len;
         let expanded = label.slot.expanded;
-        return TabItem::new(
-            format!("project-{path}"),
-            format!("{}  {count}", label.text),
-        )
-        .avatar(l.feed.project_badge(&l.app, Some(path), k).size(16., 16.))
-        .closable(false)
-        .status(label.status)
-        .decorate(move |slot, _| {
-            slot.w(width)
-                .offset(shift, 0.)
-                .expanded(expanded)
-                .label(format!("{} · {count} tabs", label.text))
-        });
+        let title = if expanded {
+            label.text.to_owned()
+        } else {
+            format!("{}  {count}", label.text)
+        };
+        return TabItem::new(format!("project-{path}"), title)
+            .avatar(l.feed.project_badge(&l.app, Some(path), k).size(16., 16.))
+            .closable(false)
+            .status(label.status)
+            .decorate(move |slot, _| {
+                slot.w(width)
+                    .offset(shift, 0.)
+                    .expanded(expanded)
+                    .label(format!("{} · {count} tabs", label.text))
+            });
     }
     let text = layout::shorten(&label, width, k);
     let shortened = text != label.text;
