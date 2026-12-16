@@ -224,6 +224,7 @@ pub(crate) const SCENES: &[Scene] = &[
         scene(s, "session-review-feedback");
     }),
     ("session-feed-colours", |s| scene(s, "session-feed-colours")),
+    ("session-feed-chats", |s| scene(s, "session-feed-chats")),
     ("session-feed-current", |s| scene(s, "session-feed-current")),
     ("session-feed-empty", |s| scene(s, "session-feed-empty")),
     ("session-feed-many", |s| scene(s, "session-feed-many")),

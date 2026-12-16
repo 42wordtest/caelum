@@ -285,12 +285,13 @@ fn activate(s: &mut Workspace, tab: &Open) {
 }
 
 pub(crate) fn select(s: &mut Workspace, id: &str) {
-    if let Some(path) = id.strip_prefix("project-") {
+    let tab = if let Some(path) = id.strip_prefix("project-") {
         let tabs = &mut live_mut(s).tabs;
-        tabs.groups.toggle(path);
-        return;
-    }
-    let tab = live(s).tabs.get(id);
+        tabs.revealed = None;
+        tabs.groups.select(path, &tabs.open, &tabs.recent)
+    } else {
+        live(s).tabs.get(id)
+    };
     if let Some(tab) = tab {
         // The switcher can reselect the active tab after the user scrolled it away.
         live_mut(s).tabs.revealed = None;
@@ -432,6 +433,7 @@ struct Label<'a> {
     tab: &'a Open,
     group: Option<&'a str>,
     title: &'a str,
+    provider: &'static str,
     text: &'a str,
     status: Option<TabItemStatus>,
     text_width: f32,
@@ -447,7 +449,7 @@ fn labels<'a>(l: &'a crate::live::Live, selected: Option<usize>, k: &Kit) -> Vec
             let tab = &tabs.open[slot.index];
             let group = tab.feed().project_group(&l.app);
             let active = selected == Some(slot.index);
-            let (title, _) = identity(&l.app, tab);
+            let (title, provider) = identity(&l.app, tab);
             let text = group
                 .filter(|path| slot.header || (!active && tabs.groups.single(path)))
                 .map(|path| crate::checkouts::project_name(&l.app, path))
@@ -463,6 +465,7 @@ fn labels<'a>(l: &'a crate::live::Live, selected: Option<usize>, k: &Kit) -> Vec
                 tab,
                 group,
                 title,
+                provider,
                 text,
                 status,
                 text_width: rune::text::measure(text, &[], font, None).0.ceil()
@@ -504,7 +507,12 @@ fn item<'a>(
         .status(label.status)
         .closable(true);
     if label.slot.expanded {
-        item = item.avatar(rune::el().size(0., 0.));
+        item = item.avatar(
+            rune::icon(ui::provider_glyph_named(label.provider), 14.)
+                .color(k.c.icon_muted)
+                .label(label.provider)
+                .key("tab-provider"),
+        );
     } else {
         item = item.avatar(l.feed.project_badge(&l.app, label.group, k).size(16., 16.));
     }

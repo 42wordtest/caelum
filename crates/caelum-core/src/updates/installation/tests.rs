@@ -194,20 +194,13 @@ fn interrupted_before_exchange_can_be_retried_without_touching_the_app() {
 
 #[test]
 fn an_update_that_exits_before_startup_restores_and_launches_the_old_app() {
-    let (_directory, prepared) = prepared(Kind::Mac);
-    let old = prepared
-        .destination
-        .path
-        .join("Contents/MacOS/caelum-desktop");
-    let new = prepared
-        .stage
-        .root
-        .join("payload/Contents/MacOS/caelum-desktop");
-    fs::create_dir_all(old.parent().unwrap()).unwrap();
-    fs::create_dir_all(new.parent().unwrap()).unwrap();
+    // Use executable fixtures so this also exercises recovery without a GUI.
+    let (_directory, prepared) = prepared(Kind::AppImage);
+    let old = &prepared.destination.path;
+    let new = prepared.stage.root.join("payload");
     let started = prepared.stage.root.join("old-started");
     crate::test_support::write_executable(
-        &old,
+        old,
         format!("#!/bin/sh\nprintf started > '{}'\n", started.display()),
     );
     crate::test_support::write_executable(&new, "#!/bin/sh\nexit 1\n");
@@ -216,7 +209,7 @@ fn an_update_that_exits_before_startup_restores_and_launches_the_old_app() {
         .relaunch(None)
         .unwrap_err()
         .contains("restored and launched"));
-    assert_eq!(content(&prepared, &prepared.destination.path), "old");
+    assert_eq!(Identity::read(old).unwrap(), prepared.destination.identity);
     assert!(!prepared.stage.root.join("receipt.json").exists());
     let deadline = std::time::Instant::now() + std::time::Duration::from_secs(5);
     while !started.exists() {

@@ -154,6 +154,10 @@ the previous layout.
 as the sidebar. The active tab gets priority for its full session title.
 An inactive tab shows the project name if it’s the only open tab from that
 project. Open a second tab from the project and both show session titles.
+At three tabs, the project gets a group header. Only the current project
+expands, with a provider icon beside each thread. Click another project’s
+header to return to its last active open thread. Click the current header
+to fold or unfold its tabs.
 Chats without a project always keep their titles. Caelum restores open tabs in their
 last order on restart. A ring means work is running, a solid dot marks an
 unread reply and an amber dot means the agent needs your input.
