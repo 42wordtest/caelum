@@ -114,6 +114,7 @@ pub(super) fn scene(state: &mut Workspace, name: &str) -> bool {
             | "session-feed-empty"
             | "session-feed-many"
             | "session-feed-colours"
+            | "session-feed-chats"
     ) {
         return false;
     }
@@ -250,6 +251,31 @@ pub(super) fn scene(state: &mut Workspace, name: &str) -> bool {
         chat.unbound = true;
         chat.title = "Workshop notes".into();
         chat.last_activity = Some(NOW - 30_000);
+    }
+    if name == "session-feed-chats" {
+        for (title, provider, hours, pinned) in [
+            ("Workshop notes", Provider::OpenCode, 48, true),
+            (
+                "Improve release notes for the desktop app",
+                Provider::Codex,
+                1,
+                false,
+            ),
+            ("Clean up stale worktrees", Provider::OpenCode, 3, false),
+            ("Subnet routing on the laptop", Provider::Codex, 24, false),
+            ("Compare window managers", Provider::OpenCode, 72, false),
+            ("Plan the next workshop", Provider::Codex, 96, false),
+        ] {
+            let i = l.app.new_session(Scope {
+                project: format!("/scratch/chat-{hours}"),
+                provider,
+            });
+            let chat = &mut l.app.sessions[i];
+            chat.unbound = true;
+            chat.title = title.into();
+            chat.last_activity = Some(NOW - hours * 3_600_000);
+            chat.pinned = pinned;
+        }
     }
     if name == "session-feed-empty" {
         l.panels.searching_sessions = true;

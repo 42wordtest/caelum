@@ -102,6 +102,16 @@ pub(super) fn view(
         Some(ui::busy_icon(&ui::MATRIX, 12.0, k))
     } else if !status.is_empty() {
         Some(ui::status_dot(ink))
+    } else if session.unbound {
+        Some(
+            icon(ui::provider_glyph(session.scope.provider), 14.)
+                .color(if selected {
+                    k.c.icon_base
+                } else {
+                    k.c.icon_muted
+                })
+                .a11y_hidden(),
+        )
     } else {
         None
     };
