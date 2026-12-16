@@ -55,6 +55,8 @@ pub(crate) fn run() {
         });
     #[cfg(target_os = "linux")]
     rune::set_app_id("dev.caelum.desktop");
+    // Rune's fast exit skips Live::drop and never returns from run() to relaunch the update.
+    rune::orderly_exit();
     let app = super::configure(
         rune::App::new(spec())
             .compositor(home::art::Compositor::default())
