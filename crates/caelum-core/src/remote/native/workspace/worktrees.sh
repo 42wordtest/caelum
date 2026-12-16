@@ -36,7 +36,7 @@ fi
 
 base=$4
 leaf=$5
-revision=$(git rev-parse --verify --end-of-options "$base^{commit}")
+revision=$(worktree_revision "$base")
 umask 077
 cd -P -- "$home"
 for part in .caelum worktrees "ssh-$key"; do

@@ -1,8 +1,12 @@
+#[cfg(test)]
+mod base_tests;
 mod branches;
 mod lifecycle;
 mod removal;
 #[cfg(test)]
 mod removal_tests;
+
+pub(crate) const BASE_SCRIPT: &str = include_str!("worktrees/base.sh");
 
 pub(crate) use removal::Removal;
 pub use removal::WorktreeChanges;
@@ -244,15 +248,12 @@ impl WorktreePaths {
         if destination.symlink_metadata().is_ok() {
             return Err(WorktreeError::Occupied(destination));
         }
-        let revision = checked(
+        let script = format!("{BASE_SCRIPT}\nworktree_revision \"$1\"");
+        let revision = checked_output(run(
             project.path(),
-            &[
-                "rev-parse",
-                "--verify",
-                "--end-of-options",
-                &format!("{base}^{{commit}}"),
-            ],
-        )?;
+            "sh",
+            &["-c", &script, "worktree-base", base],
+        )?)?;
         let root = checked(project.path(), &["rev-parse", "--show-toplevel"])?;
         let root = PathBuf::from(text(&root)).canonicalize()?;
         let prefix = project
@@ -626,19 +627,27 @@ fn path_id(path: &Path) -> u64 {
 }
 
 fn git(path: &Path, args: &[&str]) -> Result<Output, WorktreeError> {
-    Ok(Command::new("git")
+    run(path, "git", args)
+}
+
+fn run(path: &Path, program: &str, args: &[&str]) -> Result<Output, WorktreeError> {
+    Ok(Command::new(program)
         .current_dir(path)
         .args(args)
         .env_remove("GIT_DIR")
         .env_remove("GIT_WORK_TREE")
         .env_remove("GIT_INDEX_FILE")
         .env_remove("GIT_COMMON_DIR")
+        .env("GIT_TERMINAL_PROMPT", "0")
         .env("LC_ALL", "C")
         .output()?)
 }
 
 fn checked(path: &Path, args: &[&str]) -> Result<Vec<u8>, WorktreeError> {
-    let output = git(path, args)?;
+    checked_output(git(path, args)?)
+}
+
+fn checked_output(output: Output) -> Result<Vec<u8>, WorktreeError> {
     if output.status.success() {
         Ok(output.stdout)
     } else {
