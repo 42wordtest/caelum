@@ -131,6 +131,7 @@ fn boat_choice_keeps_the_launcher_intent_and_provider() {
     rt.update(move |s, _| {
         let l = live_mut(s);
         l.app.remote.inventory = Some(Inventory {
+            account_label: None,
             account,
             machines: vec![Machine {
                 key: MachineId {
@@ -194,6 +195,9 @@ fn connection_settings_return_to_the_same_failed_setup() {
     });
     advance(&mut rt, 0.2);
     click(&mut rt, "vm-connection-settings");
+    assert!(rt.find("boat-connected").is_some());
+    assert!(rt.find("connect-boat").is_none());
+    click(&mut rt, "change-boat");
     assert!(rt.find("boat-api-key").is_some());
     click(&mut rt, "workspace-back");
     assert!(rt.find("vm-connection-settings").is_some());

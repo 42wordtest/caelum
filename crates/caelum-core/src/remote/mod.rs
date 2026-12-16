@@ -90,6 +90,7 @@ impl Machine {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Inventory {
     pub account: String,
+    pub account_label: Option<String>,
     pub machines: Vec<Machine>,
 }
 

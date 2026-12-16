@@ -31,6 +31,27 @@ fn choose_destination(rt: &mut Runtime<Workspace>, key: &str) {
 }
 
 #[test]
+fn recent_project_switches_the_draft_in_place() {
+    let mut rt = design_runtime("sidebar-worktrees-projects", (800., 620.));
+    click(&mut rt, "nav-home");
+    fill(&mut rt, "home-draft", "Keep this draft");
+    let count = live(&rt.state).app.sessions.len();
+    rt.update(|s, _| {
+        let session = &mut live_mut(s).app.sessions[0];
+        session.scope.project = "/worktrees/rune/key-navigation".into();
+        session.last_activity = Some(u64::MAX);
+    });
+    click(&mut rt, DESTINATION);
+    let rune = launch_key("/projects/rune");
+    assert!(element(&rt, &rune).rect[1] < element(&rt, &launch_key("/projects/caelum")).rect[1]);
+    click(&mut rt, &rune);
+    assert_destination(&rt, "rune");
+    assert!(live(&rt.state).panels.overlay().is_none());
+    assert_eq!(live(&rt.state).app.sessions.len(), count);
+    assert_eq!(live(&rt.state).home.editor.text, "Keep this draft");
+}
+
+#[test]
 fn keyboard_destination_search_targets_the_unsent_draft() {
     let mut rt = design_runtime("sidebar-worktrees-projects", (800., 620.));
     click(&mut rt, "nav-home");
@@ -133,7 +154,7 @@ fn choosing_a_folder_from_home_preserves_input_and_creates_no_session() {
     let mut rt = design_runtime("home-empty", (800.0, 620.0));
     let count = live(&rt.state).app.sessions.len();
     fill(&mut rt, "home-draft", "An idea before choosing a project");
-    assert_destination(&rt, "General");
+    assert_destination(&rt, "Choose a project");
     choose_destination(&mut rt, "launch-open-folder");
     assert!(rt.file_dialog().is_some());
     rt.resolve_file_dialog(None).unwrap();
@@ -222,7 +243,7 @@ fn late_folder_results_cannot_replace_the_chosen_destination() {
         ));
     });
     advance(&mut rt, 0.2);
-    assert_destination(&rt, "General");
+    assert_destination(&rt, "Choose a project");
     assert_eq!(live(&rt.state).home.editor.text, "Keep this draft");
     assert!(element(&rt, "home-draft").focused);
 }
@@ -289,7 +310,7 @@ fn general_chat_starts_from_home_and_attaches_to_a_project_from_heading() {
     fill(&mut rt, "home-draft", "Quick general question");
     assert_destination(&rt, "caelum");
     choose_destination(&mut rt, "launch-general");
-    assert_destination(&rt, "General");
+    assert_destination(&rt, "Choose a project");
     assert_eq!(
         element(&rt, "sidebar-project-name").text.as_deref(),
         Some("General")
@@ -365,7 +386,7 @@ fn general_chat_starts_from_home_and_attaches_to_a_project_from_heading() {
     assert!(rt.find("attach-project").is_none());
 
     click(&mut rt, "nav-home");
-    assert_destination(&rt, "General");
+    assert_destination(&rt, "Choose a project");
     assert!(rt.find(&format!("live-session-{index}")).is_some());
 
     rt.update(|s, _| live_mut(s).app.preferences.session_scope = SessionScope::CurrentProject);
@@ -471,7 +492,7 @@ fn a_saved_worktree_can_be_selected_before_discovery_and_replaced_after_closing_
     advance(&mut rt, 0.3);
     assert_destination(&rt, "Unavailable: rune / key-navigation");
     choose_destination(&mut rt, "launch-general");
-    assert_destination(&rt, "General");
+    assert_destination(&rt, "Choose a project");
     assert_eq!(live(&rt.state).home.editor.text, "Save my work");
     assert!(element(&rt, "home-draft").focused);
 }

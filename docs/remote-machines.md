@@ -12,7 +12,10 @@
    [Boat account](https://docs.boat.dev/integrated-agents/keys.md). In Caelum,
    open **Settings → Remote machines**, click **Sign in with Boat**, and
    approve access in your browser. Allow account and sandbox read access
-   to list machines. You can also enter a Boat API key instead.
+   to list machines. You can also enter a Boat API key instead. Once the
+   account is verified and saved, Caelum requests focus and shows a green
+   dot beside **Connected** and your account name when available. Choose
+   **Change…** to sign in with another account or replace the key.
 2. Click **Create VM…** in **Settings → Remote machines** or **New session**.
    Use the current project, choose another, or open a project folder with a GitHub `origin`.
 3. Choose **Codex**, **Pi** or **OpenCode** (when available), the [machine size](https://docs.boat.dev/machines.md)
