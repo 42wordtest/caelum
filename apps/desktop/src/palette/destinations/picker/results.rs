@@ -65,7 +65,9 @@ impl Results {
         let home = l.panels.screen == Screen::Home;
         let selected = crate::checkouts::displayed_checkout(l);
         let mut choices = Vec::new();
-        let general = home && (query.is_empty() || "general".contains(&query));
+        let general = home
+            && picker.anchor.as_deref() != Some("open-launcher")
+            && (query.is_empty() || "no project".contains(&query));
         if general {
             choices.push(Choice::General);
         }

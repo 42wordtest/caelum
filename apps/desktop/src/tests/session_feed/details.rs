@@ -143,6 +143,7 @@ fn folded_groups_surface_hidden_activity_and_resume_the_selected_session() {
         advance(&mut rt, 0.3);
         assert!(marker(&rt).is_empty());
         assert!(element(&rt, "live-session-0").focused);
+        reveal(&mut rt, "live-session-2");
         assert_unread(&rt, 2);
     }
 }

@@ -211,7 +211,7 @@ fn new_sessions(entries: &mut Vec<Entry>) {
             Action::Launcher,
         ),
         Entry::cmd(
-            "New general chat",
+            "New chat",
             "Start a chat without a project (attach one later)",
             None,
             "general unbound scratch chat no project",
@@ -321,7 +321,7 @@ fn commands(s: &Workspace, entries: &mut Vec<Entry>) {
     {
         entries.push(Entry::cmd(
             "Attach session to project",
-            "Bind this general chat to a project or worktree",
+            "Attach this chat to a project or worktree",
             None,
             "attach project bind promote general chat",
             Action::AttachToProject(i),

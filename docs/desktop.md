@@ -7,7 +7,7 @@ Shortcuts below use **⌘** on macOS. On Linux, use **Ctrl** instead.
 
 1. Select **Home** in the sidebar. Press **⌘O** to open a folder, or click
    the project picker above the message field and choose **… → Open folder…**.
-2. Check the folder name before sending. **General** means the chat isn’t
+2. Check the folder name before sending. **No project** means the chat isn’t
    attached to a project. Choose a folder if you want to attach project files.
 3. Choose your provider in the message toolbar and leave the target on **Local**
    to run on this computer. If only one provider is installed, Caelum can use it directly.
@@ -24,7 +24,7 @@ unsent text and attachments.
 
 ## First-session troubleshooting
 
-- **Only General appears in the picker.** Search filters existing projects.
+- **Only “No project” appears in the picker.** Search filters existing projects.
   Press **⌘O** to add a folder from disk.
 - **Settings → Providers says “No project open”.** Open a folder first, then
   return to this page to see its models and agents.
@@ -40,11 +40,19 @@ unsent text and attachments.
 
 ## Projects and sessions
 
+Select **Chats** for conversations without a project, or **Projects** for
+folders, worktrees and remote sessions. Each list remembers where you left
+off. Search, pins and archived sessions are specific to the list. A dot on
+the other destination means a session needs your input.
+
+From **Home**, send with **No project** to start in **Chats**, or choose a
+folder to start in **Projects**. Attaching a chat to a project moves it there.
+
 Open a project with **⌘O**. On macOS, the optional [CLI](cli.md) can also
 open the current directory with `caelum .`. The
 [project switcher](design/previews/rune-dark-project-switcher-small.png) above
 the session list reads **All projects** when the list is grouped by project.
-In a single project it shows the project name, or **General** for unbound chats.
+In a single project it shows the project name.
 Choose a project name to resume its main checkout. Click
 the count on the right to reveal its worktrees and VMs, or
 [search by branch](design/previews/rune-light-project-switcher-search-small.png)
@@ -66,8 +74,8 @@ its sessions, drafts, attachments, queues and running work.
 ### Find and organize sessions
 
 Drag the right edge of the sidebar to resize it.
-It defaults to **All projects**. [Home](design/previews/rune-dark-home-all-projects.png)
-shows the same groups as conversations, even when the draft targets **General**.
+**Chats** groups conversations by **Pinned**, **Today**, **Yesterday** and
+**Earlier**. **Projects** defaults to **All projects**.
 Choose **Settings → Appearance → Sidebar sessions → Current project** to
 show just the selected project and its worktrees. On Home this setting follows
 the draft destination.
@@ -75,13 +83,13 @@ the draft destination.
 Pinned sessions come first and show their project names. Other sessions,
 including those on worktrees and VMs, sit under
 [project headings](design/previews/rune-light-session-feed.png)
-in activity order. General and standalone SSH checkouts count as groups too.
+in activity order. Standalone SSH checkouts count as groups too.
 With just one project, the headings show time periods instead. While you browse
 with the pointer or arrow keys, activity updates in place. Automatic sorting
 resumes when you leave the list.
 
-[Drag a heading](design/previews/rune-dark-session-feed-drag-small.png), including
-**General**, or [right-click it](design/previews/rune-light-session-feed-reorder-small.png)
+[Drag a heading](design/previews/rune-dark-session-feed-drag-small.png)
+or [right-click it](design/previews/rune-light-session-feed-reorder-small.png)
 and choose **Move project up** or **Move project down**. With a heading or one
 of its sessions focused, use **⌥↑** or **⌥↓** (**Alt** on Linux). Caelum saves
 the order across restarts. To restore automatic ordering, right-click a heading
@@ -146,7 +154,7 @@ the previous layout.
 as the sidebar. The active tab gets priority for its full session title.
 An inactive tab shows the project name if it’s the only open tab from that
 project. Open a second tab from the project and both show session titles.
-**General** chats always keep their titles. Caelum restores open tabs in their
+Chats without a project always keep their titles. Caelum restores open tabs in their
 last order on restart. A ring means work is running, a solid dot marks an
 unread reply and an amber dot means the agent needs your input.
 

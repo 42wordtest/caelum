@@ -278,13 +278,13 @@ fn home_defaults_to_general_chat_and_attaches_to_project_later() {
     assert!(app.sessions[index].unbound);
     assert!(app.active_project.is_none());
     assert!(std::path::Path::new(&app.sessions[index].scope.project).is_dir());
-    assert!(app
-        .sidebar_sessions(None, "", false)
-        .contains(&crate::application::FeedSession::Local(index)));
+    assert!(app.sidebar_sessions(None, "", false).is_empty());
+    assert_eq!(
+        app.general_sidebar_sessions("", false),
+        [crate::application::FeedSession::Local(index)]
+    );
     app.preferences.session_scope = crate::application::SessionScope::CurrentProject;
-    assert!(app
-        .sidebar_sessions(None, "", false)
-        .contains(&crate::application::FeedSession::Local(index)));
+    assert!(app.sidebar_sessions(None, "", false).is_empty());
     assert!(app
         .dashboard_sessions("", false)
         .contains(&crate::application::FeedSession::Local(index)));

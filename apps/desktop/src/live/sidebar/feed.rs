@@ -112,16 +112,18 @@ impl Feed {
     }
 
     pub(super) fn for_view(l: &Live) -> Self {
-        Self::for_screen(&l.app, l.panels.screen, l.sidebar_focus())
+        l.feed
+            .sections
+            .feed(&l.app, l.panels.screen, l.sidebar_focus())
     }
 
     pub(super) fn for_screen(app: &Workspace, screen: Screen, focused: Option<usize>) -> Self {
         let scope = app.preferences.session_scope;
-        if screen == Screen::Home && scope == SessionScope::CurrentProject {
-            return match &app.home.draft.project {
-                Some(path) => Self::Project(path.clone()),
-                None => Self::General,
-            };
+        if screen == Screen::Home
+            && scope == SessionScope::CurrentProject
+            && let Some(path) = &app.home.draft.project
+        {
+            return Self::Project(path.clone());
         }
         if app.projects.is_empty()
             && !app
@@ -135,13 +137,11 @@ impl Feed {
         }
         // A narrow window can hide the last focused split. Scope the list to
         // the conversation actually shown, preserving the split for later.
-        let project = if scope == SessionScope::CurrentProject
-            && let Some(session) = focused.and_then(|i| app.sessions.get(i))
-        {
+        let project = if let Some(session) = focused.and_then(|i| app.sessions.get(i)) {
             if session.unbound {
                 return Self::General;
             }
-            Some(session.scope.project.as_str())
+            (scope == SessionScope::CurrentProject).then_some(session.scope.project.as_str())
         } else {
             None
         };
@@ -168,7 +168,7 @@ impl Feed {
 
     pub(super) fn empty_label(&self) -> &'static str {
         match self {
-            Self::General => "No general chats yet",
+            Self::General => "No chats yet",
             Self::Project(_)
             | Self::Workspace {
                 project: Some(_), ..

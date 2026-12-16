@@ -2,13 +2,62 @@ use super::*;
 use crate::live::{live, live_mut};
 
 #[test]
+fn returning_to_projects_restores_the_list_even_when_selection_is_offscreen() {
+    let mut rt = design_runtime("session-feed-colours", (800., 620.));
+    click(&mut rt, "live-session-6");
+    reveal(&mut rt, "thread-group-project-/projects/tools");
+    advance(&mut rt, 0.3);
+    let before = element(&rt, "thread-group-project-/projects/tools").rect[1];
+    click(&mut rt, "nav-chats");
+    advance(&mut rt, 0.3);
+    click(&mut rt, "nav-projects");
+    advance(&mut rt, 0.3);
+    let after = element(&rt, "thread-group-project-/projects/tools").rect[1];
+    assert!((before - after).abs() < 1., "{before} -> {after}");
+    assert_eq!(live(&rt.state).app.selected, Some(6));
+}
+
+#[test]
+fn destinations_resume_drafts_and_scope_search_and_archives() {
+    let mut rt = design_runtime("session-feed-colours", (800., 620.));
+    fill(&mut rt, "live-draft-0", "Project draft");
+    click(&mut rt, "search-sessions");
+    fill(&mut rt, "session-search", "Workshop");
+    assert!(rt.find("live-session-8").is_none());
+    click(&mut rt, "nav-chats");
+    advance(&mut rt, 0.3);
+    assert_eq!(live(&rt.state).app.selected, Some(8));
+    assert!(rt.find("session-search").is_none());
+    assert!(rt.find("open-launcher").is_none());
+    assert!(rt.find("thread-group-today").is_some());
+    fill(&mut rt, "live-draft-8", "Chat draft");
+    click(&mut rt, "nav-home");
+    advance(&mut rt, 0.3);
+    assert!(rt.find("live-session-8").is_some());
+    click(&mut rt, "toggle-archived");
+    click(&mut rt, "nav-projects");
+    advance(&mut rt, 0.3);
+    let l = live(&rt.state);
+    assert!(!l.panels.archived);
+    assert_eq!(l.app.selected, Some(0));
+    assert_eq!(l.drafts[0].text, "Project draft");
+    click(&mut rt, "nav-chats");
+    advance(&mut rt, 0.3);
+    assert_eq!(live(&rt.state).drafts[8].text, "Chat draft");
+    click(&mut rt, "new-session");
+    let app = &live(&rt.state).app;
+    assert_ne!(app.selected, Some(8));
+    assert!(app.sessions[app.selected.unwrap()].unbound);
+}
+
+#[test]
 fn home_keeps_folded_projects_searchable_across_draft_destinations() {
     let mut rt = design_runtime("session-feed-colours", (1280., 1000.));
     let glance = "thread-group-project-/projects/glance";
     click(&mut rt, glance);
     click(&mut rt, "nav-home");
     advance(&mut rt, 0.3);
-    assert_current_project(&rt, "General", "");
+    assert!(rt.find("thread-group-project-").is_none());
     assert_eq!(element(&rt, glance).expanded, Some(false));
     assert!(rt.find("live-session-3").is_some());
 
@@ -18,7 +67,7 @@ fn home_keeps_folded_projects_searchable_across_draft_destinations() {
     advance(&mut rt, 0.3);
     assert_current_project(&rt, "rune", "/projects/rune");
     assert_eq!(element(&rt, glance).expanded, Some(false));
-    assert!(rt.find("live-session-8").is_some());
+    assert!(rt.find("live-session-8").is_none());
     assert!(rt.find("live-session-0").is_some());
 
     click(&mut rt, "search-sessions");

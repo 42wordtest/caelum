@@ -350,7 +350,7 @@ fn machine_label(l: &Live, checkout: &caelum_core::remote::Checkout) -> Option<S
 /// so equally named folders on the same host are still distinguishable.
 pub(crate) fn session_location(l: &Live, session: &Session) -> String {
     if session.unbound {
-        return "General".into();
+        return "Chats".into();
     }
     let path = &session.scope.project;
     if let Some(checkout) = l.app.native_checkout(path) {

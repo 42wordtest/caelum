@@ -1,7 +1,7 @@
 use super::*;
 use crate::live::{live, live_mut};
 
-const GENERAL: &str = "thread-group-project-";
+const SINGULARITY: &str = "thread-group-project-/projects/singularity";
 const GLANCE: &str = "thread-group-project-/projects/glance";
 const RUNE: &str = "thread-group-project-/projects/rune";
 const SITE: &str = "thread-group-project-/projects/website";
@@ -34,7 +34,7 @@ fn option_click_isolates_then_reopens_projects_without_changing_the_active_chat(
         advance(&mut rt, 0.4);
         assert_eq!(element(&rt, RUNE).expanded, Some(true));
         assert!(rt.find("live-session-3").is_some());
-        for key in [GENERAL, CAELUM, GLANCE, SITE] {
+        for key in [SINGULARITY, CAELUM, GLANCE, SITE] {
             assert_eq!(element(&rt, key).expanded, Some(expand_all), "{key}");
         }
         assert_eq!(live(&rt.state).app.selected, Some(0));
@@ -109,20 +109,20 @@ fn dragging_folded_and_expanded_groups_moves_the_whole_section_only_on_drop() {
     fill(&mut rt, "live-draft-0", "Keep this draft");
     click(&mut rt, RUNE);
     advance(&mut rt, 0.3);
-    let (x, end) = drag_to(&mut rt, RUNE, GENERAL);
-    assert!(y(&rt, GENERAL) < y(&rt, RUNE));
+    let (x, end) = drag_to(&mut rt, RUNE, GLANCE);
+    assert!(y(&rt, GLANCE) < y(&rt, RUNE));
     let line = element(&rt, "project-drop-line");
-    assert!(line.visible[2] > 150. && (line.rect[1] - y(&rt, GENERAL)).abs() < 3.);
+    assert!(line.visible[2] > 150. && (line.rect[1] - y(&rt, GLANCE)).abs() < 3.);
     rt.pointer_up(x, end);
     advance(&mut rt, 0.4);
     assert!(rt.find("project-drop-line").is_none());
-    assert!(y(&rt, RUNE) < y(&rt, GENERAL) && y(&rt, GENERAL) < y(&rt, GLANCE));
+    assert!(y(&rt, RUNE) < y(&rt, GLANCE) && y(&rt, GLANCE) < y(&rt, SINGULARITY));
     assert_eq!(element(&rt, RUNE).expanded, Some(false));
     assert!(rt.find("live-session-3").is_none());
-    let (x, end) = drag_to(&mut rt, GENERAL, GLANCE);
+    let (x, end) = drag_to(&mut rt, GLANCE, SINGULARITY);
     rt.pointer_up(x, end);
     advance(&mut rt, 0.4);
-    assert!(y(&rt, GLANCE) < y(&rt, GENERAL) && y(&rt, GENERAL) < y(&rt, "live-session-8"));
+    assert!(y(&rt, SINGULARITY) < y(&rt, GLANCE) && y(&rt, GLANCE) < y(&rt, "live-session-6"));
     let l = live(&rt.state);
     assert_eq!(l.app.selected, Some(0));
     assert_eq!(l.drafts[0].text, "Keep this draft");
@@ -132,7 +132,7 @@ fn dragging_folded_and_expanded_groups_moves_the_whole_section_only_on_drop() {
 }
 
 #[test]
-fn general_and_standalone_ssh_can_move_alongside_a_single_local_project() {
+fn standalone_ssh_can_move_alongside_a_single_local_project() {
     use caelum_core::application::{Provider, Scope};
 
     let mut rt = design_runtime("session-feed-colours", (1280., 1000.));
@@ -143,13 +143,8 @@ fn general_and_standalone_ssh_can_move_alongside_a_single_local_project() {
             .retain(|p| p.path == "/projects/caelum");
     });
     advance(&mut rt, 0.3);
-    secondary(&mut rt, GENERAL);
-    assert!(!context_item(&rt, "Move project up").focusable);
-    choose_context(&mut rt, "Move project down");
-    assert!(y(&rt, CAELUM) < y(&rt, GENERAL));
-    secondary(&mut rt, GENERAL);
-    assert!(!context_item(&rt, "Move project down").focusable);
-    key(&mut rt, Key::Escape, Mods::default());
+    assert!(rt.find("thread-group-project-").is_none());
+    assert!(rt.find(CAELUM).is_none());
 
     let app = &mut live_mut(&mut rt.state).app;
     let machine = app
@@ -170,7 +165,7 @@ fn general_and_standalone_ssh_can_move_alongside_a_single_local_project() {
         l.sync_editors();
     });
     advance(&mut rt, 0.4);
-    assert!(y(&rt, GENERAL) < y(&rt, &remote));
+    assert!(y(&rt, CAELUM) < y(&rt, &remote));
     assert!(
         element(&rt, &remote)
             .help
@@ -178,13 +173,14 @@ fn general_and_standalone_ssh_can_move_alongside_a_single_local_project() {
             .starts_with("/srv/work\n")
     );
     secondary(&mut rt, &remote);
+    assert!(!context_item(&rt, "Move project down").focusable);
     choose_context(&mut rt, "Move project up");
-    assert!(y(&rt, CAELUM) < y(&rt, &remote) && y(&rt, &remote) < y(&rt, GENERAL));
+    assert!(y(&rt, &remote) < y(&rt, CAELUM));
     let app = &mut live_mut(&mut rt.state).app;
     assert_eq!(app.projects.len(), 1);
     assert_eq!(app.selected, Some(0));
     app.forget_ssh_machine(&machine).unwrap();
-    assert_eq!(app.preferences.project_order, ["/projects/caelum", ""]);
+    assert_eq!(app.preferences.project_order, ["/projects/caelum"]);
 }
 
 #[test]
@@ -325,7 +321,7 @@ fn project_menu_and_keyboard_steps_follow_visible_groups_and_can_restore_activit
 fn holding_a_heading_at_the_edge_scrolls_to_projects_below_the_fold() {
     let mut rt = design_runtime("session-feed-colours", (800., 620.));
     let [_, top, _, height] = element(&rt, "sidebar-scroll").rect;
-    let (x, y0) = rt.find(GENERAL).unwrap();
+    let (x, y0) = rt.find(GLANCE).unwrap();
     let bottom = top + height - 2.;
     assert!(y(&rt, CAELUM) > bottom);
     rt.pointer_move(x, y0);
@@ -339,8 +335,8 @@ fn holding_a_heading_at_the_edge_scrolls_to_projects_below_the_fold() {
     );
     rt.pointer_up(x, bottom);
     advance(&mut rt, 0.4);
-    assert!(y(&rt, GENERAL) > y(&rt, tools));
-    assert!(element(&rt, GENERAL).visible[3] > 30.);
+    assert!(y(&rt, GLANCE) > y(&rt, tools));
+    assert!(element(&rt, GLANCE).visible[3] > 30.);
 }
 
 #[test]

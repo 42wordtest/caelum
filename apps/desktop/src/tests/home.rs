@@ -133,7 +133,7 @@ fn choosing_a_folder_from_home_preserves_input_and_creates_no_session() {
     let mut rt = design_runtime("home-empty", (800.0, 620.0));
     let count = live(&rt.state).app.sessions.len();
     fill(&mut rt, "home-draft", "An idea before choosing a project");
-    assert_destination(&rt, "General");
+    assert_destination(&rt, "No project");
     choose_destination(&mut rt, "launch-open-folder");
     assert!(rt.file_dialog().is_some());
     rt.resolve_file_dialog(None).unwrap();
@@ -222,7 +222,7 @@ fn late_folder_results_cannot_replace_the_chosen_destination() {
         ));
     });
     advance(&mut rt, 0.2);
-    assert_destination(&rt, "General");
+    assert_destination(&rt, "No project");
     assert_eq!(live(&rt.state).home.editor.text, "Keep this draft");
     assert!(element(&rt, "home-draft").focused);
 }
@@ -289,10 +289,10 @@ fn general_chat_starts_from_home_and_attaches_to_a_project_from_heading() {
     fill(&mut rt, "home-draft", "Quick general question");
     assert_destination(&rt, "caelum");
     choose_destination(&mut rt, "launch-general");
-    assert_destination(&rt, "General");
+    assert_destination(&rt, "No project");
     assert_eq!(
         element(&rt, "sidebar-project-name").text.as_deref(),
-        Some("General")
+        Some("caelum")
     );
     click(&mut rt, "home-send");
     advance(&mut rt, 0.2);
@@ -302,14 +302,9 @@ fn general_chat_starts_from_home_and_attaches_to_a_project_from_heading() {
     assert!(live(&rt.state).app.sessions[index].unbound);
     assert_eq!(
         element(&rt, "sidebar-project-name").text.as_deref(),
-        Some("All projects")
+        Some("Chats")
     );
-    assert!(
-        element(&rt, "open-launcher")
-            .label
-            .unwrap()
-            .ends_with("General")
-    );
+    assert!(rt.find("open-launcher").is_none());
     assert!(rt.find("attach-project").is_some());
 
     // Complete the initial Start command so the session is idle and can be attached to an open project.
@@ -365,12 +360,12 @@ fn general_chat_starts_from_home_and_attaches_to_a_project_from_heading() {
     assert!(rt.find("attach-project").is_none());
 
     click(&mut rt, "nav-home");
-    assert_destination(&rt, "General");
+    assert_destination(&rt, "No project");
     assert!(rt.find(&format!("live-session-{index}")).is_some());
 
     rt.update(|s, _| live_mut(s).app.preferences.session_scope = SessionScope::CurrentProject);
     advance(&mut rt, 0.2);
-    assert!(rt.find(&format!("live-session-{index}")).is_none());
+    assert!(rt.find(&format!("live-session-{index}")).is_some());
 
     choose_destination(&mut rt, &crate::code_view::source_key(&target, "launch"));
     assert_destination(&rt, "caelum");
@@ -471,7 +466,7 @@ fn a_saved_worktree_can_be_selected_before_discovery_and_replaced_after_closing_
     advance(&mut rt, 0.3);
     assert_destination(&rt, "Unavailable: rune / key-navigation");
     choose_destination(&mut rt, "launch-general");
-    assert_destination(&rt, "General");
+    assert_destination(&rt, "No project");
     assert_eq!(live(&rt.state).home.editor.text, "Save my work");
     assert!(element(&rt, "home-draft").focused);
 }

@@ -315,12 +315,12 @@ fn attach_transition_keeps_the_local_slot_tab_and_draft() {
     rt.pointer_move(general.rect[0] + 32., general.rect[1] + 14.);
     advance(&mut rt, 1.);
     let help = preview_text(&rt);
-    assert!(help.contains("\nGeneral · ") && !help.contains("/project"));
+    assert!(help.contains("\nChats · ") && !help.contains("/project"));
     assert!(
         element(&rt, "composer-target")
             .help
             .unwrap()
-            .contains("General")
+            .contains("Chats")
     );
     rt.pointer_move(0., 0.);
 

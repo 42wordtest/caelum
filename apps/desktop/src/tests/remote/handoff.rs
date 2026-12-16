@@ -339,7 +339,7 @@ fn general_drafts_and_sessions_show_the_local_target_without_a_checkout() {
     click(&mut rt, "composer-target");
     assert_eq!(
         element(&rt, "target-local").description.as_deref(),
-        Some("General")
+        Some("No project")
     );
     assert!(!element(&rt, "continue-on-vm").focusable);
     key(&mut rt, Key::Escape, Mods::default());
@@ -351,7 +351,7 @@ fn general_drafts_and_sessions_show_the_local_target_without_a_checkout() {
     click(&mut rt, "composer-target");
     assert_eq!(
         element(&rt, "target-local").description.as_deref(),
-        Some("General")
+        Some("No project")
     );
 }
 
