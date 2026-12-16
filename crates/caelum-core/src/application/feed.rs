@@ -220,7 +220,11 @@ impl Workspace {
                         .as_deref()
                         .is_some_and(|id| hidden_subagents.contains(&(&session.scope, id)))
                     && session.archived() == archived
-                    && ((session.unbound && include_unbound) || includes(&session.scope.project))
+                    && if session.unbound {
+                        include_unbound
+                    } else {
+                        includes(&session.scope.project)
+                    }
                     && self.session_matches(session, query)
             })
     }
@@ -232,7 +236,7 @@ impl Workspace {
         }
         let path = &session.scope.project;
         let project = if session.unbound {
-            "General"
+            "Chats"
         } else {
             let group = self.session_group(path);
             self.projects

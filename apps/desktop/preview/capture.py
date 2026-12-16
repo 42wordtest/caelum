@@ -159,8 +159,12 @@ interactions = {
         {"t": 0.6, "type": "key", "name": "Left"},
         {"t": 0.8, "type": "move", "x": 0, "y": 0},
     ]),
+    "sidebar-chats": ("session-feed-colours", [
+        {"t": 0.2, "key": "nav-chats"},
+        {"t": 0.4, "type": "move", "x": 0, "y": 0},
+    ]),
     "session-feed-drag": ("session-feed-colours", [
-        {"t": 0.2, "type": "down", "key": "thread-group-project-"},
+        {"t": 0.2, "type": "down", "key": "thread-group-project-/projects/glance"},
         {"t": 0.35, "type": "move", "key": "thread-group-project-/projects/rune"},
     ]),
     "session-feed-reorder": ("session-feed-colours", [
@@ -478,7 +482,8 @@ EXPECTATIONS = {
     ),
     # Let Home's background decode during real frames, as it does at launch.
     "home": Expect((("image", "Caelum"), ("form", "Start a new session"))),
-    "home-all-projects": Expect((("form", "Start a new session"), ("button", "General threads"), ("button", "rune threads"))),
+    "home-all-projects": Expect((("form", "Start a new session"), ("button", "Chats"), ("button", "rune threads"))),
+    "sidebar-chats": Expect((("button", "Projects"), ("button", "New chat")), texts=("Workshop notes",)),
     "home-empty": Expect((("image", "Caelum"), ("textbox", "Home message"))),
     "home-draft": Expect((("button", "Remove src/workspace.rs"),), texts=("Help me make a little room",)),
     "home-continue-on-vm": Expect(
@@ -498,7 +503,7 @@ EXPECTATIONS = {
     "thread-preview": Expect((("tooltip", "Ship the refreshed landing page"),), texts=("Thinking…",)),
     "split-switcher": Expect((("menu", "Split panes"), ("menuitemcheckbox", "Review keyboard navigation"), ("menuitemcheckbox", "Keep keyboard focus in the editor"))),
     "split-overview": Expect((("region", "Overview"), ("region", "Conversation")), texts=("review", "Review keyboard navigation")),
-    "command-palette": Expect(texts=("Command palette", "New session", "New session in…", "New general chat", "Recent sessions", "rune · fix/editor-focus · Codex")),
+    "command-palette": Expect(texts=("Command palette", "New session", "New session in…", "New chat", "Recent sessions", "rune · fix/editor-focus · Codex")),
     "command-search": Expect((("button", "Check the desktop build"),), texts=("build-box · /srv/caelum · main · Codex",)),
     "command-empty": Expect((("status", "No matching results"),)),
     "command-pr": Expect(texts=("#42 Keep keyboard focus in the editor", "rune · into main", "website · into main")),

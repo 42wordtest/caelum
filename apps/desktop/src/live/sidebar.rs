@@ -5,6 +5,7 @@ mod group;
 mod list;
 mod reorder;
 mod row;
+mod sections;
 mod session;
 mod vm;
 
@@ -22,6 +23,7 @@ use crate::{
 };
 use feed::Feed;
 use group::Item;
+pub(crate) use sections::open_section;
 pub(crate) const SESSION_ROW_HEIGHT: f32 = row::HEIGHT;
 
 enum Recency {
@@ -43,6 +45,7 @@ impl Recency {
 }
 
 pub struct State {
+    sections: sections::Sections,
     badges: badge::State,
     discovered: std::collections::HashSet<String>,
     recency: Recency,
@@ -60,6 +63,7 @@ pub struct State {
 impl Default for State {
     fn default() -> Self {
         Self {
+            sections: Default::default(),
             badges: Default::default(),
             discovered: Default::default(),
             recency: Recency::Paused {
@@ -143,12 +147,13 @@ impl State {
         focused: Option<usize>,
     ) -> bool {
         let mut changed = self.badges.sync(app);
-        let feed = Feed::for_screen(app, panels.screen, focused);
+        let feed = self.sections.feed(app, panels.screen, focused);
         let query = search_query(panels);
         let archived = panels.archived;
         let selected = focused
             .map(FeedSession::Local)
             .or_else(|| app.selected_feed_session());
+        let restored = self.sections.remember(&feed, selected.as_ref(), panels, tx);
         self.refreshed_projects
             .retain(|path| feed.includes_project(app, path));
         if self
@@ -203,12 +208,12 @@ impl State {
                     tx.scroll_into_view(row::key(row));
                 }
                 self.reveal_selected = false;
-            } else {
+            } else if !restored {
                 tx.scroll_to_y("sidebar-scroll", 0.0);
             }
         }
         if self.selected != selected {
-            if let Some(row) = &selected {
+            if !restored && let Some(row) = &selected {
                 let owner =
                     group::group_of(app, row, archived, self, feed.by_project(app, archived));
                 self.collapsed.remove(&owner);
@@ -375,7 +380,10 @@ fn threads(s: &Workspace, k: &Kit) -> El {
         feed.empty_label()
     };
     let checkout = crate::checkouts::displayed_checkout(l);
-    let project = checkout.as_deref().map(|path| l.app.session_group(path));
+    let project = checkout
+        .as_deref()
+        .or(l.app.active_project.as_deref())
+        .map(|path| l.app.session_group(path));
     let order = projects.then(|| reorder::Projects::new(&items));
     let body = if items.is_empty() {
         empty_state(empty, k)
@@ -390,7 +398,7 @@ fn threads(s: &Workspace, k: &Kit) -> El {
                 .searching_sessions
                 .then(|| search_field(&l.panels.sessions, false, l.panels.archived, k)),
         )
-        .child(feed::retain_order(scroll("sidebar-scroll", body, k, order)))
+        .child(feed::retain_order(scroll(l, body, k, order)))
 }
 
 fn scoped_sidebar(
@@ -410,7 +418,7 @@ fn scoped_sidebar(
         .child(search_field(&filter.search, true, false, k))
         .children(filter.notice(live(s)).map(|msg| ui::caption(msg, k).wrap()))
         .child(scroll(
-            "scoped-sidebar-scroll",
+            live(s),
             if items.is_empty() {
                 empty_state(empty, k)
             } else {
@@ -421,13 +429,17 @@ fn scoped_sidebar(
         ))
 }
 
-fn scroll(key: &str, body: El, k: &Kit, order: Option<Rc<reorder::Projects>>) -> El {
+fn scroll(l: &super::Live, body: El, k: &Kit, order: Option<Rc<reorder::Projects>>) -> El {
     const EDGE: f32 = 12.;
     // Keep the track in the inner half of the 12pt gutter, between the
     // session actions and the sidebar's resize grip.
     let bar = ScrollBarStyle::from_kit(k).webkit_parts(6., 1., 2.);
     let mut viewport = col()
-        .key(key)
+        .key(if l.commands.sessions.is_some() {
+            "scoped-sidebar-scroll"
+        } else {
+            "sidebar-scroll"
+        })
         .self_stretch()
         .mr(-bar.strip())
         .pr(bar.strip())
@@ -441,6 +453,9 @@ fn scroll(key: &str, body: El, k: &Kit, order: Option<Rc<reorder::Projects>>) ->
         .child(body);
     if let Some(order) = order {
         viewport = order.viewport(viewport.scroll_margin(group::PROJECT_HEIGHT + EDGE));
+    }
+    if l.commands.sessions.is_none() && !l.panels.archived && !l.panels.searching_sessions {
+        viewport = l.feed.sections.track(viewport, l.showing_chats());
     }
     viewport.scroll_bar_styled(bar)
 }
@@ -458,11 +473,11 @@ fn action_bar(s: &Workspace, k: &Kit, project: Option<&str>, feed: &Feed) -> El 
     let picker_open = crate::palette::destinations::picker_shown(l);
     let compact = s.sidebar.width() < 232.;
     let all = feed.by_project(&l.app, l.panels.archived);
-    let name = project.map_or("General", |path| {
+    let name = project.map_or("Projects", |path| {
         crate::checkouts::project_name(&l.app, path)
     });
     let help = project.map_or_else(
-        || "Switch project · General".into(),
+        || "Switch project".into(),
         |path| {
             format!(
                 "Switch project · {name}\n{}",
@@ -476,7 +491,13 @@ fn action_bar(s: &Workspace, k: &Kit, project: Option<&str>, feed: &Feed) -> El 
         .h(32.0)
         .gap(if compact { 0. } else { 1. })
         .center_y()
-        .child(
+        .child(if *feed == Feed::General {
+            text("Chats")
+                .key("sidebar-project-name")
+                .font(k.ty.ui_medium)
+                .color(k.c.text_base)
+                .px(6.)
+        } else {
             k.interactive(
                 row()
                     .h(28.0)
@@ -535,8 +556,8 @@ fn action_bar(s: &Workspace, k: &Kit, project: Option<&str>, feed: &Feed) -> El 
             .focus_ring(1.5, -1.5, k.c.border_focus)
             .on_press(|s: &mut Workspace| {
                 crate::palette::destinations::toggle_projects(s, "open-launcher")
-            }),
-        )
+            })
+        })
         .child(rune::el().grow(1.0))
         .child(
             quiet_button(&glyphs::SEARCH, "Search sessions · ⌘F")
@@ -545,12 +566,21 @@ fn action_bar(s: &Workspace, k: &Kit, project: Option<&str>, feed: &Feed) -> El 
                 .build(k)
                 .key("search-sessions"),
         )
-        .children((l.panels.screen != Screen::Home).then(|| {
-            quiet_button(&PLUS, "New session in this project")
-                .on_press(new_session_default)
+        .children(
+            (l.panels.screen != Screen::Home || *feed == Feed::General).then(|| {
+                quiet_button(
+                    &PLUS,
+                    if *feed == Feed::General {
+                        "New chat"
+                    } else {
+                        "New session in this project"
+                    },
+                )
+                .on_press(sections::new_session_default)
                 .build(k)
                 .key("new-session")
-        }))
+            }),
+        )
         .child(
             quiet_button(
                 &ui::ARCHIVE,
@@ -636,28 +666,6 @@ fn search_key(s: &mut Workspace, ev: &KeyEvent, tx: &mut Tx) -> bool {
         live_mut(s).feed.search_cursor = Some(rows[i].clone());
     }
     true
-}
-
-/// The sidebar's primary New session action targets the active project's
-/// default provider instead of borrowing the selected thread's provider.
-fn new_session_default(s: &mut Workspace) {
-    s.compact_sidebar.end_peek();
-    let l = live_mut(s);
-    let checkout = crate::checkouts::displayed_checkout(l);
-    let project = checkout.as_deref();
-    if l.panels.screen == Screen::Remote
-        || project
-            .and_then(caelum_core::remote::native::lane)
-            .is_some()
-    {
-        s.new_session();
-        return;
-    }
-    let provider = project.map_or_else(
-        || l.app.default_provider_for(None),
-        |project| l.app.project_default_provider(project),
-    );
-    l.start_draft(checkout, provider, None);
 }
 
 fn toggle_search(s: &mut Workspace, tx: &mut Tx) {

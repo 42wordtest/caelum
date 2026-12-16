@@ -272,10 +272,10 @@ fn palette_shows_general_instead_of_the_scratch_directory() {
         crate::palette::open(s);
     });
     advance(&mut rt, 0.2);
-    fill(&mut rt, "palette-search", "General Quiet question");
+    fill(&mut rt, "palette-search", "Chats Quiet question");
     let entry = element(&rt, "palette-item-0");
     assert_eq!(entry.label.as_deref(), Some("Quiet question"));
-    assert_eq!(entry.description.as_deref(), Some("General · OpenCode"));
+    assert_eq!(entry.description.as_deref(), Some("Chats · OpenCode"));
     key(&mut rt, Key::Enter, Mods::default());
     assert_eq!(crate::live::live(&rt.state).app.selected, Some(1));
 }

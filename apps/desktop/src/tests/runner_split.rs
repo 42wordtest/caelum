@@ -314,7 +314,7 @@ fn home_parks_the_deck_and_its_drafts_until_a_primary_conversation_is_open() {
     fill(&mut rt, "home-draft", "New idea");
     rt.update(|s, _| crate::palette::open(s));
     advance(&mut rt, 0.2);
-    fill(&mut rt, "palette-search", "New general chat");
+    fill(&mut rt, "palette-search", "New chat");
     key(&mut rt, Key::Enter, Mods::default());
     advance(&mut rt, 0.3);
     let l = live(&rt.state);

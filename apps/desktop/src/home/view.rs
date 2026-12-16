@@ -164,7 +164,7 @@ fn destination(s: &Workspace, k: &Kit) -> El {
     let l = live(s);
     let app = &l.app;
     let path = app.home.draft.project.as_deref();
-    let mut name = "Choose a project".to_owned();
+    let mut name = "No project".to_owned();
     let available = path.is_some_and(|p| app.checkout_available(p));
     if let Some(path) = path {
         name = crate::checkouts::checkout_label(app, path);

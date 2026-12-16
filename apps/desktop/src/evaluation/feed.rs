@@ -242,7 +242,6 @@ pub(super) fn scene(state: &mut Workspace, name: &str) -> bool {
         l.app.preferences.session_scope = SessionScope::CurrentProject;
     }
     if matches!(name, "session-feed-colours" | "thread-tabs") {
-        // Put General beside glance, a project with the same initial.
         let i = l.app.new_session(Scope {
             project: "/scratch/workshop".into(),
             provider: Provider::Codex,

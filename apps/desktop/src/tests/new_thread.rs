@@ -103,7 +103,7 @@ fn palette_general_chat_opens_in_the_focused_split_with_both_project_drafts_kept
         Some("Keep keyboard focus in the editor")
     );
     assert!(recent.visible[3] >= recent.rect[3] - 1.);
-    fill(&mut rt, "palette-search", "New general chat");
+    fill(&mut rt, "palette-search", "New chat");
     key(&mut rt, Key::Enter, Mods::default());
     advance(&mut rt, 0.2);
     let l = live(&rt.state);
