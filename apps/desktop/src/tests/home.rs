@@ -322,8 +322,8 @@ fn general_chat_starts_from_home_and_attaches_to_a_project_from_heading() {
     assert_eq!(live(&rt.state).panels.screen, Screen::Conversation);
     assert!(live(&rt.state).app.sessions[index].unbound);
     assert_eq!(
-        element(&rt, "sidebar-project-name").text.as_deref(),
-        Some("Chats")
+        element(&rt, "new-session").label.as_deref(),
+        Some("New chat")
     );
     assert!(rt.find("open-launcher").is_none());
     assert!(rt.find("attach-project").is_some());

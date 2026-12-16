@@ -427,7 +427,8 @@ pub(super) fn header(
     let collapsed = folded.is_some();
     // Keep the activity marker by the name: the trailing count is the total.
     let marker = folded.and_then(|f| f.marker(k));
-    let count_label = (collapsed || matches!(group, Group::Time(Temporal::Archived)))
+    let chats = matches!(group, Group::Time(_)) && l.showing_chats();
+    let count_label = (chats || collapsed || matches!(group, Group::Time(Temporal::Archived)))
         .then(|| ui::metadata(count.to_string(), k));
     let disclosure = ui::disclosure(!collapsed, k);
     let title = row().w_full().center_y().radius(6.);
@@ -446,7 +447,11 @@ pub(super) fn header(
                         .group_color(k.c.text_base),
                 )
                 .children(marker)
-                .child(el().grow(1.))
+                .child(if chats {
+                    ui::divider(k).w(0.).grow(1.)
+                } else {
+                    el().grow(1.)
+                })
                 .children(count_label),
         ),
         Group::Project(path) => {
