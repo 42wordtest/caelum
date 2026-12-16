@@ -639,18 +639,7 @@ mod tests {
     fn commit_file(dir: &Path, file: &str, content: &str, message: &str) {
         fs::write(dir.join(file), content).unwrap();
         run_git(dir, &["add", "."]);
-        run_git(
-            dir,
-            &[
-                "-c",
-                "user.name=Test",
-                "-c",
-                "user.email=test@example.com",
-                "commit",
-                "-m",
-                message,
-            ],
-        );
+        run_git(dir, &["commit", "-m", message]);
     }
 
     #[test]
@@ -674,6 +663,9 @@ mod tests {
 
         run_git(&remote, &["init", "--bare", "--initial-branch=main"]);
         run_git(&repo, &["init", "--initial-branch=main"]);
+        run_git(&repo, &["config", "user.name", "Test"]);
+        run_git(&repo, &["config", "user.email", "test@example.com"]);
+        run_git(&repo, &["config", "commit.gpgsign", "false"]);
         run_git(
             &repo,
             &["remote", "add", "origin", remote.to_str().unwrap()],
@@ -699,10 +691,6 @@ mod tests {
         run_git(
             &repo,
             &[
-                "-c",
-                "user.name=Test",
-                "-c",
-                "user.email=test@example.com",
                 "merge",
                 "--no-ff",
                 "-m",
@@ -716,18 +704,7 @@ mod tests {
         fs::create_dir_all(Path::new(&squashed_wt.path).join("target")).unwrap();
         fs::write(Path::new(&squashed_wt.path).join("target/build"), "y").unwrap();
         run_git(&repo, &["merge", "--squash", "feature/squashed"]);
-        run_git(
-            &repo,
-            &[
-                "-c",
-                "user.name=Test",
-                "-c",
-                "user.email=test@example.com",
-                "commit",
-                "-m",
-                "Squash feature/squashed",
-            ],
-        );
+        run_git(&repo, &["commit", "-m", "Squash feature/squashed"]);
 
         let untouched_wt = paths
             .create(&repo, "feature/untouched", "main", "")

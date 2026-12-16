@@ -4,12 +4,10 @@ use crate::{
     Workspace,
     context::EditMenu,
     live::{live, live_mut},
-    on_key,
-    select::Select,
-    ui,
+    on_key, ui,
 };
-use rune::{Color, El, Shape, SurfaceFit, TextStyle, canvas, col, el, text_input};
-use rune_kit::{ButtonVariant, Kit, ScrollBar};
+use rune::{Color, El, Shape, SurfaceFit, TextStyle, canvas, col, el, icon, row, text, text_input};
+use rune_kit::{ButtonVariant, Kit, ScrollBar, glyphs};
 
 pub(crate) fn wordmark(k: &Kit, scale: f32) -> El {
     // One outline per letter on a nine-unit grid, with reverse contours for the counters.
@@ -66,8 +64,10 @@ pub fn view(
         background.pixels_fit(art.image.pixels(), SurfaceFit::Fill)
     };
     let background = background.children(
-        (is_default && k.dark && l.panels.overlay().is_none())
-            .then(|| super::art::view(reduced_motion)),
+        (is_default
+            && k.dark
+            && (l.panels.overlay().is_none() || crate::palette::destinations::picker_shown(l)))
+        .then(|| super::art::view(reduced_motion)),
     );
     let content = col()
         .key("home-content")
@@ -76,7 +76,14 @@ pub fn view(
         .px(if size[2] < 540.0 { 20.0 } else { 24.0 })
         .gap(if compact { 14.0 } else { 18.0 })
         .items_center()
-        .child(wordmark(k, if compact { 0.4 } else { 0.5 }).key("home-wordmark"))
+        .child(
+            col()
+                .w_full()
+                .items_center()
+                .gap(if compact { 6. } else { 8. })
+                .child(wordmark(k, if compact { 0.4 } else { 0.5 }).key("home-wordmark"))
+                .child(row().w_full().justify_center().child(destination(s, k))),
+        )
         .child(composer(s, k, layers))
         .children(crate::starters::home(s, k))
         .children(
@@ -158,20 +165,54 @@ fn destination(s: &Workspace, k: &Kit) -> El {
     let app = &l.app;
     let path = app.home.draft.project.as_deref();
     let mut name = "No project".to_owned();
+    let available = path.is_some_and(|p| app.checkout_available(p));
     if let Some(path) = path {
         name = crate::checkouts::checkout_label(app, path);
-        if !app.checkout_available(path) {
+        if !available {
             name = format!("Unavailable: {name}");
         }
     }
-    Select::new::<&str>("home-destination", &[])
-        .label("Session destination")
-        .current(Some(&name))
-        .open(crate::palette::destinations::picker_shown(l))
-        .on_toggle(super::destination_picker)
-        .trigger(k)
-        .self_start()
-        .help(path.unwrap_or("Change destination"))
+    let open = crate::palette::destinations::picker_shown(l);
+    k.interactive(
+        row()
+            .center_y()
+            .h(30.)
+            .px(8.)
+            .gap(5.)
+            .radius(6.)
+            .min_w(0.)
+            .shrink(),
+    )
+    .role("button")
+    .focusable(true)
+    .focus_ring(1.5, -1.5, k.c.border_focus)
+    .key("home-destination-trigger")
+    .label("Choose a project")
+    .a11y_value(path.map_or("General", |_| name.as_str()))
+    .help(path.unwrap_or("General · Choose a project"))
+    .expanded(open)
+    .on_press(super::destination_picker)
+    .children(available.then(|| text("Working in").font(k.ty.body).color(k.c.text_muted)))
+    .child(
+        text(name)
+            .font(k.ty.body_medium)
+            .color(k.c.text_base)
+            .min_w(0.)
+            .shrink()
+            .truncate_middle(),
+    )
+    .child(
+        icon(
+            if open {
+                &glyphs::CHEVRON_UP
+            } else {
+                &glyphs::CHEVRON_DOWN
+            },
+            16.,
+        )
+        .color(k.c.icon_base)
+        .a11y_hidden(),
+    )
 }
 
 fn composer(s: &Workspace, k: &Kit, layers: &mut Vec<El>) -> El {
@@ -216,7 +257,6 @@ fn composer(s: &Workspace, k: &Kit, layers: &mut Vec<El>) -> El {
         .label("Start a new session")
         .w_full()
         .gap(6.0)
-        .child(destination(s, k))
         .children(
             (l.app.home.attaching > 0 || !l.app.home.draft.attachments.is_empty())
                 .then(|| attachments::view(s, k)),
