@@ -475,6 +475,13 @@ async fn connect(
 ) -> Result<Tunnel, String> {
     let tunnel = start_master(Login::Boat { key, endpoint }, root).await?;
     let toplevel = ["-C", root, "rev-parse", "--show-toplevel"];
+    if repository == crate::remote::Source::WORKSPACE && root == repository {
+        let top = tunnel.access.exec("git", &toplevel).await?;
+        if top.text()?.strip_suffix('\n') != Some(root) {
+            return Err("SSH could not verify the VM workspace directory.".into());
+        }
+        return Ok(tunnel);
+    }
     let upstream = ["-C", root, "remote", "get-url", "origin"];
     let (top, origin) = tokio::try_join!(
         tunnel.access.exec("git", &toplevel),

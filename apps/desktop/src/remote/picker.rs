@@ -69,7 +69,7 @@ impl Form {
     }
 
     fn ready(&self, source: &Source) -> bool {
-        source.published_tip.is_some() && valid_branch(&source.base)
+        source.is_workspace() || source.published_tip.is_some() && valid_branch(&source.base)
     }
 }
 
@@ -243,7 +243,7 @@ pub(crate) fn picker(s: &Workspace, k: &Kit) -> El {
         settings = settings.child(machines(s, k, source, handoff));
     } else {
         settings = settings
-            .child(fields::checkout(k, source))
+            .children((!source.is_workspace()).then(|| fields::checkout(k, source)))
             .child(fields::machine(s, k));
     }
     pane = pane.max_w(680.0).child(
@@ -354,7 +354,7 @@ fn repository(source: &Source, standalone: bool, existing: bool, k: &Kit) -> El 
         )
     };
     let help = if !existing && source.environment.is_none() {
-        "Creating this repository’s environment requires environment.write on the Boat key."
+        "Creating an environment requires environment.write on the Boat key."
     } else {
         &environment
     };
@@ -368,15 +368,23 @@ fn repository(source: &Source, standalone: bool, existing: bool, k: &Kit) -> El 
                 .min_w(0.0)
                 .gap(2.0)
                 .child(
-                    text(&source.repository)
-                        .font(if standalone {
-                            crate::theme::page_title()
-                        } else {
-                            crate::theme::section_title()
-                        })
-                        .color(k.c.text_base)
-                        .truncate()
-                        .help(&source.project),
+                    text(if source.is_workspace() {
+                        "Empty workspace"
+                    } else {
+                        &source.repository
+                    })
+                    .font(if standalone {
+                        crate::theme::page_title()
+                    } else {
+                        crate::theme::section_title()
+                    })
+                    .color(k.c.text_base)
+                    .truncate()
+                    .help(if source.is_workspace() {
+                        &source.repository
+                    } else {
+                        &source.project
+                    }),
                 )
                 .child(ui::caption(&environment, k).truncate().help(help)),
         )

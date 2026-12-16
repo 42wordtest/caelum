@@ -63,7 +63,10 @@ impl NativeTarget {
             }
             .into());
         }
-        if machine.host == Host::Boat {
+        if machine.host == Host::Boat
+            && !(self.repository == super::Source::WORKSPACE
+                && self.checkout_root == self.repository)
+        {
             repo_name(&self.repository)?;
         }
         if !valid_root(&self.checkout_root) {

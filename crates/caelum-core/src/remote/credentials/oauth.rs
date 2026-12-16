@@ -1,4 +1,5 @@
 use super::Credential;
+use crate::remote::Inventory;
 use boat_sdk::oauth::{BoatOAuth, Tokens};
 use serde::{Deserialize, Serialize};
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
@@ -86,7 +87,9 @@ pub(super) async fn revoke(token: &str) -> Result<(), String> {
         .map_err(|e| e.to_string())
 }
 
-pub(super) async fn sign_in() -> Result<Credential, String> {
+pub(super) async fn sign_in(
+    finish: impl AsyncFnOnce(Credential) -> Result<Inventory, String>,
+) -> Result<Inventory, String> {
     let listener = TcpListener::bind("127.0.0.1:0")
         .await
         .map_err(|e| e.to_string())?;
@@ -120,9 +123,43 @@ pub(super) async fn sign_in() -> Result<Credential, String> {
             .await
             .map_err(|e| e.to_string())
             .and_then(encode);
-        let _ = stream.write_all(b"HTTP/1.1 200 OK\r\nContent-Type: text/plain\r\nCache-Control: no-store\r\nConnection: close\r\n\r\nReturn to Caelum to finish signing in.").await;
+        // A valid grant alone doesn't mean the account was verified and saved.
+        let result = match result {
+            Ok(key) => finish(key).await,
+            Err(error) => Err(error),
+        };
+        let response = browser_response(result.is_ok());
+        let _ = tokio::time::timeout(
+            Duration::from_secs(1),
+            stream.write_all(response.as_bytes()),
+        )
+        .await;
         return result;
     }
+}
+
+fn browser_response(connected: bool) -> String {
+    let (status, title, message, icon) = if connected {
+        (
+            "200 OK",
+            "Boat is connected",
+            "You can close this tab and return to Caelum.",
+            "M5 12l4 4L19 6",
+        )
+    } else {
+        (
+            "400 Bad Request",
+            "Boat couldn’t connect",
+            "Return to Caelum to review the error and try again.",
+            "M6 6l12 12M6 18L18 6",
+        )
+    };
+    let page = include_str!("boat.html")
+        .replace("$title", title)
+        .replace("$message", message)
+        .replace("$icon", icon)
+        .replace("$state", if connected { "success" } else { "error" });
+    format!("HTTP/1.1 {status}\r\nContent-Type: text/html; charset=utf-8\r\nCache-Control: no-store\r\nReferrer-Policy: no-referrer\r\nContent-Security-Policy: default-src 'none'; style-src 'unsafe-inline'; script-src 'unsafe-inline'; frame-ancestors 'none'; base-uri 'none'\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{page}", page.len())
 }
 
 async fn callback(stream: &mut TcpStream, port: u16) -> Option<String> {
@@ -147,6 +184,19 @@ async fn callback(stream: &mut TcpStream, port: u16) -> Option<String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn browser_result_distinguishes_failure_and_does_not_cache_the_callback() {
+        for (connected, status) in [(true, "200 OK"), (false, "400 Bad Request")] {
+            let response = browser_response(connected);
+            let (headers, page) = response.split_once("\r\n\r\n").unwrap();
+            assert!(headers.starts_with(&format!("HTTP/1.1 {status}")));
+            assert!(headers.contains("Cache-Control: no-store"));
+            assert!(headers.contains(&format!("Content-Length: {}", page.len())));
+            assert_eq!(page.contains("Boat is connected"), connected);
+            assert_eq!(page.contains("Boat couldn’t connect"), !connected);
+        }
+    }
 
     #[test]
     fn requires_inventory_access_and_preserves_both_tokens() {

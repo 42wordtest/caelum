@@ -162,7 +162,16 @@ impl Harness for Boat {
             reasoning_effort: prompt.effort.clone(),
             new_conversation: conversation.is_none().then_some(true),
             conversation_id: conversation.map(str::to_owned),
-            ..PromptRequest::new(&prompt.text)
+            // Boat's managed harness starts in the home directory and has no
+            // cwd option. A VM-only project has no configured clone to select.
+            ..PromptRequest::new(if target.repository == crate::remote::Source::WORKSPACE {
+                format!(
+                    "Work in the Git workspace at {}.\n\n{}",
+                    worktree.root, prompt.text
+                )
+            } else {
+                prompt.text.clone()
+            })
         };
         let response = match self.client.prompt(&target.machine.id, &request).await {
             Err(boat_sdk::Error::Api { status, code, .. })

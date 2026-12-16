@@ -180,13 +180,13 @@ pub(crate) fn inspector(s: &Workspace, k: &Kit) -> El {
                         .key("remote-commit")
                         .help("Commit exactly the changes reviewed on this machine"),
                 )
-                .child(
+                .children((!c.source.is_workspace()).then(|| {
                     ui::Button::new("Push branch")
                         .disabled(!idle)
                         .on_press(move |s: &mut Workspace| live_mut(s).app.push_remote(&b))
                         .build(k)
-                        .key("remote-push"),
-                ),
+                        .key("remote-push")
+                })),
         );
     if review.patch.is_empty() {
         body.child(ui::caption("No uncommitted changes", k))
