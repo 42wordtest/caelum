@@ -19,8 +19,9 @@ impl Access {
             .collect::<Vec<_>>()
             .join(" ");
         let script = format!(
-            "set -- {} {args}\n{}",
+            "set -- {} {args}\n{}\n{}",
             quote(&self.root),
+            crate::worktrees::BASE_SCRIPT,
             include_str!("worktrees.sh")
         );
         self.run(&script, 8 * 1024 * 1024, &[0]).await
