@@ -7,6 +7,7 @@ type Scene = (&'static str, fn(&mut Workspace));
 
 pub(crate) const SCENES: &[Scene] = &[
     ("native-connected", |s| remote::scene(s, "native-connected")),
+    ("native-auth", |s| remote::scene(s, "native-auth")),
     ("native-offline", |s| remote::scene(s, "native-offline")),
     ("remote-creating", |s| remote::scene(s, "remote-creating")),
     ("remote-working", |s| remote::scene(s, "remote-working")),

@@ -1,5 +1,15 @@
 use super::*;
 
+fn boat_codex_auth_error(s: &Workspace, index: usize, error: &str) -> bool {
+    let app = &live(s).app;
+    let scope = &app.sessions[index].scope;
+    scope.provider == caelum_core::application::Provider::Codex
+        && error.contains("workspace routing discovery unauthorized (401)")
+        && caelum_core::remote::native::checkout_id(&scope.project).is_some_and(|id| {
+            app.native_checkout(&scope.project).is_some() && !app.personal_checkout(id)
+        })
+}
+
 fn connection_action(s: &Workspace, index: usize, k: &Kit) -> Option<El> {
     let l = live(s);
     let scope = &l.app.sessions[index].scope;
@@ -394,11 +404,27 @@ pub(super) fn timeline_row(
         );
     }
     if let Some(error) = &session.error {
+        let (title, detail, action) = if boat_codex_auth_error(s, index, error) {
+            let action = Button::new("Open Boat")
+                .variant(ButtonVariant::Neutral)
+                .on_press_tx(|_: &mut Workspace, tx| {
+                    let _ = tx.open_url("https://boat.dev/dashboard?tab=agents");
+                })
+                .build(k)
+                .key(format!("boat-codex-auth-{index}"));
+            (
+                "Codex sign-in rejected on this VM (401)",
+                "Reconnect ChatGPT in Boat → Agents & Proxying. Once other work finishes, stop and resume the VM, then retry your message.",
+                Some(action),
+            )
+        } else {
+            ("Session needs attention", error.as_str(), None)
+        };
         content = content.child(
             dismissible_notice(
-                "Session needs attention",
-                error,
-                None,
+                title,
+                detail,
+                action,
                 "Dismiss session notice",
                 format!("dismiss-session-error-{index}"),
                 move |s: &mut Workspace| live_mut(s).app.dismiss_session_error(index),
