@@ -56,10 +56,16 @@ def run(image: Path, backend: str, output: Path, root: Path) -> None:
                 environment.pop("WAYLAND_DISPLAY", None)
                 children.append(subprocess.Popen(["openbox"], env=environment, stdout=log, stderr=log))
             subprocess.run(["dbus-update-activation-environment", "DISPLAY", "WAYLAND_DISPLAY", "XDG_RUNTIME_DIR", "XDG_CURRENT_DESKTOP", "HOME", "XDG_DATA_HOME", "XDG_CONFIG_HOME"], env=environment, check=True, stdout=log, stderr=log)
+            # Reuse one extraction for the four static snapshots. Native startup,
+            # installation and URL handling below still launch the actual image.
+            subprocess.run([str(image), "--appimage-extract"], cwd=root, env=environment,
+                           check=True, timeout=60, stdout=subprocess.DEVNULL, stderr=log)
+            appdir = root / "squashfs-root"
+            preview_env = {**environment, "APPDIR": str(appdir), "APPIMAGE": str(image)}
             for theme in ("light", "dark"):
                 for scene in ("home", "settings"):
                     name = f"{scene}-{theme}"
-                    subprocess.run([*command, "--design-fixture", "--scene", scene, "--theme", theme, "--size", "1280x1000", "--scale", "1", "--at", "1", "--snap", str(output / f"{name}.png")], env=environment, check=True, timeout=60, stdout=log, stderr=log)
+                    subprocess.run([str(appdir / "AppRun"), "--design-fixture", "--scene", scene, "--theme", theme, "--size", "1280x1000", "--scale", "1", "--at", "1", "--snap", str(output / f"{name}.png")], env=preview_env, check=True, timeout=60, stdout=log, stderr=log)
                     if (output / f"{name}.png").stat().st_size < 1000:
                         raise RuntimeError("Empty Linux preview")
             trace_environment = {**environment, "RUNE_CPU_FIRST": "off"}
