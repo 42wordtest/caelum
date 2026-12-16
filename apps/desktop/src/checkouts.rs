@@ -695,7 +695,13 @@ pub(crate) fn section(
                     .description(&detail)
                     .help(format!("{}\n{}\n{detail}", parent, tree.project.path))
                     .key(&origin)
-                    .on_press(move |s: &mut Workspace| select(s, &path)),
+                    .on_press(move |s: &mut Workspace, tx: &mut rune::Tx| {
+                        if scoped {
+                            select(s, &path);
+                        } else {
+                            crate::overview::press_worktree(s, path.clone(), managed, tx);
+                        }
+                    }),
                 project.into(),
                 tree.path.clone(),
                 origin,

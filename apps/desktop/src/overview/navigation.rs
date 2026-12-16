@@ -6,7 +6,7 @@ use crate::{
 use caelum_core::application::FeedSession;
 use rune::{Key, KeyEvent, Tx};
 
-#[derive(PartialEq)]
+#[derive(Clone, PartialEq)]
 pub(super) enum Target {
     Session(FeedSession),
     PullRequest { project: String, url: String },
@@ -24,7 +24,17 @@ impl Target {
         }
     }
 
-    fn open(self, s: &mut Workspace, split: bool, tx: &mut Tx) {
+    pub(super) fn press(self, s: &mut Workspace, tx: &mut Tx) {
+        let state = &mut live_mut(s).overview;
+        if state.frame.borrow().sidebar && state.cursor.as_ref() != Some(&self) {
+            state.cursor = Some(self);
+            tx.focus("overview-search", false);
+        } else {
+            self.open(s, false, tx);
+        }
+    }
+
+    pub(super) fn open(self, s: &mut Workspace, split: bool, tx: &mut Tx) {
         match self {
             Self::Session(id) => choose(s, &id, tx),
             Self::PullRequest { project, url } => pull_requests::open(s, project, url, split, tx),
@@ -65,7 +75,7 @@ impl State {
     }
 }
 
-fn targets(l: &Live) -> Vec<Target> {
+pub(super) fn targets(l: &Live) -> Vec<Target> {
     match l.overview.tab {
         Tab::Sessions => sessions::ordered_sessions(l)
             .into_iter()

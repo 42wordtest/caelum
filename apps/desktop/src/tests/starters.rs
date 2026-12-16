@@ -29,6 +29,7 @@ fn requested_changes(rt: &mut Runtime<Workspace>, branch: &str) -> GitHubPullReq
         is_draft: false,
         base_ref_name: "main".into(),
         review_decision: Some("CHANGES_REQUESTED".into()),
+        summary: None,
     };
     rt.update(|s, _| {
         let l = live_mut(s);

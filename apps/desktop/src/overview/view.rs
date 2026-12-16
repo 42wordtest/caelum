@@ -24,7 +24,17 @@ pub fn view(s: &Workspace, k: &Kit, layers: &mut Vec<El>) -> El {
     let pane = rune::memo::window_layout("conversation-overview")
         .or_else(|| rune::memo::window_layout("main-pane"))
         .unwrap_or([0.0, 0.0, 980.0, 900.0]);
-    let pane_width = pane[2];
+    let wide = pane[2] >= 900.;
+    let open = if wide {
+        l.overview.sidebar_open.unwrap_or(pane[2] >= 1100.)
+    } else {
+        l.overview.summary_open
+    };
+    let sidebar = wide && open;
+    l.overview.frame.borrow_mut().sidebar = sidebar;
+    let preview = sidebar.then(|| super::inspector::view(s, k)).flatten();
+    l.overview.frame.borrow_mut().metrics = open && preview.is_none();
+    let pane_width = pane[2] - if sidebar { 321. } else { 0. };
     let compact = pane_width < 700.0 || pane[3] < 680.0;
     let short = pane[3] < 350.;
     let all_sessions = l.app.dashboard_sessions("", false);
@@ -83,7 +93,9 @@ pub fn view(s: &Workspace, k: &Kit, layers: &mut Vec<El>) -> El {
         ))
         .child(el().min_w(0.0).grow(1.0))
         .child(summary_toggle(
-            l.overview.summary_open,
+            open,
+            wide,
+            preview.is_some(),
             pane_width < 480.,
             k,
         ));
@@ -97,7 +109,7 @@ pub fn view(s: &Workspace, k: &Kit, layers: &mut Vec<El>) -> El {
     );
     let body = match l.overview.tab {
         Tab::Sessions => sessions::view(s, compact, k),
-        Tab::PullRequests => pull_requests::view(s, k),
+        Tab::PullRequests => pull_requests::view(s, pane_width, k),
         Tab::Worktrees => worktrees::view(s, k, layers),
     };
     let gap = if short {
@@ -108,8 +120,8 @@ pub fn view(s: &Workspace, k: &Kit, layers: &mut Vec<El>) -> El {
         18.
     };
     let mut page = col()
-        .w_full()
-        .max_w(1040.0)
+        .grow(1.)
+        .min_w(0.)
         .h_full()
         .min_h(0.0)
         .px(if compact { 16.0 } else { 28.0 })
@@ -149,7 +161,7 @@ pub fn view(s: &Workspace, k: &Kit, layers: &mut Vec<El>) -> El {
             }
         });
     }
-    let summary = if l.overview.summary_open {
+    let summary = if open && !wide {
         col()
             .w_full()
             .gap(if compact { 8.0 } else { 10.0 })
@@ -159,15 +171,33 @@ pub fn view(s: &Workspace, k: &Kit, layers: &mut Vec<El>) -> El {
     } else {
         ui::divider(k)
     };
-    let mut overview = col().key("conversation-overview");
-    if l.overview.summary_open && (short || pane_width < cards::SINGLE_ROW_WIDTH) {
+    let mut overview = row().key("conversation-overview");
+    if open && !wide && (short || pane_width < cards::SINGLE_ROW_WIDTH) {
         scroll = scroll.gap(gap).child(summary).child(tabs);
         scroll = l.overview.frame.borrow_mut().ssh_viewport(scroll);
     } else {
         page = page.child(summary).child(tabs);
-        if l.overview.summary_open {
+        if open && !wide {
             overview = l.overview.frame.borrow_mut().ssh_viewport(overview);
         }
+    }
+    overview = overview.child(page.child(scroll.child(body).scroll_bar(k)));
+    if sidebar {
+        let rail = col()
+            .key("overview-rail")
+            .w(320.)
+            .h_full()
+            .min_h(0.)
+            .px(10.)
+            .py(20.)
+            .scroll(ScrollSpec {
+                stick_bottom: false,
+            })
+            .child(preview.unwrap_or_else(|| cards::view(s, 300., false, k)))
+            .scroll_bar(k);
+        overview = overview
+            .child(el().w(1.).h_full().fill(k.c.border_weak))
+            .child(l.overview.frame.borrow_mut().ssh_viewport(rail));
     }
     overview
         .role("region")
@@ -175,11 +205,10 @@ pub fn view(s: &Workspace, k: &Kit, layers: &mut Vec<El>) -> El {
         .w_full()
         .h_full()
         .min_h(0.0)
-        .items_center()
-        .child(page.child(scroll.child(body).scroll_bar(k)))
+        .min_w(0.)
 }
 
-fn summary_toggle(open: bool, narrow: bool, k: &Kit) -> El {
+fn summary_toggle(open: bool, wide: bool, preview: bool, narrow: bool, k: &Kit) -> El {
     ui::inline_action(
         row()
             .center_y()
@@ -191,15 +220,21 @@ fn summary_toggle(open: bool, narrow: bool, k: &Kit) -> El {
                 ui::caption(if narrow { "Usage" } else { "Activity & usage" }, k)
                     .group_color(k.c.text_base),
             )
-            .child(ui::disclosure(open, k)),
+            .child(ui::disclosure(open && !preview, k)),
         k,
     )
     .key("overview-summary-toggle")
     .label("Activity & usage")
-    .expanded(open)
-    .on_press(|s: &mut Workspace| {
-        let open = &mut live_mut(s).overview.summary_open;
-        *open = !*open;
+    .expanded(open && !preview)
+    .on_press(move |s: &mut Workspace| {
+        let state = &mut live_mut(s).overview;
+        if preview {
+            state.cursor = None;
+        } else if wide {
+            state.sidebar_open = Some(!open);
+        } else {
+            state.summary_open = !open;
+        }
     })
 }
 

@@ -48,6 +48,7 @@ fn feedback_belongs_to_a_recorded_branch_of_the_exact_checkout() {
         url: "https://github.com/example/repo/pull/43".into(),
         is_draft: true,
         review_decision: None,
+        summary: None,
         ..pr.clone()
     };
     discover_pull_request(&mut app, "/repo", "follow-up", &current);

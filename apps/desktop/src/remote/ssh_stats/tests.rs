@@ -37,6 +37,7 @@ fn has_text(rt: &Runtime<Workspace>, value: &str) -> bool {
 #[test]
 fn overview_monitors_visible_hosts_once_and_follows_the_open_machine() {
     let mut rt = design_runtime("conversation-overview", (1280., 900.));
+    click(&mut rt, "overview-summary-toggle");
     let l = live_mut(&mut rt.state);
     l.fixture = false;
     l.app.remote.saved.checkouts.clear();

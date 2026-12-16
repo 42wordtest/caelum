@@ -242,7 +242,7 @@ fn group_header(bucket: SessionBucket, count: usize, collapsed: bool, k: &Kit) -
         .child(ui::divider(k))
 }
 
-fn local_excerpt(s: &Workspace, index: usize, k: &Kit) -> Option<(String, Color)> {
+pub(super) fn local_excerpt(s: &Workspace, index: usize, k: &Kit) -> Option<(String, Color)> {
     let l = live(s);
     let session = &l.app.sessions[index];
     if let Some(activity) = l.app.overview_activity(session) {
@@ -689,7 +689,9 @@ fn session_row(
         .disabled(!available)
         .focusable(available)
         .focus_ring(1.5, 0.0, k.c.border_focus)
-        .on_press(move |s: &mut Workspace, tx: &mut rune::Tx| choose(s, &owner, tx));
+        .on_press(move |s: &mut Workspace, tx: &mut rune::Tx| {
+            super::Target::Session(owner.clone()).press(s, tx)
+        });
     match local_index {
         Some(index) => {
             crate::context::session(item, index, crate::commands::rename::Place::Overview)

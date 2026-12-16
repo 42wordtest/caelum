@@ -737,6 +737,9 @@ fn pull_request_rows_in_overview_keep_repository_identity_and_focus() {
         );
         reveal(&mut rt, &website);
         click(&mut rt, &website);
+        if size.0 == 1280. {
+            click(&mut rt, "overview-preview-open");
+        }
         assert_eq!(
             rt.state.live.as_ref().unwrap().panels.review,
             Some(("/projects/website".into(), website_url.into()))

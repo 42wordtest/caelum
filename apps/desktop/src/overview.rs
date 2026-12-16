@@ -1,5 +1,6 @@
 //! Workspace Overview dashboard: summary cards, grouped sessions, pull requests and worktrees.
 mod cards;
+mod inspector;
 mod navigation;
 mod pull_requests;
 mod sessions;
@@ -107,6 +108,8 @@ pub enum Tab {
 
 #[derive(Default)]
 pub(super) struct Frame {
+    sidebar: bool,
+    metrics: bool,
     turns: HashSet<usize>,
     ssh_rows: Vec<(String, rune::Live<[f32; 4]>)>,
     ssh_viewports: Vec<rune::Live<[f32; 4]>>,
@@ -115,6 +118,8 @@ pub(super) struct Frame {
 
 impl Frame {
     pub(super) fn reset(&mut self) {
+        self.sidebar = false;
+        self.metrics = false;
         self.turns.clear();
         self.ssh_rows.clear();
         self.ssh_viewports.clear();
@@ -152,6 +157,8 @@ pub struct State {
     pub search: TextEdit,
     pub archived: bool,
     summary_open: bool,
+    sidebar_open: Option<bool>,
+    review_preview: Option<inspector::ReviewPreview>,
     pub(super) bucket_filter: Option<SessionBucket>,
     filtered_collapsed: [bool; 3],
     cursor: Option<Target>,
@@ -173,6 +180,8 @@ impl Default for State {
             search: TextEdit::new(""),
             archived: false,
             summary_open: false,
+            sidebar_open: None,
+            review_preview: None,
             bucket_filter: None,
             filtered_collapsed: [false; 3],
             cursor: None,
@@ -231,7 +240,7 @@ impl State {
         self.cursor = None;
         self.filtered_collapsed = [false; 3];
         // In a narrow pane with metrics expanded, the search field is inside the scroll.
-        if !self.summary_open {
+        if !self.summary_open || self.frame.borrow().sidebar {
             tx.scroll_to_instant("overview-scroll", 0., 0.);
         }
     }
@@ -254,6 +263,10 @@ pub fn is_overview(s: &Workspace) -> bool {
     s.live
         .as_ref()
         .is_some_and(|l| l.panels.screen == Screen::Overview)
+}
+
+pub(crate) fn press_worktree(s: &mut Workspace, project: String, managed: bool, tx: &mut Tx) {
+    Target::Worktree { project, managed }.press(s, tx);
 }
 
 pub(crate) fn visible(l: &Live) -> bool {
@@ -419,7 +432,7 @@ pub(crate) fn close(s: &mut Workspace, tx: &mut Tx) {
 }
 
 pub(crate) fn visible_ssh(l: &Live) -> Vec<String> {
-    if !l.overview.summary_open || !visible(l) || l.base_obscured() {
+    if !l.overview.frame.borrow().metrics || !visible(l) || l.base_obscured() {
         return Vec::new();
     }
     let frame = l.overview.frame.borrow();
@@ -461,8 +474,10 @@ pub fn sync(l: &mut Live, tx: &mut Tx) -> bool {
     if !l.fixture && !l.app.window_background {
         if dashboard {
             changed |= l.overview.tick(l.feed.displayed_at(), tx);
+            inspector::request_details(l, tx);
         }
-        if !machines && !l.overview.summary_open {
+        let metrics = dashboard && l.overview.frame.get_mut().metrics;
+        if !machines && !metrics {
             return changed;
         }
         let now = Instant::now();
@@ -476,7 +491,7 @@ pub fn sync(l: &mut Live, tx: &mut Tx) -> bool {
             changed = true;
         }
         tx.wake_after(Duration::from_secs(5));
-        if dashboard && l.overview.summary_open && !l.overview.usage_requested {
+        if metrics && !l.overview.usage_requested {
             l.overview.usage_requested = true;
             request_usage(l);
         }
