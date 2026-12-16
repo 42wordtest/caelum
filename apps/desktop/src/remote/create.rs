@@ -4,7 +4,7 @@ use crate::{
     panels::Screen,
     ui,
 };
-use caelum_core::remote::Connection;
+use caelum_core::remote::{Connection, Picker, Source, native::checkout_id};
 use rune::{El, FileDialogOptions, ScrollSpec, Tx, col};
 use rune_kit::{ButtonVariant, Kit, ScrollBar};
 
@@ -41,13 +41,15 @@ pub(crate) fn open(s: &mut Workspace) {
     super::Setup::Create.open(l);
     l.remote.folders.reset();
     l.app.remote.picker = None;
+    let source = super::checkout::launch_source(l)
+        .filter(|p| checkout_id(p).is_none())
+        .map(str::to_owned);
     if l.app.remote.inventory.is_some() {
-        if let Some(path) = super::checkout::launch_source(l) {
-            l.app.remote_picker(path.to_owned());
+        if let Some(path) = source {
+            l.app.remote_picker(path);
         }
     } else {
-        l.remote.folders.source_after_connect =
-            super::checkout::launch_source(l).map(str::to_owned);
+        l.remote.folders.source_after_connect = source;
         if matches!(l.app.remote.connection, Connection::Idle) {
             // A saved credential can be used even before Settings has been visited.
             l.app.list_machines();
@@ -94,7 +96,19 @@ pub(super) fn change_button(k: &Kit) -> El {
 
 fn projects(s: &Workspace, k: &Kit) -> El {
     let l = live(s);
-    let mut items = col().w_full().gap(4.0);
+    let mut items = col().w_full().gap(4.0).child(
+        ui::choice("Empty workspace", "New Git repository on the VM", false, k)
+            .key("vm-empty-workspace")
+            .on_press(|s: &mut Workspace| {
+                let l = live_mut(s);
+                if let Some(inventory) = &l.app.remote.inventory {
+                    l.remote.folders.reset();
+                    l.app.remote.picker = Some(Picker::Ready(Source::empty_workspace(
+                        inventory.account.clone(),
+                    )));
+                }
+            }),
+    );
     for project in l
         .app
         .projects
@@ -113,17 +127,7 @@ fn projects(s: &Workspace, k: &Kit) -> El {
         .h_full()
         .min_h(0.0)
         .gap(12.0)
-        .child(ui::section(
-            "Choose a project",
-            "Choose a local checkout with a GitHub origin.",
-            k,
-        ))
-        .children(
-            l.app
-                .projects
-                .is_empty()
-                .then(|| ui::caption("Open a project folder to get started.", k)),
-        )
+        .child(ui::section("Choose a project", "", k))
         .child(
             col()
                 .w_full()

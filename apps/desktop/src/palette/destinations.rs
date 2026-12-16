@@ -121,7 +121,11 @@ pub(super) fn view(s: &Workspace, k: &Kit, state: &State) -> El {
     let height = rune::memo::window_layout("launcher-projects-scroll")
         .filter(|_| !state.query.text.is_empty())
         .map(|rect| rect[3]);
-    if results.groups.is_empty() && machines.is_none() {
+    let focused_vm = active.and_then(|choice| match choice {
+        Choice::Vm(id) => Some(id.as_str()),
+        _ => None,
+    });
+    if results.groups.is_empty() && results.workspaces.is_empty() && machines.is_none() {
         projects = projects.child(
             col()
                 .w_full()
@@ -254,16 +258,19 @@ pub(super) fn view(s: &Workspace, k: &Kit, state: &State) -> El {
             k,
             &project.path,
             vms,
-            active.and_then(|choice| match choice {
-                Choice::Vm(id) => Some(id.as_str()),
-                _ => None,
-            }),
+            focused_vm,
         ));
         if let Some(error) = crate::checkouts::error(&l.app, &project.path) {
             group = group.child(ui::caption(error, k).wrap().color(k.c.danger.fg).px(10.0));
         }
         projects = projects.child(group);
     }
+    projects = projects.children(crate::remote::launcher_group(
+        k,
+        "boat://workspaces",
+        results.workspaces,
+        focused_vm,
+    ));
     let viewport = col().w_full().shrink().min_h(0.).max_h(300.);
     let viewport = if let Some(height) = height {
         viewport.h(height)
@@ -402,7 +409,37 @@ struct Group<'a> {
 
 struct Results<'a> {
     groups: Vec<Group<'a>>,
+    workspaces: Vec<String>,
     choices: Vec<Choice>,
+}
+
+fn matching_vms(
+    l: &Live,
+    project: Option<&str>,
+    terms: &str,
+    choices: &mut Vec<Choice>,
+) -> Vec<String> {
+    let mut vms = Vec::new();
+    for (id, checkout) in &l.app.remote.saved.checkouts {
+        if checkout.is_personal(id) {
+            continue;
+        }
+        let group =
+            (!checkout.source.is_workspace()).then(|| l.app.group_path(&checkout.source.project));
+        if let caelum_core::remote::Phase::Ready { machine, branch } = &checkout.phase
+            && group == project
+            && matches_terms(terms, &[&machine.name, branch, &checkout.source.repository])
+        {
+            if !matches!(
+                l.app.remote.jobs.get(id),
+                Some(caelum_core::remote::Job::Deleting(_))
+            ) {
+                choices.push(Choice::Vm(id.clone()));
+            }
+            vms.push(id.clone());
+        }
+    }
+    vms
 }
 
 impl<'a> Results<'a> {
@@ -451,27 +488,7 @@ impl<'a> Results<'a> {
                     .filter(|(p, _)| l.app.checkout_available(&p.path))
                     .map(|(p, _)| Choice::Local(p.path.clone())),
             );
-            let mut vms = Vec::new();
-            for (id, checkout) in &l.app.remote.saved.checkouts {
-                if checkout.ssh_machine_id().is_some() {
-                    continue;
-                }
-                if let caelum_core::remote::Phase::Ready { machine, branch } = &checkout.phase
-                    && l.app.group_path(&checkout.source.project) == project.path
-                    && matches_terms(
-                        &terms,
-                        &[&machine.name, branch, &checkout.source.repository],
-                    )
-                {
-                    if !matches!(
-                        l.app.remote.jobs.get(id),
-                        Some(caelum_core::remote::Job::Deleting(_))
-                    ) {
-                        choices.push(Choice::Vm(id.clone()));
-                    }
-                    vms.push(id.clone());
-                }
-            }
+            let vms = matching_vms(l, Some(&project.path), &terms, &mut choices);
             if main || !trees.is_empty() || !vms.is_empty() {
                 groups.push(Group {
                     project,
@@ -481,8 +498,13 @@ impl<'a> Results<'a> {
                 });
             }
         }
+        let workspaces = matching_vms(l, None, &query, &mut choices);
         choices.extend(machines(l, &query));
-        Self { choices, groups }
+        Self {
+            choices,
+            groups,
+            workspaces,
+        }
     }
 }
 
