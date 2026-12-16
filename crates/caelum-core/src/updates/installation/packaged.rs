@@ -94,7 +94,7 @@ fn replacement_relaunch_and_workspace_restoration() {
         Identity::read(&prepared.stage.root.join("payload")).unwrap(),
         prepared.destination.identity
     );
-    let mut running = Running(installed.relaunch(Some(project)).unwrap());
+    let mut running = Running(installed.supervise(Some(project)).unwrap());
     assert!(
         !prepared.stage.root.join("receipt.json").exists(),
         "new app must draw and restore its workspace before acknowledging"
@@ -104,7 +104,34 @@ fn replacement_relaunch_and_workspace_restoration() {
         "startup removes the previous version"
     );
     #[cfg(target_os = "macos")]
-    assert!(Command::new("/usr/bin/osascript").args(["-l", "JavaScript", "-e", &format!("ObjC.import('AppKit'); $.NSRunningApplication.runningApplicationWithProcessIdentifier({}).terminate;", running.0.id())]).status().unwrap().success());
+    {
+        // Our child is `open -W`, not the app. Only quit the isolated bundle,
+        // never another copy of Caelum running on the same desktop.
+        let executable = prepared
+            .destination
+            .path
+            .join("Contents/MacOS/caelum-desktop")
+            .canonicalize()
+            .unwrap();
+        let processes = Command::new("/bin/ps")
+            .args(["-axo", "pid=,ppid=,comm="])
+            .output()
+            .unwrap();
+        let output = String::from_utf8(processes.stdout).unwrap();
+        let mut matches = output.lines().filter_map(|line| {
+            let ids = line.strip_suffix(executable.to_str().unwrap())?;
+            let mut fields = ids.split_whitespace();
+            let pid = fields.next()?.parse::<u32>().ok()?;
+            let parent = fields.next()?.parse::<u32>().ok()?;
+            fields.next().is_none().then_some((pid, parent))
+        });
+        let (pid, parent) = matches.next().expect("updated app is running");
+        assert!(matches.next().is_none());
+        assert!(Command::new("/usr/bin/osascript")
+            .args(["-l", "JavaScript", "-e", &format!("ObjC.import('AppKit'); $.NSRunningApplication.runningApplicationWithProcessIdentifier({pid}).terminate;")])
+            .status().unwrap().success());
+        assert_eq!(parent, 1, "launchd must own the new app, not the updater");
+    }
     #[cfg(target_os = "linux")]
     {
         let window = Command::new("xdotool")
