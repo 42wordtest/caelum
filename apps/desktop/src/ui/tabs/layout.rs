@@ -74,7 +74,7 @@ pub(super) fn measure(
         && (widths.iter().sum::<f32>() + NEW_TAB > room + 0.5
             || labels.iter().enumerate().any(|(i, label)| {
                 let fade = if selected == Some(i) { FADE } else { 0. };
-                label.text_width + WITH_SLOT + fade > widths[i]
+                label.text_width + chrome(label) + fade > widths[i]
             }));
     let trailing = if crowded {
         NEW_TAB + GAP + SWITCHER
@@ -99,10 +99,19 @@ pub(super) fn measure(
     }
 }
 
+fn chrome(label: &Label) -> f32 {
+    // An expanded project header has neither a close button nor a status mark.
+    if label.slot.header && label.slot.expanded {
+        38.
+    } else {
+        WITH_SLOT
+    }
+}
+
 fn widths(labels: &[Label], selected: Option<usize>, mut room: f32) -> Vec<f32> {
     let mut widths: Vec<_> = labels
         .iter()
-        .map(|l| l.text_width + WITH_SLOT + FADE)
+        .map(|l| l.text_width + chrome(l) + FADE)
         .collect();
     if widths.iter().sum::<f32>() > room {
         // Lend half the fade after short project names to longer titles.
@@ -114,7 +123,13 @@ fn widths(labels: &[Label], selected: Option<usize>, mut room: f32) -> Vec<f32> 
     }
     if let Some(i) = selected {
         let available = room - (labels.len() - 1) as f32 * MIN_WIDTH;
-        widths[i] = widths[i].clamp(168., 520.).min(available.max(132.));
+        // Keep the selected conversation a little wider without starving its siblings.
+        let max = if labels.iter().any(|label| label.slot.expanded) {
+            (room / labels.len() as f32 + 24.).clamp(168., 224.)
+        } else {
+            520.
+        };
+        widths[i] = widths[i].clamp(168., max).min(available.max(132.));
         room -= widths[i];
     }
     // Fit short labels first and share the remaining space among longer ones.
