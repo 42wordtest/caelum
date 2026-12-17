@@ -125,8 +125,6 @@ pub(crate) fn view(s: &Workspace, k: &Kit, layers: &mut Vec<El>) -> El {
                 .map_or("All providers", StatsProvider::name),
         ))
         .label("Statistics provider")
-        .appearance(rune_kit::SelectAppearance::Field)
-        .width(144.)
         .open(l.commands.stats_menu == Some(FilterMenu::Provider))
         .on_toggle(|s: &mut Workspace| {
             live_mut(s).commands.stats_menu = Some(FilterMenu::Provider);
@@ -185,8 +183,6 @@ pub(crate) fn view(s: &Workspace, k: &Kit, layers: &mut Vec<El>) -> El {
                 .current(current)
                 .display(project_name)
                 .label("Statistics project")
-                .appearance(rune_kit::SelectAppearance::Field)
-                .width(180.0)
                 .open(l.commands.stats_menu == Some(FilterMenu::Project))
                 .on_toggle(|s: &mut Workspace| {
                     let c = &mut live_mut(s).commands;
@@ -217,6 +213,7 @@ pub(crate) fn view(s: &Workspace, k: &Kit, layers: &mut Vec<El>) -> El {
                 )
                 .build(k, layers),
         )
+        .child(rune::el().w(1.).h(14.).fill(k.c.border_base))
         .child(service_refresh(s, k, task.clone()).key("stats-refresh"));
     let filters = row()
         .w_full()
