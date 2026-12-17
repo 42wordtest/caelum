@@ -33,6 +33,7 @@ struct Active {
     model: String,
     meter: Option<Meter>,
     last_total: Option<u64>,
+    steps: u64,
 }
 
 impl Tracking {
@@ -78,11 +79,16 @@ impl Tracking {
                         started: at,
                         model: v["model"]
                             .as_str()
+                            .or(v["model"]["id"].as_str())
+                            .or(v["modelID"].as_str())
+                            .or(v["turn"]["model"].as_str())
                             .or(model)
+                            .filter(|id| !id.is_empty())
                             .unwrap_or("Provider default")
                             .into(),
                         meter: None,
                         last_total: None,
+                        steps: 0,
                     });
                 }
                 return None;
@@ -123,6 +129,7 @@ impl Tracking {
                     active.model = id.into();
                 }
                 if method.ends_with("ended") {
+                    active.steps += 1;
                     active.add(Meter::step(v));
                 }
             }
@@ -170,6 +177,7 @@ impl Tracking {
                     model: active.model,
                     timestamp,
                     duration,
+                    steps: active.steps.max(1),
                     meter,
                     estimated,
                 });
@@ -221,6 +229,7 @@ pub(crate) fn boat(
         provider: StatsProvider::Boat,
         session: format!("managed:{}:{}", run.provider.as_str(), run.conversation),
         turn: run.id.clone(),
+        steps: 1,
         model: model
             .or_else(|| t.model.clone())
             .unwrap_or_else(|| format!("{} default", run.provider.name())),
