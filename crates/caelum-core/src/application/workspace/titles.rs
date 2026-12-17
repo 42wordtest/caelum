@@ -2,7 +2,7 @@ use super::{Pending, Workspace};
 use crate::application::{Command, Provider, SessionKey};
 
 const TURN_INTERVAL: u8 = 3;
-const IDLE_REFRESH_MS: u64 = 24 * 60 * 60 * 1_000;
+const IDLE_REFRESH_MS: u64 = 12 * 60 * 60 * 1_000;
 
 #[derive(Default)]
 enum RefreshPhase {

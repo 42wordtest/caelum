@@ -141,7 +141,7 @@ fn titles_regenerate_every_three_successes_and_apply_live_renames() {
 fn idle_session_refreshes_after_first_success_then_resumes_normal_cadence() {
     let mut app = Workspace::default();
     let index = connected(&mut app, Provider::OpenCode, "/a", "one");
-    app.sessions[index].last_activity = Some(crate::application::presentation::now() - 86_400_000);
+    app.sessions[index].last_activity = Some(crate::application::presentation::now() - 43_200_000);
     assert!(app.send(index, "Switch to a new task".into()));
     assert!(requests(&mut app).is_empty());
     succeeded(&mut app, index, 1);
