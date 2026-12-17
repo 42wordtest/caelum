@@ -51,9 +51,7 @@ use rune_kit::diff::{DiffMode, DiffView};
 use rune_kit::shell::{
     self, PaneMotion, RowStatus, Sidebar, SidebarHeader, SidebarToggle, SplitView, Toolbar,
 };
-use rune_kit::{
-    Button, ButtonVariant, ControlSize, IconButton, IconButtonVariant, Kit, Markdown, glyphs,
-};
+use rune_kit::{Button, ButtonVariant, ControlSize, IconButton, IconButtonVariant, Kit, glyphs};
 use state::Workspace;
 
 static PLUS: Icon = Icon {
@@ -222,7 +220,7 @@ fn transcript(
             theme::density(Default::default()),
             &format!("sample-{i}"),
             turn.prompt.clone(),
-            |text| rune_kit::Markdown::new(text),
+            |text| diagrams::chat_markdown(s, k, ("sample-user", s.selected, i), text),
             None,
         );
         let mut entry = col()
@@ -293,7 +291,7 @@ fn transcript(
                     ),
             )
             .child(
-                Markdown::new(turn.response())
+                diagrams::chat_markdown(s, k, ("sample-reply", s.selected, i), turn.response())
                     .selectable(true)
                     .streaming(working)
                     .reveal(if reduced_motion { 0.0 } else { 0.12 })

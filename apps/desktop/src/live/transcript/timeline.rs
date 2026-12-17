@@ -268,7 +268,8 @@ pub(super) fn timeline_row(
                 // capture only the session index, already part of the key.
                 // Diagrams can change independently when a worker finishes.
                 let response = if entry.complete() && !crate::diagrams::may_contain(&message) {
-                    let version = (&entry.text, &style, reduced);
+                    let feedback = s.copy_feedback.code_status(s.clock);
+                    let version = (&entry.text, &style, reduced, feedback);
                     rune::memo(key, version, || render(message))
                 } else {
                     render(message).key(key)
