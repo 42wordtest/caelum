@@ -12,6 +12,7 @@
 
 mod model;
 mod schedule;
+mod source;
 mod store;
 
 pub use model::{
