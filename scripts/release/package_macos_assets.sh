@@ -52,10 +52,14 @@ verify_dmg() {
 }
 
 create_dmg() {
-  local dmg="$1" attempt
+  local dmg="$1" attempt image_kib
+  # Leave room for filesystem overhead: hdiutil's estimate can fill the
+  # mounted volume while copying the signed desktop executable.
+  image_kib=$(du -sk "$scratch/image" | cut -f1)
   for attempt in 1 2 3; do
     rm -f "$dmg"
-    if hdiutil create -ov -volname Caelum -srcfolder "$scratch/image" -format UDZO "$dmg"; then
+    if hdiutil create -ov -volname Caelum -size "$((image_kib / 1024 + 64))m" \
+        -srcfolder "$scratch/image" -format UDZO "$dmg"; then
       return 0
     fi
     if [[ "$attempt" == 3 ]]; then

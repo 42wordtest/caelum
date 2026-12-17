@@ -70,8 +70,11 @@ linkage, gives bundled libraries relative ELF RUNPATHs, includes distribution
 notices and pins its appimagetool download by checksum with inherited update and
 signature metadata cleared. The host supplies glibc and its Vulkan/graphics stack.
 
-CI runs desktop Clippy and tests on both architectures, packages and launches each
-AppImage under Xvfb/Openbox and headless Weston with Mesa software Vulkan; see
+CI runs desktop Clippy and tests on both architectures for non-documentation PRs.
+Packaging PRs and releases run X11, Wayland and update checks concurrently on
+each built AppImage, with separate D-Bus sessions and isolated workspaces.
+Each display backend reuses one extraction for static snapshots and launches
+the actual AppImage under Xvfb/Openbox or headless Weston with Mesa software Vulkan; see
 [linux-desktop.yml](../.github/workflows/linux-desktop.yml), the
 [X11/Wayland smoke](../scripts/release/smoke_linux_app.py) and the
 [update smoke](../scripts/release/smoke_update.py) for the matrix and evidence.
