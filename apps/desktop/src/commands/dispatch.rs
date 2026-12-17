@@ -48,6 +48,7 @@ pub fn dispatch(s: &mut Workspace, tx: &mut Tx) -> bool {
     if matches!(
         command,
         LocalCommand::Usage
+            | LocalCommand::Handoff
             | LocalCommand::Stats
             | LocalCommand::Sessions
             | LocalCommand::Settings
@@ -62,6 +63,7 @@ pub fn dispatch(s: &mut Workspace, tx: &mut Tx) -> bool {
     }
     match command {
         LocalCommand::New => l.new_session(),
+        LocalCommand::Handoff => panels::handoff::open(s, index),
         LocalCommand::Fork
         | LocalCommand::Edit
         | LocalCommand::Export

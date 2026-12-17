@@ -1,6 +1,7 @@
 //! Deterministic demanding workload, explicitly opt-in and isolated from user data.
 mod feed;
 mod files;
+mod handoff;
 mod mermaid;
 mod models;
 mod requests;
@@ -697,6 +698,9 @@ pub(crate) fn density_scene(
 
 /// Populated regression scenes share the production renderer and use no services.
 pub fn scene(state: &mut Workspace, name: &str) {
+    if name == "handoff" {
+        return handoff::scene(state);
+    }
     if name == "checkpoints" {
         return scenes::checkpoints(state);
     }
