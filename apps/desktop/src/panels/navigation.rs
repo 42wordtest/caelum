@@ -407,7 +407,7 @@ pub(crate) fn route_view(
     }
     // Vercel docks text routes flush on the shell. Other families keep the
     // raised layer that separates a temporary reader.
-    let vercel = l.app.preferences.theme_family_for(k.dark) == "vercel";
+    let vercel = crate::theme::flat(&l.app.preferences, k.dark);
     let mut view = view
         .fill(if page {
             k.c.page
