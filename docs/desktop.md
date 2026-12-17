@@ -541,6 +541,10 @@ concurrent turns can overlap. Native and managed VM turns belong to their Boat
 checkout. Activity dates are UTC. Hover a bar or use the arrow keys in the chart
 to inspect a day. The total and peak below the bars cover the displayed dates
 (up to 60 days). The token breakdown and per-model usage cover the full filter.
+Locally recorded OpenCode prompts count each completed step. Older records and
+turns without step events count as one step per prompt. The cached input
+percentage is cache reads divided by all input, including cache writes.
+Hover a model name to see its recorded ID.
 
 Turn measurements live in `usage-v1.sqlite3` beside `branches.sqlite3`, with no
 prompts or replies. When a provider omits token usage, Caelum approximates one
