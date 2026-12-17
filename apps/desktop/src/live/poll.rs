@@ -37,6 +37,7 @@ impl Live {
             .feed
             .poll(&mut self.app, &self.panels, tx, !self.fixture, focused);
         changed |= crate::overview::sync(self, tx);
+        changed |= crate::automations::sync(self);
         changed |= crate::panels::poll_task_rail(self, tx);
         let now = caelum_core::application::presentation::now();
         changed |= self.tick_archive(now);

@@ -121,6 +121,7 @@ pub(crate) fn project(el: El, project: String, origin: String) -> El {
         let menu = menu
             .item(Item::new("new", "New session").icon(&crate::PLUS))
             .item(Item::new("worktree", "Create worktree…").icon(&ui::BRANCH))
+            .item(Item::new("automations", "Automations…").icon(&crate::automations::SCHEDULE))
             .item(Item::new("remote", "Open on remote machine…").icon(&ui::SERVER));
         let menu = moves(
             menu.separator(),
@@ -170,6 +171,7 @@ pub(crate) fn project(el: El, project: String, origin: String) -> El {
                 let provider = crate::worktree::provider(live(s), &project);
                 crate::worktree::open(s, project.clone(), provider);
             }
+            "automations" => crate::automations::open(s, project.clone()),
             _ => {}
         });
     })

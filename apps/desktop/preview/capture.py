@@ -188,6 +188,13 @@ interactions = {
         {"t": 0.15, "type": "scroll", "key": "live-transcript-0", "dy": 180, "dur": 0.15},
         {"t": 0.6, "type": "move", "key": "copy-user-0-opencode-formatted"},
     ]),
+    "automations-create": ("automations", [{"t": 0.25, "key": "automation-new"}]),
+    "automations-edit": ("automations", [{"t": 0.25, "key": "automation-edit-nightly-audit"}]),
+    "automations-trigger": ("automations-editor", [{"t": 0.25, "key": "automation-trigger-trigger"}]),
+    "automations-target": ("automations-editor", [
+        {"t": 0.1, "type": "scroll", "key": "automations-scroll", "dy": -260, "dur": 0.2},
+        {"t": 0.4, "key": "automation-target-trigger"},
+    ]),
     "merge-method": ("checks", [{"t": 0.25, "key": "merge-method-trigger"}]),
     "auto-merge-enabling": ("merge-blocked", [{"t": 0.25, "key": "set-auto-merge"}]),
     "auto-merge-disabling": ("merge-auto-enabled", [{"t": 0.25, "key": "set-auto-merge"}]),
@@ -421,6 +428,7 @@ scenes += ("session-feed", "session-feed-details", "session-feed-child", "sessio
 scenes += ("conversation-overview",)
 scenes += ("sidebar-worktrees", "sidebar-worktrees-many", "sidebar-worktrees-projects", "sidebar-worktrees-vercel", "worktrees-empty")
 scenes += ("vercel-worktrees", "vercel-worktrees-empty", "worktree-manager", "worktree-discard")
+scenes += ("automations", "automations-empty", "automations-editor", "automations-gate", "automations-attention", "automations-artifact")
 scenes += ("vercel-timeline",)
 scenes += ("patch-short", "patch-long", "patch-multi", "vercel-patch-short", "vercel-patch-long", "vercel-patch-multi")
 scenes += ("about-checking", "about-current", "about-update", "about-release", "about-ahead", "about-error", "vercel-about", "vercel-about-update")
@@ -638,6 +646,16 @@ EXPECTATIONS = {
     "timeline-search": Expect(texts=("The tab strip now restores the selected thread.", "continue")),
     "vercel-timeline": Expect((("button", "Earlier turns"),), texts=("5 turns", "Error", "Running", "Updated the sidebar in PR #42.")),
     "timeline-bookmarks": Expect((("button", "Show all turns"),), texts=("2 bookmarks", "Updated the sidebar in PR #42.")),
+    "automations-create": Expect((("form", "New automation"),)),
+    "automations-edit": Expect((("form", "Edit automation"),)),
+    "automations": Expect((
+        ("button", "New automation"),
+        ("button", "Run Nightly dependency audit now"),
+    )),
+    "automations-attention": Expect((
+        ("button", "Manage"),
+        ("button", "Nightly VM audit"),
+    )),
     "diagram-inspector": Expect((("region", "Mermaid diagram"), ("img", "Mermaid diagram"))),
     "mermaid": Expect(MERMAID),
     "mermaid-architecture": Expect(MERMAID),

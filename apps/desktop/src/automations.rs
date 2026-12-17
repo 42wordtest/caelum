@@ -1,14 +1,15 @@
-#![allow(
-    dead_code,
-    reason = "The workspace screen mounts the editor in the next layer"
-)]
 //! Project-scoped automation definitions and run history.
 mod choices;
 mod editor;
+mod fixture;
 mod form;
 mod format;
 #[cfg(test)]
 mod tests;
+mod view;
+
+pub(crate) use fixture::scene;
+pub use view::view;
 
 use std::{path::Path, sync::Arc};
 
