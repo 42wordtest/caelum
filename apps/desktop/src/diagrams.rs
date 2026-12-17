@@ -76,7 +76,7 @@ pub(crate) fn transcript(
     source: impl Into<String>,
 ) -> Markdown {
     let session = &live(s).app.sessions[index];
-    markdown(
+    chat_markdown(
         s,
         k,
         (
@@ -97,31 +97,65 @@ pub(crate) fn markdown(
     owner: impl Hash,
     source: impl Into<String>,
 ) -> Markdown {
+    render_markdown(s, k, owner, source, false)
+}
+
+pub(crate) fn chat_markdown(
+    s: &Workspace,
+    k: &Kit,
+    owner: impl Hash,
+    source: impl Into<String>,
+) -> Markdown {
+    render_markdown(s, k, owner, source, true)
+}
+
+fn render_markdown(
+    s: &Workspace,
+    k: &Kit,
+    owner: impl Hash,
+    source: impl Into<String>,
+    chat: bool,
+) -> Markdown {
     let source = source.into();
-    let Some((state, plan)) = s.live.as_ref().and_then(|l| {
+    let diagrams = s.live.as_ref().and_then(|l| {
         let plan = l.diagrams.cache.fences(fences::candidate(&source)?)?;
         Some((l.diagrams.clone(), plan))
-    }) else {
+    });
+    if !chat && diagrams.is_none() {
         return Markdown::new(source);
-    };
+    }
     let mut id = DefaultHasher::new();
     owner.hash(&mut id);
     let owner = id.finish();
+    let source = match &diagrams {
+        Some((_, plan)) => plan.prepare(source),
+        None => source,
+    };
+    let copy = crate::copy_feedback::CodeCopy::new(s, owner);
+    let mut doc = Markdown::new(source);
+    if chat {
+        let kit = k.clone();
+        let diff = copy.clone();
+        doc = doc
+            .diff_frame(move |raw, frame| diff.frame(raw, &kit, "diff", frame.index, frame.source));
+    }
     let kit = k.clone();
-    let palette = Palette::from_kit(k);
-    Markdown::new(plan.prepare(source)).code_frame(move |raw, frame| {
-        if frame.open
-            || !matches!(frame.language, None | Some(fences::FRAME_LANGUAGE))
-            || !plan.contains(frame.index)
+    doc.code_frame(move |raw, frame| {
+        if let Some((state, plan)) = &diagrams
+            && !frame.open
+            && matches!(frame.language, None | Some(fences::FRAME_LANGUAGE))
+            && plan.contains(frame.index)
+            && let Some(image) = state.cache.image(frame.source, Palette::from_kit(&kit))
         {
-            return raw;
+            let block = (owner, frame.index);
+            let source_view = state.source_views.contains(&block);
+            return card::view(&kit, block, frame.source, image, source_view, raw, &copy);
         }
-        let Some(image) = state.cache.image(frame.source, palette) else {
-            return raw;
-        };
-        let block = (owner, frame.index);
-        let source_view = state.source_views.contains(&block);
-        card::view(&kit, block, frame.source, image, source_view, raw)
+        if chat {
+            copy.frame(raw, &kit, "block", frame.index, frame.source)
+        } else {
+            raw
+        }
     })
 }
 

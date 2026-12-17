@@ -171,7 +171,13 @@ pub(crate) fn setting_row(title: &str, detail: &str, control: El, k: &Kit) -> El
         .key(row_key(title))
 }
 
-pub(crate) fn window(s: &Workspace, k: &Kit, titlebar_inset: f32, layers: &mut Vec<El>) -> El {
+pub(crate) fn window(
+    s: &Workspace,
+    k: &Kit,
+    titlebar_inset: f32,
+    layers: &mut Vec<El>,
+    glass: bool,
+) -> El {
     let page = WindowPage::new(surface(s, k, layers))
         .titlebar_inset(titlebar_inset)
         .leading(back_button(s, k))
@@ -188,6 +194,7 @@ pub(crate) fn window(s: &Workspace, k: &Kit, titlebar_inset: f32, layers: &mut V
         .h_full()
         .on_key(crate::keys::on_key)
         .on_secondary_press(crate::context::workspace)
+        .child(crate::theme::window_tint(k, glass))
         .child(page)
         .children(std::mem::take(layers))
 }

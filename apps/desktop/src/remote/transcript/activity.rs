@@ -266,7 +266,7 @@ pub(super) fn summary(
             }
         });
     col().w_full().gap(5.).child(header).children(open.then(|| {
-        crate::diagrams::markdown(
+        crate::diagrams::chat_markdown(
             s,
             k,
             super::line_owner(id, owner, line, line_index),

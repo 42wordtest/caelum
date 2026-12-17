@@ -51,9 +51,7 @@ use rune_kit::diff::{DiffMode, DiffView};
 use rune_kit::shell::{
     self, PaneMotion, RowStatus, Sidebar, SidebarHeader, SidebarToggle, SplitView, Toolbar,
 };
-use rune_kit::{
-    Button, ButtonVariant, ControlSize, IconButton, IconButtonVariant, Kit, Markdown, glyphs,
-};
+use rune_kit::{Button, ButtonVariant, ControlSize, IconButton, IconButtonVariant, Kit, glyphs};
 use state::Workspace;
 
 static PLUS: Icon = Icon {
@@ -222,7 +220,7 @@ fn transcript(
             theme::density(Default::default()),
             &format!("sample-{i}"),
             turn.prompt.clone(),
-            |text| rune_kit::Markdown::new(text),
+            |text| diagrams::chat_markdown(s, k, ("sample-user", s.selected, i), text),
             None,
         );
         let mut entry = col()
@@ -293,7 +291,7 @@ fn transcript(
                     ),
             )
             .child(
-                Markdown::new(turn.response())
+                diagrams::chat_markdown(s, k, ("sample-reply", s.selected, i), turn.response())
                     .selectable(true)
                     .streaming(working)
                     .reveal(if reduced_motion { 0.0 } else { 0.12 })
@@ -455,15 +453,16 @@ fn view(s: &Workspace, cx: &mut Cx<Workspace>) -> El {
         Some("light") => false,
         _ => cx.system_dark(),
     };
-    let k = s.live.as_ref().map_or_else(
-        || theme::kit(dark),
-        |live| theme::active(&live.app.preferences, dark),
-    );
+    let preferences = s.live.as_ref().map(|l| &l.app.preferences);
+    theme::window(preferences, dark, |k, glass| window(s, cx, k, glass))
+}
+
+fn window(s: &Workspace, cx: &mut Cx<Workspace>, k: Kit, glass: bool) -> El {
     cx.help_look(theme::help_look(&k));
     let vercel = s
         .live
         .as_ref()
-        .is_some_and(|l| l.app.preferences.theme_family_for(dark) == "vercel");
+        .is_some_and(|l| theme::flat(&l.app.preferences, k.dark));
     let pane_border = if vercel {
         k.alpha(k.c.text_base, 0.12)
     } else {
@@ -471,7 +470,7 @@ fn view(s: &Workspace, cx: &mut Cx<Workspace>) -> El {
     };
     let mut layers = Vec::new();
     if settings::is_open(s) {
-        return settings::window(s, &k, cx.titlebar_inset(), &mut layers);
+        return settings::window(s, &k, cx.titlebar_inset(), &mut layers, glass);
     }
     // Pane placement uses the outer window, independent of the current dock widths.
     let window_width = cx
@@ -542,7 +541,7 @@ fn view(s: &Workspace, cx: &mut Cx<Workspace>) -> El {
                 .child(
                     col()
                         .pin(Some(0.0), Some(1.0), Some(0.0), Some(0.0))
-                        .fill(k.c.bg_base)
+                        .fill(k.c.surface_base)
                         .child(overview::view(s, &k, &mut layers)),
                 );
         } else {
@@ -663,11 +662,12 @@ fn view(s: &Workspace, cx: &mut Cx<Workspace>) -> El {
         shell_kit.elevation.floating.clear();
     }
     let translucent = cfg!(target_os = "macos")
+        && !glass
         && sidebar_pane.is_open()
         && s.live
             .as_ref()
             .is_some_and(|l| l.app.preferences.translucent_sidebar);
-    if translucent {
+    if translucent || glass {
         // The material is behind the Metal layer; an opaque SplitView would hide it.
         shell_kit.c.bg_deep = rune::Color::TRANSPARENT;
     }
@@ -693,7 +693,9 @@ fn view(s: &Workspace, cx: &mut Cx<Workspace>) -> El {
                 }
             },
             if vercel && sidebar_pane.is_peeking() {
-                sidebar(s, &k, false).child(sidebar_divider(None, Some(0.0)))
+                sidebar(s, &k, false)
+                    .fill(k.c.surface_weak)
+                    .child(sidebar_divider(None, Some(0.0)))
             } else if sidebar_pane.is_peeking() {
                 sidebar(s, &k, false)
                     .fill(k.c.layer_01)
@@ -768,6 +770,7 @@ fn view(s: &Workspace, cx: &mut Cx<Workspace>) -> El {
             }
         })
         .on_secondary_press(context::workspace)
+        .child(theme::window_tint(&k, glass))
         .children(translucent.then(|| {
             rune::el()
                 .absolute(0.0, 0.0)
