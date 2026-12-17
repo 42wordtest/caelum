@@ -595,6 +595,21 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "fc652a48c352aef3ea3aed32080501cf3ef6ed5da78602a020c991775b0aff04"
 
 [[package]]
+name = "caelum-api"
+version = "0.1.299"
+dependencies = [
+ "caelum-core",
+ "futures-util",
+ "http-body-util",
+ "hyper",
+ "hyper-util",
+ "reqwest",
+ "serde_json",
+ "tokio",
+ "uuid",
+]
+
+[[package]]
 name = "caelum-cli"
 version = "0.1.300"
 dependencies = [
@@ -642,6 +657,7 @@ dependencies = [
  "blake3",
  "block2",
  "bytemuck",
+ "caelum-api",
  "caelum-core",
  "caelum-protocol",
  "chrono",
