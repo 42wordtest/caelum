@@ -494,7 +494,7 @@ fn action_bar(s: &Workspace, k: &Kit, project: Option<&str>, feed: &Feed) -> El 
         .child(if *feed == Feed::General {
             ui::Button::new("New chat")
                 .icon(&PLUS)
-                .variant(rune_kit::ButtonVariant::Neutral)
+                .variant(rune_kit::ButtonVariant::Ghost)
                 .on_press(sections::new_session_default)
                 .build(k)
                 .h(28.)
