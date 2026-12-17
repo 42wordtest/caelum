@@ -168,9 +168,9 @@ impl Preferences {
         if let Some(theme @ ("light" | "dark" | "system")) = value["theme"].as_str() {
             settings.theme = theme.into();
         }
-        if let Some(
-            family @ ("caelum" | "vercel" | "linear" | "catppuccin" | "nord" | "tokyo-night"),
-        ) = value["themeFamily"].as_str()
+        if let Some(family) = value["themeFamily"]
+            .as_str()
+            .filter(|family| appearance::FAMILIES.contains(family))
         {
             settings.theme_family = family.into();
         }

@@ -36,6 +36,46 @@ pub fn kit(dark: bool) -> Kit {
     appearance(dark, Preferences::DEFAULT_THEME_FAMILY, "theme")
 }
 
+pub fn flat(p: &Preferences, dark: bool) -> bool {
+    matches!(p.theme_family_for(dark), "vercel" | "translucent")
+}
+
+pub fn window(
+    preferences: Option<&Preferences>,
+    dark: bool,
+    content: impl FnOnce(Kit, bool) -> rune::El,
+) -> rune::El {
+    let mut k = preferences.map_or_else(|| kit(dark), |p| active(p, dark));
+    if !cfg!(target_os = "macos")
+        || !preferences.is_some_and(|p| p.theme_family_for(dark) == "translucent")
+    {
+        return content(k, false);
+    }
+    // Tint one material behind all panes. Keep raised surfaces opaque for overlays.
+    let fallback = k.c.bg_deep;
+    k.c.bg_base = Color::TRANSPARENT;
+    k.c.page = Color::TRANSPARENT;
+    k.c.bg_deep = k.alpha(fallback, 0.16);
+    content(k, true)
+        .system_material(rune::SystemMaterial::Sidebar)
+        .fill(fallback)
+}
+
+// Keep the slot stable so changing themes preserves focus in unkeyed descendants.
+pub fn window_tint(k: &Kit, glass: bool) -> rune::El {
+    rune::el()
+        .key("window-tint")
+        .absolute(0., 0.)
+        .w_full()
+        .h_full()
+        .fill(if glass {
+            k.alpha(k.c.surface_weak, if k.dark { 0.78 } else { 0.84 })
+        } else {
+            Color::TRANSPARENT
+        })
+        .a11y_hidden()
+}
+
 pub(crate) fn help_look(k: &Kit) -> rune::HelpLook {
     rune::HelpLook::system(k.dark)
         .fill(k.c.surface_float)
@@ -87,13 +127,14 @@ pub fn active(preferences: &Preferences, dark: bool) -> Kit {
     )
 }
 
-pub const FAMILIES: [(&str, &str); 6] = [
+pub const FAMILIES: [(&str, &str); 7] = [
     ("caelum", "Caelum"),
     ("vercel", "Vercel"),
     ("linear", "Linear"),
     ("catppuccin", "Catppuccin"),
     ("nord", "Nord"),
     ("tokyo-night", "Tokyo Night"),
+    ("translucent", "Translucent"),
 ];
 pub const ACCENTS: [&str; 7] = ["theme", "violet", "blue", "teal", "green", "amber", "rose"];
 
@@ -102,11 +143,11 @@ pub fn appearance(dark: bool, family: &str, accent_name: &str) -> Kit {
     let color = |light, dark_value| hex(if dark { dark_value } else { light }).unwrap();
 
     let values = match (family, dark) {
-        ("vercel", true) => [
+        ("vercel" | "translucent", true) => [
             "#000000", "#080808", "#101010", "#141414", "#1c1c1c", "#232323", "#323232", "#494949",
             "#ededed", "#a8a8a8", "#898989", "#ededed", "#ededed", "#46c983", "#ff6369",
         ],
-        ("vercel", false) => [
+        ("vercel" | "translucent", false) => [
             "#ffffff", "#fafafa", "#f7f7f7", "#f2f2f2", "#ededed", "#e7e7e7", "#d9d9d9", "#bdbdbd",
             "#171717", "#606060", "#747474", "#171717", "#171717", "#007a43", "#c92035",
         ],
@@ -195,7 +236,8 @@ pub fn appearance(dark: bool, family: &str, accent_name: &str) -> Kit {
     k.c.bg_accent = solid;
     k.c.bg_icon_button_contrast = k.c.bg_accent;
     k.c.submit_highlight = Color::TRANSPARENT;
-    let monochrome = matches!(family, "caelum" | "vercel") && custom_accent.is_none();
+    let monochrome =
+        matches!(family, "caelum" | "vercel" | "translucent") && custom_accent.is_none();
     k.c.submit_fg = if monochrome && dark { bg } else { Color::WHITE };
     k.c.submit_icon = k.c.submit_fg;
     if monochrome {
@@ -393,6 +435,8 @@ pub fn markdown(k: &Kit) -> MarkdownStyle {
 /// Inline patches sit on the conversation surface, with the theme's own selection colour.
 pub fn inline_diff(k: &Kit) -> Kit {
     let mut k = k.clone();
+    // Sticky file headers must cover the lines scrolling behind them.
+    k.c.bg_base = k.c.surface_base;
     k.c.layer_01 = k.c.bg_base;
     k.c.info.icon = k.c.text_accent;
     k.c.info.fg = k.c.text_accent;
