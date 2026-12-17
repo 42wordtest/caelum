@@ -34,6 +34,7 @@ impl Live {
         self.wake = Some(wake.clone());
         self.media = crate::media::State::new(wake.clone());
         self.runtime = Some(Runtime::new(move || wake()));
+        crate::composer::voice::refresh(self);
         self.app.enable_store(store.0);
     }
 }

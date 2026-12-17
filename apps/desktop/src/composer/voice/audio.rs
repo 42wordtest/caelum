@@ -1,5 +1,6 @@
 use std::{
     fs::File,
+    os::unix::fs::PermissionsExt,
     path::{Path, PathBuf},
     process::{Child, Command, Stdio},
 };
@@ -56,7 +57,10 @@ pub(super) fn hex() -> Result<PathBuf, &'static str> {
     .into_iter()
     .chain(bin);
     bin.into_iter()
-        .find(|p| p.is_file())
+        .find(|p| {
+            p.metadata()
+                .is_ok_and(|m| m.is_file() && m.permissions().mode() & 0o111 != 0)
+        })
         .ok_or("Install Hex and set up a speech model to record voice notes.")
 }
 

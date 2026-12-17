@@ -59,6 +59,7 @@ pub struct State {
     selected: Option<usize>,
     menu: Option<chrome::Menu>,
     voice: Option<voice::Note>,
+    pub(crate) hex_available: bool,
 }
 
 pub fn editor(s: &Workspace, index: usize, input: El, strip_space: f32) -> El {

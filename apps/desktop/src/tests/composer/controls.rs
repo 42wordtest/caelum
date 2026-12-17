@@ -42,7 +42,10 @@ fn narrow_composer_wraps_all_options_and_keeps_queue_and_stop_reachable() {
         ((1280.0, 1000.0), true),
     ] {
         let mut rt = design_runtime("composer-options", size);
-        rt.update(|s, _| s.inspector.set_open(inspector));
+        rt.update(|s, _| {
+            s.live.as_mut().unwrap().composer.hex_available = true;
+            s.inspector.set_open(inspector);
+        });
         for working in [false, true] {
             rt.update(|s, _| {
                 s.live.as_mut().unwrap().app.sessions[0]

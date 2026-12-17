@@ -211,6 +211,16 @@ pub(super) fn items(s: &Workspace, draft: &Draft, kind: Kind) -> Vec<Item> {
                     .enabled(editable),
                 );
             }
+            if !l.composer.hex_available {
+                items.push(Item::new(
+                    "voice-setup",
+                    "Set up voice notes…",
+                    "Get Hex for local transcription",
+                    |_, tx| {
+                        let _ = tx.open_url("https://github.com/anomalyco/hex#downloads");
+                    },
+                ));
+            }
             items.push(Item::new(
                 "composer-command-palette",
                 "Workspace actions…",

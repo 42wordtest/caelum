@@ -6,6 +6,18 @@ use crate::{
 use caelum_core::application::Command;
 
 #[test]
+fn setup_is_replaced_by_the_microphone_when_hex_becomes_available() {
+    let mut rt = design_runtime("composer-empty", (800., 620.));
+    assert!(rt.find("voice-record").is_none());
+    click(&mut rt, "composer-add");
+    assert!(element(&rt, "voice-setup").focusable);
+    rt.update(|s, _| live_mut(s).composer.hex_available = true);
+    advance(&mut rt, 0.2);
+    assert!(rt.find("voice-setup").is_none());
+    assert!(rt.find("voice-record").is_some());
+}
+
+#[test]
 fn hex_receives_a_file_and_only_its_stdout_is_inserted() {
     let mut rt = design_runtime("composer-empty", (800., 620.));
     let l = live_mut(&mut rt.state);

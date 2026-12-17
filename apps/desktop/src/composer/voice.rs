@@ -144,7 +144,7 @@ impl Clip {
                     self.insert(l, owner, text.trim());
                 }
                 _ => {
-                    self.error = Some("Hex could not transcribe. Check your speech model.");
+                    self.error = Some("Open Hex, finish speech model setup, then retry.");
                     self.phase = Phase::Review(None);
                 }
             },
@@ -261,8 +261,12 @@ fn discard(s: &mut Workspace) {
     }
 }
 
+pub(crate) fn refresh(l: &mut Live) {
+    l.composer.hex_available = audio::hex().is_ok();
+}
+
 pub(super) fn trigger(l: &Live, k: &Kit) -> Option<El> {
-    current(l).is_none().then(|| {
+    (l.composer.hex_available && current(l).is_none()).then(|| {
         quiet_button(&MIC, "Record voice note")
             .on_press(|s: &mut Workspace| {
                 let l = live_mut(s);
