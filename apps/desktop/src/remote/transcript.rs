@@ -525,7 +525,7 @@ fn user(
         density,
         id,
         message.to_owned(),
-        |source| crate::diagrams::markdown(s, k, owner, source),
+        |source| crate::diagrams::chat_markdown(s, k, owner, source),
         None,
     )
 }
@@ -563,7 +563,7 @@ fn reply(
             }),
         )
         .child(
-            crate::diagrams::markdown(s, k, owner, message)
+            crate::diagrams::chat_markdown(s, k, owner, message)
                 .selectable(true)
                 .streaming(partial)
                 .reveal(if reduced { 0.0 } else { 0.12 })

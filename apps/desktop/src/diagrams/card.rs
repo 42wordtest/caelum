@@ -11,6 +11,7 @@ pub(super) fn view(
     rendered: Rendered,
     show_source: bool,
     raw: El,
+    copy: &crate::copy_feedback::CodeCopy,
 ) -> El {
     let Rendered { image, scale } = rendered;
     let source = Rc::<str>::from(source);
@@ -88,13 +89,7 @@ pub(super) fn view(
                     "Show diagram source"
                 }),
         )
-        .child(
-            quiet_button(&glyphs::COPY, "Copy diagram source")
-                .help("Copy Mermaid source")
-                .on_press(move |_: &mut Workspace, tx: &mut rune::Tx| tx.copy(source.to_string()))
-                .build(k)
-                .size(24.0, 24.0),
-        )
+        .child(copy.button(k, "block", block.1, &source, "Copy diagram source"))
         .child(
             quiet_button(&glyphs::FILE_IMAGE, "Copy diagram image")
                 .help("Copy image to clipboard")
