@@ -1,7 +1,3 @@
-#![allow(
-    dead_code,
-    reason = "VM transports are connected by the scheduler layer"
-)]
 //! Verified SSH access for short-lived automation VMs. The owning session
 //! keeps the authenticated master and its runtime alive until cleanup.
 
