@@ -140,6 +140,59 @@ fn tracking_records_codex_antigravity_and_boat_native_turns() {
 }
 
 #[test]
+fn local_steps_survive_reopen_and_legacy_turns_keep_their_baseline() {
+    let scope = Scope {
+        provider: Provider::OpenCode,
+        project: "/repo".into(),
+    };
+    let mut tracking = Tracking::default();
+    let conversation = Conversation::default();
+    let mut event = |method, data| {
+        tracking.event(
+            &scope,
+            "session",
+            Some("fallback"),
+            method,
+            &data,
+            &conversation,
+        )
+    };
+    event(
+        "session.execution.started",
+        json!({
+            "_created": 1000, "executionID": "run", "model": {"id": "custom-model"}
+        }),
+    );
+    for id in ["run", "stale", "run"] {
+        event(
+            "session.step.ended",
+            json!({
+                "executionID": id, "tokens": {"input": 15, "output": 5}
+            }),
+        );
+    }
+    let record = event("session.execution.succeeded", json!({"_created": 2000})).unwrap();
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("usage.sqlite3");
+    let db = open(&path).unwrap();
+    record.insert(&db).unwrap();
+    let (stats, _) = query::read(&db, &Default::default(), false).unwrap();
+    assert_eq!((stats.prompts, stats.steps, stats.unpriced), (1, 2, 1));
+    assert_eq!(stats.models[0].model.id, "custom-model");
+    assert_eq!(stats.models[0].unpriced, 2);
+    assert_eq!(stats.tokens.input, 30.);
+    db.execute("ALTER TABLE turns DROP COLUMN steps", [])
+        .unwrap();
+    drop(db);
+    let db = open(&path).unwrap();
+    let (legacy, _) = query::read(&db, &Default::default(), false).unwrap();
+    assert_eq!(
+        (legacy.prompts, legacy.steps, legacy.tokens.input),
+        (1, 1, 30.)
+    );
+}
+
+#[test]
 fn store_persists_deduplicates_filters_and_merges_opencode_history() {
     let dir = tempfile::tempdir().unwrap();
     let store = Store::default();
@@ -155,6 +208,7 @@ fn store_persists_deduplicates_filters_and_merges_opencode_history() {
         model: "gpt-5.3-codex".into(),
         timestamp: day1,
         duration: 3000,
+        steps: 1,
         meter: Meter {
             input: 1000,
             output: 500,
@@ -176,6 +230,7 @@ fn store_persists_deduplicates_filters_and_merges_opencode_history() {
         model: "claude-sonnet-4-6".into(),
         timestamp: day2,
         duration: 2000,
+        steps: 3,
         meter: Meter {
             input: 400,
             output: 200,
@@ -195,6 +250,7 @@ fn store_persists_deduplicates_filters_and_merges_opencode_history() {
         model: "gpt-5".into(),
         timestamp: day2,
         duration: 100,
+        steps: 1,
         meter: Meter::default(),
         estimated: true,
     });
@@ -202,6 +258,9 @@ fn store_persists_deduplicates_filters_and_merges_opencode_history() {
     let (all, projects) = store.stats(None, &OpenCodeStatsFilter::default()).unwrap();
     assert_eq!(all.sessions, 2);
     assert_eq!(all.prompts, 2);
+    assert_eq!(all.steps, 4);
+    assert_eq!(all.models[0].steps, 3);
+    assert_eq!(all.activity[1].steps, 3);
     assert_eq!(all.duration_ms, 5000);
     assert_eq!(all.active_days, 2);
     assert_eq!(all.streak, 2);
@@ -242,6 +301,8 @@ fn store_persists_deduplicates_filters_and_merges_opencode_history() {
     assert_eq!(local_non_oc.duration_ms, 5000);
     let server = OpenCodeStats {
         prompts: 10,
+        unpriced: 2,
+        estimated_turns: 3,
         steps: 10,
         sessions: 3,
         cost: 2.5,
@@ -249,6 +310,8 @@ fn store_persists_deduplicates_filters_and_merges_opencode_history() {
     };
     query::merge(&mut local_non_oc, server);
     assert_eq!(local_non_oc.prompts, 11);
+    assert_eq!(local_non_oc.unpriced, 2);
+    assert_eq!(local_non_oc.estimated_turns, 3);
     assert_eq!(local_non_oc.sessions, 4);
     assert_eq!(local_non_oc.duration_ms, 5000);
 }

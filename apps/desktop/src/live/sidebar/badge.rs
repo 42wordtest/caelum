@@ -3,24 +3,10 @@ use std::{
     hash::{DefaultHasher, Hash, Hasher},
 };
 
+use crate::theme::PALETTE;
 use caelum_core::application::Workspace;
-use rune::{El, TextStyle, color::hex, icon, row, text};
+use rune::{El, TextStyle, icon, row, text};
 use rune_kit::Kit;
-
-const PALETTE: [(&str, &str); 12] = [
-    ("#6c56b0", "#a39af6"),
-    ("#216f68", "#72c7bf"),
-    ("#875819", "#e4b56e"),
-    ("#3568b0", "#82b4f4"),
-    ("#a54163", "#e79ab0"),
-    ("#406f36", "#91c788"),
-    ("#a14e24", "#eda477"),
-    ("#236b83", "#78c5df"),
-    ("#93408c", "#da99d4"),
-    ("#657127", "#c0ca7c"),
-    ("#4a58a9", "#9ca8f2"),
-    ("#a84444", "#ee9292"),
-];
 
 #[derive(Default)]
 pub(super) struct State {
@@ -67,8 +53,7 @@ impl State {
     }
 
     pub(super) fn ink(&self, app: &Workspace, path: &str, k: &Kit) -> rune::Color {
-        let (light, dark) = PALETTE[self.index(app, path)];
-        hex(if k.dark { dark } else { light }).unwrap()
+        crate::theme::palette_ink(self.index(app, path), k)
     }
 
     pub(super) fn view(&self, app: &Workspace, path: Option<&str>, k: &Kit) -> El {
