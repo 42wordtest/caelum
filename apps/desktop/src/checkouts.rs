@@ -1,5 +1,6 @@
 //! Project worktrees stay visible in navigation, with independent session ownership.
 pub(crate) mod lifecycle;
+mod selection;
 
 pub(crate) use lifecycle::poll as poll_cleanup;
 
@@ -18,6 +19,7 @@ use rune_kit::{ButtonVariant, Kit};
 
 #[derive(Default)]
 pub struct State {
+    selection: selection::Selection,
     requested: HashSet<String>,
     watched: Vec<String>,
     pub project: Option<String>,
@@ -93,6 +95,7 @@ pub fn manage(s: &mut Workspace, project: String) {
     l.checkouts.provider = crate::worktree::provider(l, &project);
     refresh(l, &project);
     l.checkouts.prune = None;
+    l.checkouts.selection = Default::default();
     crate::worktree::cancel(l);
     l.checkouts.project = Some(project);
     crate::panels::open_page(l, Screen::Worktrees);
@@ -528,9 +531,11 @@ pub(crate) fn section(
                 .center_y()
                 .flex_wrap()
             .child(
-                k.interactive(
+                row().grow(1.).min_w(64.).child(k.interactive(
                     row()
                         .h(32.)
+                        .px(6.)
+                        .radius(k.radius.md)
                         .center_y()
                         .gap(8.)
                         .child(live(s).feed.project_badge(app, Some(project), k))
@@ -541,13 +546,13 @@ pub(crate) fn section(
                 .help(project)
                 .focusable(true)
                 .focus_ring(1.5, 0., k.c.border_focus)
-                .grow(1.)
-                .min_w(64.)
+                .shrink()
+                .min_w(0.)
                 .on_press({
                     let path = project.to_owned();
                     move |s: &mut Workspace| select_project(s, &path)
                 })
-                .key(crate::code_view::source_key(project, "manage-checkout")),
+                .key(crate::code_view::source_key(project, "manage-checkout"))),
             )
             .child(
                 quiet_button(&ui::REFRESH, "Refresh worktrees and cleanup eligibility")
@@ -585,6 +590,9 @@ pub(crate) fn section(
             .children(add),
     )
     .child(ui::divider(k));
+    if scoped {
+        body = body.children(selection::toolbar(s, k, project, trees));
+    }
     if editing_form {
         body = body.child(
             col()
@@ -686,6 +694,7 @@ pub(crate) fn section(
             .gap(4.0)
             .center_y()
             .py(3.0)
+            .children(scoped.then(|| selection::checkbox(s, k, tree)))
             .child(crate::context::worktree(
                 ui::selected_row(open, current, k)
                     .grow(1.0)
