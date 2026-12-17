@@ -89,6 +89,42 @@ fn narrow_prompts_preserve_line_breaks_and_fit_long_tokens_and_attachments() {
 }
 
 #[test]
+fn a_short_screenshot_with_a_caption_fits_its_prompt() {
+    let mut rt = design_runtime("empty", (800., 620.));
+    rt.update(|s, _| {
+        let pixels = rune::ClipboardImage::from_rgba(270, 20, &vec![255; 270 * 20 * 4]).unwrap();
+        let image =
+            caelum_core::application::Attachment::image("strip.png".into(), pixels.png()).unwrap();
+        let session = &mut crate::live::live_mut(s).app.sessions[0];
+        session.conversation.history(
+            caelum_core::application::Provider::OpenCode,
+            &[serde_json::json!({
+                "id": "strip", "type": "user",
+                "text": "The session name should have more room in this tab",
+                "files": [{"mime": "image/png", "uri": image.content, "name": "strip.png"}]
+            })],
+            false,
+        );
+    });
+    advance(&mut rt, 0.5);
+    let bubble = element(&rt, "user-bubble-0-opencode-strip");
+    let key = "live-image-0-opencode-strip-0";
+    let thumb = element(&rt, key);
+    let image = rt
+        .elements()
+        .into_iter()
+        .find(|e| e.path.starts_with(&thumb.path) && e.label.as_deref() == Some("strip.png"))
+        .unwrap();
+    assert!(image.visible[2] >= 200. && image.visible[3] >= 18.);
+    assert_eq!(image.rect, thumb.rect);
+    let below = bubble.rect[1] + bubble.rect[3] - thumb.rect[1] - thumb.rect[3];
+    assert!((0.0..24.0).contains(&below), "{below}");
+    click(&mut rt, key);
+    advance(&mut rt, 0.4);
+    assert!(element(&rt, "image-canvas").visible[3] > 100.);
+}
+
+#[test]
 fn an_image_sent_without_a_caption_is_visible_and_inspectable() {
     let mut rt = design_runtime("empty", (800., 620.));
     rt.update(|s, _| {
