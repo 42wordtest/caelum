@@ -1,5 +1,7 @@
 use super::*;
 
+mod selection;
+
 #[test]
 fn overview_creation_is_inline_and_back_restores_a_destination_search() {
     let mut rt = design_runtime("sidebar-worktrees-projects", (800., 620.));

@@ -86,19 +86,7 @@ impl Workspace {
                     .error = Some("This worktree is being cleaned up".into());
                 return;
             }
-            if self.checkout_active(path)
-                || self.sessions.iter().any(|s| {
-                    std::path::Path::new(&s.scope.project).starts_with(path)
-                        && !s.forgotten()
-                        && (s.working()
-                            || s.attaching > 0
-                            || s.generating_side_answer()
-                            || s.archiving()
-                            || !s.queue.is_empty()
-                            || !s.draft.is_empty()
-                            || !s.attachments.is_empty())
-                })
-            {
+            if self.worktree_in_use(path) {
                 self.services
                     .checkouts
                     .entry(project.clone())

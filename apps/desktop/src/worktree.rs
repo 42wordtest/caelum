@@ -356,6 +356,9 @@ fn submit_rename(s: &mut Workspace) {
     }
     l.app.task(task);
     l.panels.rename_worktree = None;
+    if l.panels.overlay() == Some(Screen::Worktrees) {
+        l.panels.focus_route("manager-new-worktree");
+    }
 }
 
 fn submit(s: &mut Workspace) {

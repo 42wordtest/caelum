@@ -406,6 +406,30 @@ impl Workspace {
             || activity_blocks(&self.worktree_activity(), project)
     }
 
+    pub(super) fn worktree_in_use(&self, path: &str) -> bool {
+        self.checkout_active(path)
+            || self.sessions.iter().any(|s| {
+                std::path::Path::new(&s.scope.project).starts_with(path)
+                    && !s.forgotten()
+                    && (s.working()
+                        || s.attaching > 0
+                        || s.generating_side_answer()
+                        || s.archiving()
+                        || !s.queue.is_empty()
+                        || !s.draft.is_empty()
+                        || !s.attachments.is_empty())
+            })
+    }
+
+    pub fn bulk_removal_blocker(&self, project: &str, paths: &[String]) -> Option<&'static str> {
+        paths.iter().find_map(|path| {
+            self.worktree_removal_blocker(project, path).or_else(|| {
+                self.worktree_in_use(path)
+                    .then_some("Finish sessions and clear or move drafts before deleting")
+            })
+        })
+    }
+
     /// Manual deletion keeps the branch. Local files require a fresh Git inspection,
     /// including for external worktrees without a lifecycle snapshot.
     pub fn worktree_removal_blocker(&self, project: &str, path: &str) -> Option<&'static str> {
