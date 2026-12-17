@@ -17,11 +17,13 @@ mod providers;
 mod schedule;
 mod source;
 mod store;
+mod vm;
 
 pub use model::{
     AutomationProvider, AutomationSpec, AutomationView, CronError, ExecutionTarget, Policy,
     RunView, Trigger,
 };
+pub use vm::artifact::{lookup as run_artifact, lookup_at as run_artifact_at, RunArtifact};
 
 #[cfg(test)]
 mod tests;
