@@ -150,6 +150,12 @@ native OpenCode session, its ID, settings and draft stay with that session.
 Its provider history stays on the VM. **New Codex session** opens a separate
 draft on the same VM.
 
+If Codex reports `workspace routing discovery unauthorized (401)` on a Boat
+VM, reconnect ChatGPT in [Agents & Proxying](https://boat.dev/dashboard?tab=agents).
+Once other work on the VM finishes, stop and resume it to reload credentials,
+then retry the prompt. The VM uses its own sign-in even in an empty workspace.
+Adding a GitHub project or signing in again on your laptop won't refresh it.
+
 If SSH drops, you can keep editing. Caelum tries to reconnect once; if the VM
 has stopped, **Resume** it from machine stats and reconnect in the same session.
 The connection verifies the new host key, reloads history and

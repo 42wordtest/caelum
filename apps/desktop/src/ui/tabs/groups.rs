@@ -3,7 +3,7 @@
 use super::{Application, FeedSession, Open, TabItemStatus, TabReorder, status};
 use std::collections::HashMap;
 
-const MIN_GROUP: usize = 3;
+const MIN_GROUP: usize = 2;
 
 #[derive(Default)]
 pub(super) struct Groups {
@@ -90,10 +90,6 @@ impl Groups {
             .cloned()
     }
 
-    pub fn single(&self, path: &str) -> bool {
-        self.projects.get(path).is_none_or(|p| p.len == 1)
-    }
-
     pub fn collapsed_id(&self, index: usize) -> Option<String> {
         self.projects.iter().find_map(|(path, p)| {
             (p.len >= MIN_GROUP && !p.expanded() && (p.start..p.start + p.len).contains(&index))
@@ -143,6 +139,10 @@ pub(super) struct Slot {
 }
 
 impl Slot {
+    pub fn last(self) -> bool {
+        self.index + 1 == self.start + self.len
+    }
+
     pub fn represents(self, index: usize) -> bool {
         if self.header {
             !self.expanded && (self.start..self.start + self.len).contains(&index)

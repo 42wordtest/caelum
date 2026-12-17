@@ -433,7 +433,7 @@ struct Label<'a> {
     tab: &'a Open,
     group: Option<&'a str>,
     title: &'a str,
-    provider: &'static str,
+    active: bool,
     text: &'a str,
     status: Option<TabItemStatus>,
     text_width: f32,
@@ -449,9 +449,9 @@ fn labels<'a>(l: &'a crate::live::Live, selected: Option<usize>, k: &Kit) -> Vec
             let tab = &tabs.open[slot.index];
             let group = tab.feed().project_group(&l.app);
             let active = selected == Some(slot.index);
-            let (title, provider) = identity(&l.app, tab);
+            let (title, _) = identity(&l.app, tab);
             let text = group
-                .filter(|path| slot.header || (!active && tabs.groups.single(path)))
+                .filter(|_| slot.header || (!active && !slot.expanded))
                 .map(|path| crate::checkouts::project_name(&l.app, path))
                 .filter(|name| !name.is_empty())
                 .unwrap_or(title);
@@ -465,23 +465,34 @@ fn labels<'a>(l: &'a crate::live::Live, selected: Option<usize>, k: &Kit) -> Vec
                 tab,
                 group,
                 title,
-                provider,
+                active,
                 text,
                 status,
-                text_width: rune::text::measure(text, &[], font, None).0.ceil()
-                    + if slot.header && !slot.expanded {
-                        20.
-                    } else {
-                        0.
-                    },
+                text_width: rune::text::measure(text, &[], font, None).0.ceil(),
             }
         })
         .collect()
 }
 
+fn group_surface(slot: El, member: groups::Slot, k: &Kit) -> El {
+    let left = if member.header { k.radius.md } else { 0. };
+    let right = if member.last() { k.radius.md } else { 0. };
+    let fill = k.c.layer_02;
+    slot.fill(fill)
+        .corners([left, right, right, left])
+        .hover_radius(k.radius.md)
+        .children((!member.last()).then(|| {
+            rune::el()
+                .pin(None, Some(0.), Some(-layout::GAP), Some(0.))
+                .w(layout::GAP)
+                .fill(fill)
+                .a11y_hidden()
+        }))
+}
+
 fn item<'a>(
     s: &'a Workspace,
-    k: &Kit,
+    k: &'a Kit,
     label: Label<'a>,
     width: f32,
     shift: f32,
@@ -491,45 +502,80 @@ fn item<'a>(
         let path = label.group.expect("project group");
         let count = label.slot.len;
         let expanded = label.slot.expanded;
-        let title = if expanded {
-            label.text.to_owned()
-        } else {
-            format!("{}  {count}", label.text)
-        };
+        let title = if expanded { "" } else { label.text };
         return TabItem::new(format!("project-{path}"), title)
-            .avatar(l.feed.project_badge(&l.app, Some(path), k).size(16., 16.))
+            .avatar(
+                l.feed
+                    .project_badge(&l.app, Some(path), k)
+                    .size(16., 16.)
+                    .offset(if expanded { 3. } else { 0. }, 0.),
+            )
             .closable(false)
             .status(label.status)
-            .decorate(move |slot, _| {
+            .decorate(move |mut slot, _| {
+                if expanded {
+                    slot = group_surface(slot, label.slot, k).help(label.text);
+                }
                 slot.w(width)
                     .offset(shift, 0.)
                     .expanded(expanded)
                     .label(format!("{} · {count} tabs", label.text))
             });
     }
-    let text = layout::shorten(&label, width, k);
+    let text = if label.slot.expanded {
+        std::borrow::Cow::Borrowed("")
+    } else {
+        layout::shorten(&label, width, k)
+    };
     let shortened = text != label.text;
     let mut item = TabItem::new(label.tab.id(), text)
         .status(label.status)
         .closable(true);
     if label.slot.expanded {
-        item = item.avatar(
-            rune::icon(ui::provider_glyph_named(label.provider), 14.)
-                .color(k.c.icon_muted)
-                .label(label.provider)
-                .key("tab-provider"),
-        );
+        item = item.avatar(rune::el());
     } else {
         item = item.avatar(l.feed.project_badge(&l.app, label.group, k).size(16., 16.));
     }
+    let mut editing = false;
     if let Open::Local { index, .. } = label.tab
         && let Some(editor) =
             crate::commands::rename::view(s, *index, crate::commands::rename::Place::Heading, k)
     {
         item = item.editor(editor);
+        editing = true;
     }
     item.decorate(move |mut slot, _| {
-        if label.text != label.title {
+        if label.slot.expanded {
+            slot = group_surface(slot, label.slot, k).label(label.title);
+            // Rune reserves a leading avatar even when empty. Let the label use
+            // that space and keep the native close/status target at the end.
+            if !editing {
+                slot = slot.child(
+                    row()
+                        .pin(
+                            Some(layout::TITLE_START),
+                            Some(0.),
+                            Some(layout::TITLE_END),
+                            Some(0.),
+                        )
+                        .center_y()
+                        .child(
+                            rune::text(label.title)
+                                .key("group-title")
+                                .font(layout::font(k))
+                                .color(if label.active {
+                                    k.c.text_base
+                                } else {
+                                    k.c.text_muted
+                                })
+                                .truncate()
+                                .min_w(0.)
+                                .shrink()
+                                .a11y_hidden(),
+                        ),
+                );
+            }
+        } else if label.text != label.title {
             slot = slot.label(format!("{} · {}", label.text, label.title));
         } else if shortened {
             slot = slot.label(label.title);
@@ -562,6 +608,12 @@ pub(crate) fn strip(s: &Workspace, k: &Kit, viewport: Option<f32>) -> El {
     });
     let labels = labels(l, selected, k);
     let slots: Vec<_> = labels.iter().map(|label| label.slot).collect();
+    // Rune paints the close control over this ground, including when hidden.
+    let ground = if slots.iter().any(|slot| slot.expanded) {
+        k.c.layer_02
+    } else {
+        k.c.bg_deep
+    };
     let selected = selected.and_then(|i| slots.iter().position(|slot| slot.represents(i)));
     let layout = layout::measure(&l.tabs, &labels, selected, viewport);
     let items: Vec<_> = labels
@@ -605,6 +657,7 @@ pub(crate) fn strip(s: &Workspace, k: &Kit, viewport: Option<f32>) -> El {
         plus(k)
     };
     TabStrip::new("thread-tabs-bar", TabOrientation::Horizontal)
+        .fill(ground)
         .label("Open threads")
         .tabs(items)
         .active(active.as_deref())

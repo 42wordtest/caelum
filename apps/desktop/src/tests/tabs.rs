@@ -163,6 +163,9 @@ fn crowded_tabs_reveal_selected_threads_and_switch_by_identity() {
     let first = tab(&rt, 0).unwrap();
     assert!(first.visible[2] >= first.rect[2] - 1.0);
     assert!(rt.find("thread-switcher-menu").is_none());
+    close_tab(&mut rt, 1);
+    assert!(tab(&rt, 1).is_none());
+    assert_eq!(live(&rt.state).app.selected, Some(0));
 }
 
 #[test]
@@ -233,10 +236,11 @@ fn open_threads_are_a_stable_working_set_not_the_recents_feed() {
     click(&mut rt, "live-session-1");
     assert!(tab(&rt, 0).is_some());
     assert!(tab(&rt, 1).is_some());
-    let first = tab(&rt, 0).unwrap().rect[0];
+    advance(&mut rt, 0.4);
+    let first = element(&rt, "t-project-/project").rect[0];
     click(&mut rt, "live-session-2");
     advance(&mut rt, 0.4);
-    // The third thread adds a project header, preserving the order underneath.
+    // Adding another thread preserves the badge position and conversation order.
     assert_eq!(element(&rt, "t-project-/project").rect[0], first);
     let positions = [0, 1, 2].map(|i| tab(&rt, i).unwrap().rect[0]);
     assert!(positions[0] < positions[1] && positions[1] < positions[2]);
@@ -577,15 +581,19 @@ fn home_keeps_the_working_set_and_creates_from_its_titlebar_plus() {
     assert!(tab(&rt, 0).is_some() && tab(&rt, 1).is_some());
     click(&mut rt, "nav-home");
     assert_eq!(live(&rt.state).panels.screen, crate::panels::Screen::Home);
-    assert!(tab(&rt, 0).is_some() && tab(&rt, 1).is_some());
+    assert_eq!(element(&rt, "t-project-/project").expanded, Some(false));
+    assert_eq!(live(&rt.state).app.open_tabs.len(), 2);
     assert!(rt.find("thread-tabs-new").is_some());
     assert!(
         rt.find("new-session").is_none(),
         "Home uses the existing titlebar plus instead of a second New trigger"
     );
 
+    click(&mut rt, "t-project-/project");
+    advance(&mut rt, 0.4);
     close_tab(&mut rt, 1);
     close_tab(&mut rt, 0);
+    click(&mut rt, "nav-home");
     assert!(tab(&rt, 0).is_none() && tab(&rt, 1).is_none());
     assert!(rt.find("thread-tabs-new").is_some());
 

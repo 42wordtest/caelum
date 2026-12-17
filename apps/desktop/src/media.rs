@@ -336,12 +336,13 @@ pub fn thumbnail(s: &Workspace, k: &Kit, project: &str, media: &Media, trigger: 
         name: media.name.clone(),
         source: data.to_owned(),
     };
+    // Give captionless prompts an intrinsic width. Let the actual available
+    // width determine height so the rounded clip and pixel surface agree.
+    let ratio = image.size().map_or(1., |[w, h]| w as f32 / h as f32);
     rune::el()
-        .w_full()
-        .h(170.0)
-        // Give a content-sized prompt a preferred width even without a caption.
-        .aspect_ratio(image.size().map_or(1., |[w, h]| w as f32 / h as f32))
-        .max_w(THUMBNAIL_WIDTH)
+        .w((170. * ratio).min(THUMBNAIL_WIDTH))
+        .max_w_full()
+        .aspect_ratio(ratio)
         .radius(8.0)
         .fill(ui::tonal_fill(k))
         .clip_rounded(8.0)

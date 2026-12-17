@@ -435,7 +435,7 @@ scenes += ("checkpoints",)
 scenes += ("remote-working", "remote-creating", "remote-setup-failed", "remote-stopped")
 scenes += ("remote-machine", "remote-changes", "remote-picker", "remote-settings", "remote-create")
 scenes += ("ssh-machines", "ssh-machine-form", "ssh-machine-detail", "ssh-machine-forget", "ssh-checkout-picker", "ssh-opencode-v1", "ssh-archive", "ssh-delete")
-scenes += ("native-connected", "native-offline")
+scenes += ("native-connected", "native-offline", "native-auth")
 scenes += ("remote-runner", "remote-login", "remote-login-error")
 scenes += ("edit-branch", "rewind-checkpoint", "rename-session")
 scenes += ("remote-handoff",)
@@ -607,6 +607,7 @@ EXPECTATIONS = {
         texts=("Refine session navigation", "Changes requested"),
     ),
     "overview-activity-usage": Expect((("button", "Session statistics"),), texts=("Machines", "Allowances")),
+    "native-auth": Expect((("button", "Open Boat"),), texts=("Codex sign-in rejected on this VM (401)",)),
     "overview-sidebar": Expect(
         (("navigation", "Workspace navigation"), ("separator", "Resize sidebar"), ("region", "Overview")),
         texts=("Machines", "Allowances"),
