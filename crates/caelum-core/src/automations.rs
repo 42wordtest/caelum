@@ -1,0 +1,19 @@
+//! Durable scheduled and event-triggered automations.
+//!
+//! Definitions, event cursors and bounded run history live in a single-owner
+//! SQLite store. A dedicated control actor handles timers and admission, while
+//! isolated poll and execution workers keep blocking Git, process and network
+//! work off the UI thread.
+
+#![allow(
+    dead_code,
+    reason = "The scheduler connects these components in a later stack layer"
+)]
+
+mod model;
+mod schedule;
+
+pub use model::{
+    AutomationProvider, AutomationSpec, AutomationView, CronError, ExecutionTarget, Policy,
+    RunView, Trigger,
+};
