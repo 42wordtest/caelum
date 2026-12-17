@@ -409,6 +409,9 @@ impl Workspace {
             .retain(|scope, _| scope.project != project);
         self.preferences.files.remove(&project);
         self.preferences
+            .pinned_projects
+            .retain(|path| path != &project);
+        self.preferences
             .project_order
             .retain(|path| path != &project);
         self.approvals.retain(|p| p.project_path != project);
