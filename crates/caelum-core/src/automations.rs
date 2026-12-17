@@ -13,6 +13,7 @@
 pub(crate) mod cancellation;
 mod executor;
 mod model;
+mod providers;
 mod schedule;
 mod source;
 mod store;
