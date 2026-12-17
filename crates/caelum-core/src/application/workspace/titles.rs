@@ -2,6 +2,7 @@ use super::{Pending, Workspace};
 use crate::application::{Command, Provider, SessionKey};
 
 const TURN_INTERVAL: u8 = 3;
+const IDLE_REFRESH_MS: u64 = 24 * 60 * 60 * 1_000;
 
 #[derive(Default)]
 enum RefreshPhase {
@@ -94,6 +95,16 @@ impl TitleState {
                 ..
             }) if &update.owner == owner
         )
+    }
+
+    pub(super) fn prompt_started(&mut self, last_activity: Option<u64>, now: u64) {
+        let Self::Automatic(state) = self else {
+            return;
+        };
+        if last_activity.is_some_and(|at| now.saturating_sub(at) >= IDLE_REFRESH_MS) {
+            // Leave one successful turn before refresh so the new prompt is in history.
+            state.turns = state.turns.max(TURN_INTERVAL - 1);
+        }
     }
 
     pub(super) fn completed_turn(&mut self) {
