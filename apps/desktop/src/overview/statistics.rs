@@ -4,7 +4,6 @@ use crate::{
     context::EditMenu,
     live::{Live, live, live_mut},
     panels::Screen,
-    theme::palette_ink,
     ui,
 };
 use caelum_core::application::Task;
@@ -194,7 +193,11 @@ pub(crate) fn view(s: &Workspace, k: &Kit, layers: &mut Vec<El>) -> El {
     let filters = row().w_full().center_y().flex_wrap().gap(12.).child(track);
     // Move the provider track as a unit rather than stranding its last
     // option on a second line at compact widths.
-    let filters = if l.window_width.get() >= 960. {
+    let [_, _, width, height] = rune::memo::window_layout("command-results")
+        .or_else(|| rune::memo::window_layout("main-pane"))
+        .unwrap_or([0., 0., l.window_width.get(), 900.]);
+    let spacing = if height < 680. { 14. } else { 20. };
+    let filters = if width >= 960. {
         filters
             .child(rune::el().w(1.).h(16.).fill(k.c.border_base))
             .child(providers)
@@ -209,21 +212,50 @@ pub(crate) fn view(s: &Workspace, k: &Kit, layers: &mut Vec<El>) -> El {
     };
     let mut body = col()
         .w_full()
-        .max_w(944.0)
-        .px(12.0)
-        .pt(12.0)
-        .gap(20.0)
+        .max_w(1040.0)
+        .px(if width >= 780. { 24. } else { 12. })
+        .py(16.0)
+        .gap(spacing)
         .child(filters);
     let stats = checkout.and_then(|c| c.stats.as_ref());
     if let Some(stats) = stats {
-        for section in [
-            summary(stats, k),
-            activity(stats, l.focus_key.as_deref(), k),
-            breakdown(&stats.tokens, k),
-            models(stats, l, k),
-        ] {
-            body = body.child(ui::divider(k)).child(section);
+        if stats.sessions == 0
+            && stats.prompts == 0
+            && stats.steps == 0
+            && stats.models.is_empty()
+            && token_total(&stats.tokens) == 0.
+            && !stats.recorded_only
+            && stats.dropped == 0
+        {
+            body = body
+                .child(ui::divider(k))
+                .child(ui::empty("No usage in this period", "", k));
+            return service_status(body, s, k, task, true);
         }
+        let activity = activity(stats, l.focus_key.as_deref(), k);
+        let tokens = breakdown(&stats.tokens, k);
+        let charts = if width >= 730. {
+            row()
+                .w_full()
+                .gap(if width >= 900. { 24. } else { 16. })
+                .child(activity.w(0.).min_w(0.).grow(1.2))
+                .child(rune::el().w(1.).fill(k.c.border_weak))
+                .child(tokens.w(0.).min_w(0.).grow(1.))
+        } else {
+            col()
+                .w_full()
+                .gap(spacing)
+                .child(activity)
+                .child(ui::divider(k))
+                .child(tokens)
+        };
+        body = body
+            .child(ui::divider(k))
+            .child(summary(stats, k))
+            .child(ui::divider(k))
+            .child(charts)
+            .child(ui::divider(k))
+            .child(models(stats, l, width, k));
     } else if l.app.services.busy(&task) {
         for (label, rows) in [("Loading summary", 2), ("Loading activity", 3)] {
             body = body
@@ -338,7 +370,7 @@ fn activity(stats: &OpenCodeStats, focus: Option<&str>, k: &Kit) -> El {
             .key("stats-activity")
             .w_full()
             .h(100.0)
-            .gap(3.0)
+            .gap(if days.len() > 40 { 2. } else { 4. })
             .focus_group()
             .role("group")
             .label("Daily steps");
@@ -371,16 +403,22 @@ fn activity(stats: &OpenCodeStats, focus: Option<&str>, k: &Kit) -> El {
                     .child(
                         rune::el()
                             .w_full()
+                            .max_w(28.)
+                            .self_center()
                             .h((day.steps as f32 / peak.max(1) as f32 * 96.0).max(2.0))
                             .radius(2.0)
-                            .fill(palette_ink(3, k))
+                            .fill(if focused {
+                                k.c.text_accent
+                            } else {
+                                k.c.text_base
+                            })
                             .group_opacity(
                                 if day.steps == 0 {
                                     0.12
                                 } else if day.steps == peak || focused {
                                     1.0
                                 } else {
-                                    0.42 + 0.45 * day.steps as f32 / peak as f32
+                                    0.48
                                 },
                                 1.0,
                             ),
@@ -423,25 +461,29 @@ fn breakdown(usage: &StatsTokens, k: &Kit) -> El {
     let mut summary = format!("{} tokens", compact(total));
     if input > 0. {
         summary.push_str(&format!(
-            " · {} of input cached",
+            " · {} input cached",
             percent(usage.cache.read / input)
         ));
     }
-    let mut tokens = col().w_full().gap(10.0).child(
+    let mut tokens = col().w_full().gap(8.0).child(
         row()
             .w_full()
             .center_y()
             .justify_between()
-            .child(heading("Token breakdown", k))
-            .child(ui::metadata(summary, k).help(format!("{total:.0} tokens"))),
+            .flex_wrap()
+            .gap(4.)
+            .child(heading("Tokens", k))
+            .child(ui::caption(summary, k).help(format!("{total:.0} tokens"))),
     );
-    for (name, n, ink) in [
-        ("Input", usage.input, 3),
-        ("Output", usage.output, 1),
-        ("Reasoning", usage.reasoning, 0),
-        ("Cache read", usage.cache.read, 2),
-        ("Cache write", usage.cache.write, 4),
-    ] {
+    let mut categories = [
+        ("Input", usage.input),
+        ("Output", usage.output),
+        ("Reasoning", usage.reasoning),
+        ("Cache read", usage.cache.read),
+        ("Cache write", usage.cache.write),
+    ];
+    categories.sort_by(|a, b| b.1.total_cmp(&a.1));
+    for (name, n) in categories {
         let share = (n / total.max(1.0)).clamp(0.0, 1.0);
         tokens = tokens.child(
             row()
@@ -449,21 +491,7 @@ fn breakdown(usage: &StatsTokens, k: &Kit) -> El {
                 .gap(12.0)
                 .center_y()
                 .child(text(name).font(k.ty.ui).color(k.c.text_muted).w(82.0))
-                .child(
-                    row()
-                        .grow(1.0)
-                        .min_w(0.0)
-                        .h(6.0)
-                        .radius(3.0)
-                        .fill(ui::tonal_fill(k))
-                        .child(
-                            rune::el()
-                                .w_frac(share as f32)
-                                .h_full()
-                                .radius(3.0)
-                                .fill(palette_ink(ink, k)),
-                        ),
-                )
+                .child(meter(share, k))
                 .child(
                     row()
                         .w(36.0)
@@ -482,15 +510,31 @@ fn breakdown(usage: &StatsTokens, k: &Kit) -> El {
     tokens
 }
 
-fn model_identity(id: &str) -> (String, usize) {
+fn meter(share: f64, k: &Kit) -> El {
+    row()
+        .grow(1.)
+        .min_w(0.)
+        .h(5.)
+        .radius(2.5)
+        .fill(ui::tonal_fill(k))
+        .child(
+            rune::el()
+                .w_frac(share.clamp(0., 1.) as f32)
+                .h_full()
+                .radius(2.5)
+                .fill(k.alpha(k.c.text_base, 0.65)),
+        )
+}
+
+fn model_name(id: &str) -> String {
     let slug = id.rsplit('/').next().unwrap_or(id);
-    let (family, ink) = match slug.split('-').next() {
-        Some("gpt") => ("GPT", 1),
-        Some("claude") => ("Claude", 6),
-        Some("gemini") => ("Gemini", 3),
-        Some("grok") => ("Grok", 0),
-        Some("deepseek") => ("DeepSeek", 7),
-        _ => return (id.to_owned(), 8),
+    let family = match slug.split('-').next() {
+        Some("gpt") => "GPT",
+        Some("claude") => "Claude",
+        Some("gemini") => "Gemini",
+        Some("grok") => "Grok",
+        Some("deepseek") => "DeepSeek",
+        _ => return id.to_owned(),
     };
     let mut name = family.to_owned();
     let mut version = false;
@@ -504,10 +548,79 @@ fn model_identity(id: &str) -> (String, usize) {
             name.push_str(chars.as_str());
         }
     }
-    (name, ink)
+    name
 }
 
-fn models(stats: &OpenCodeStats, l: &Live, k: &Kit) -> El {
+#[derive(Clone, Copy, Default, PartialEq)]
+enum Metric {
+    #[default]
+    Tokens,
+    Steps,
+    Cost,
+}
+
+#[derive(Clone, Copy, Default)]
+pub(crate) struct ModelSort {
+    metric: Metric,
+    ascending: bool,
+}
+
+impl ModelSort {
+    fn header(self, metric: Metric, k: &Kit) -> El {
+        let name = match metric {
+            Metric::Tokens => "Tokens",
+            Metric::Steps => "Steps",
+            Metric::Cost => "Cost",
+        };
+        let active = self.metric == metric;
+        let ascending = active && !self.ascending;
+        let glyph = if self.ascending {
+            &rune_kit::glyphs::CHEVRON_UP
+        } else {
+            &rune_kit::glyphs::CHEVRON_DOWN
+        };
+        ui::inline_action(
+            row()
+                .center_y()
+                .gap(4.)
+                .h(26.)
+                .children(active.then(|| rune::icon(glyph, 12.).color(k.c.icon_muted)))
+                .child(ui::caption(name, k).group_color(k.c.text_base)),
+            k,
+        )
+        .key(format!("stats-sort-{name}"))
+        .label(format!(
+            "Sort by {name}, {}",
+            if ascending { "ascending" } else { "descending" }
+        ))
+        .on_press(move |s: &mut Workspace| {
+            live_mut(s).commands.stats_sort = Self { metric, ascending };
+        })
+    }
+}
+
+fn models(stats: &OpenCodeStats, l: &Live, width: f32, k: &Kit) -> El {
+    let sort = l.commands.stats_sort;
+    let mut usage: Vec<_> = stats.models.iter().collect();
+    usage.sort_by(|a, b| {
+        if sort.metric == Metric::Cost {
+            let unknown = |model: &caelum_protocol::StatsModelUsage| {
+                model.unpriced > 0 && model.unpriced == model.steps
+            };
+            let order = unknown(a).cmp(&unknown(b));
+            if !order.is_eq() {
+                return order;
+            }
+        }
+        let (a, b) = if sort.ascending { (a, b) } else { (b, a) };
+        match sort.metric {
+            Metric::Tokens => token_total(&a.tokens).total_cmp(&token_total(&b.tokens)),
+            Metric::Steps => a.steps.cmp(&b.steps),
+            Metric::Cost => a.cost.total_cmp(&b.cost),
+        }
+    });
+    let wide = width >= 660.;
+    let gap = if wide { 20. } else { 8. };
     let column = |width, value| row().w(width).justify_end().child(value);
     let number = |value: String, color| {
         text(&value)
@@ -521,16 +634,24 @@ fn models(stats: &OpenCodeStats, l: &Live, k: &Kit) -> El {
     let mut models = col().w_full().gap(10.0).child(
         row()
             .w_full()
-            .gap(16.0)
-            .child(heading("Models", k).grow(1.0))
-            .child(column(68.0, ui::caption("Tokens", k)))
-            .child(column(64.0, ui::caption("Steps", k)))
-            .child(column(80.0, ui::caption("Cost", k))),
+            .gap(gap)
+            .center_y()
+            .child(heading("Models", k).w(0.).grow(1.0))
+            .children(wide.then(|| {
+                row()
+                    .w(0.)
+                    .grow(1.)
+                    .justify_end()
+                    .child(ui::caption("Token share", k))
+            }))
+            .child(column(68.0, sort.header(Metric::Tokens, k)))
+            .child(column(64.0, sort.header(Metric::Steps, k)))
+            .child(column(80.0, sort.header(Metric::Cost, k))),
     );
     let total = token_total(&stats.tokens);
-    for model in &stats.models {
+    for model in usage {
         let id = &model.model.id;
-        let (fallback, ink) = model_identity(id);
+        let fallback = model_name(id);
         let name = l
             .app
             .choices
@@ -539,6 +660,7 @@ fn models(stats: &OpenCodeStats, l: &Live, k: &Kit) -> El {
             .find(|m| m.id == *id && m.name != *id && !m.name.is_empty())
             .map_or(fallback.as_str(), |m| m.name.as_str());
         let tokens = token_total(&model.tokens);
+        let share = tokens / total.max(1.);
         let mut provider = match model.model.provider_id.as_str() {
             "openai" => "OpenAI",
             "anthropic" => "Anthropic",
@@ -551,50 +673,60 @@ fn models(stats: &OpenCodeStats, l: &Live, k: &Kit) -> El {
             provider.push_str(" · ");
             provider.push_str(variant);
         }
-        models = models.child(ui::divider(k)).child(
-            row()
-                .w_full()
-                .gap(16.0)
-                .center_y()
-                .child(
-                    col()
-                        .grow(1.0)
-                        .min_w(0.0)
-                        .gap(3.0)
-                        .child(
-                            text(name)
-                                .font(k.ty.ui_medium)
-                                .color(palette_ink(ink, k))
-                                .help(id)
-                                .truncate(),
-                        )
-                        .child(
-                            ui::caption(&provider, k)
-                                .truncate()
-                                .help_when_truncated(provider),
-                        ),
-                )
-                .child(column(
-                    68.0,
-                    col()
-                        .gap(3.)
-                        .child(number(compact(tokens), k.c.text_base))
-                        .children((total > 0.).then(|| {
-                            row()
-                                .justify_end()
-                                .child(ui::metadata(percent(tokens / total), k))
-                        }))
-                        .help(format!("{tokens:.0} tokens")),
-                ))
-                .child(column(
-                    64.0,
-                    number(model.steps.to_string(), k.c.text_muted),
-                ))
-                .child(column(
-                    80.0,
-                    number(cost(model.cost, model.unpriced, model.steps), k.c.text_base),
-                )),
-        );
+        models =
+            models.child(ui::divider(k)).child(
+                row()
+                    .w_full()
+                    .gap(gap)
+                    .center_y()
+                    .child(
+                        col()
+                            .w(0.)
+                            .grow(1.0)
+                            .min_w(0.0)
+                            .gap(3.0)
+                            .child(
+                                text(name)
+                                    .font(k.ty.ui_medium)
+                                    .color(k.c.text_base)
+                                    .help(id)
+                                    .truncate(),
+                            )
+                            .child(
+                                ui::caption(&provider, k)
+                                    .truncate()
+                                    .help_when_truncated(provider),
+                            ),
+                    )
+                    .children(wide.then(|| {
+                        row()
+                            .w(0.)
+                            .grow(1.)
+                            .min_w(0.)
+                            .center_y()
+                            .gap(12.)
+                            .child(meter(share, k))
+                            .child(column(40., ui::metadata(percent(share), k)))
+                    }))
+                    .child(column(
+                        68.0,
+                        col()
+                            .gap(3.)
+                            .child(number(compact(tokens), k.c.text_base))
+                            .children((!wide && total > 0.).then(|| {
+                                row().justify_end().child(ui::metadata(percent(share), k))
+                            }))
+                            .help(format!("{tokens:.0} tokens")),
+                    ))
+                    .child(column(
+                        64.0,
+                        number(model.steps.to_string(), k.c.text_muted),
+                    ))
+                    .child(column(
+                        80.0,
+                        number(cost(model.cost, model.unpriced, model.steps), k.c.text_base),
+                    )),
+            );
     }
     if stats.models.is_empty() {
         models = models.child(ui::caption("No model usage reported in this period.", k));

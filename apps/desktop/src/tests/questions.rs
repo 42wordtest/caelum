@@ -563,6 +563,29 @@ fn native_question_forms_send_scoped_values_and_keep_invalid_answers_editable() 
 }
 
 #[test]
+fn model_statistics_sort_by_cost_in_both_directions() {
+    let mut rt = design_runtime("stats", (1280., 900.));
+    let first_cost = |rt: &Runtime<Workspace>| {
+        rt.elements()
+            .into_iter()
+            .filter(|e| !e.exiting && matches!(e.text.as_deref(), Some("$10.14" | "$4.14")))
+            .min_by(|a, b| a.rect[1].total_cmp(&b.rect[1]))
+            .unwrap()
+            .text
+            .unwrap()
+    };
+    click(&mut rt, "stats-sort-Cost");
+    advance(&mut rt, 0.3);
+    assert_eq!(first_cost(&rt), "$10.14");
+    click(&mut rt, "stats-sort-Cost");
+    advance(&mut rt, 0.3);
+    assert_eq!(first_cost(&rt), "$4.14");
+    click(&mut rt, "stats-sort-Steps");
+    advance(&mut rt, 0.3);
+    assert_eq!(first_cost(&rt), "$10.14");
+}
+
+#[test]
 fn statistics_keyboard_readout_follows_the_displayed_range() {
     let mut rt = design_runtime("stats", (800., 620.));
     rt.update(|s, tx| {
