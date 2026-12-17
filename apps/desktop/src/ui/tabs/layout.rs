@@ -75,7 +75,11 @@ pub(super) fn measure(
         {
             tabs.locked_widths[..count].to_vec()
         } else {
-            widths(labels, selected, room - trailing)
+            widths(
+                labels,
+                selected,
+                viewport.unwrap_or(f32::INFINITY) - trailing,
+            )
         }
     };
     let mut widths = fit(NEW_TAB);
@@ -122,7 +126,8 @@ fn chrome(label: &Label) -> f32 {
     }
 }
 
-fn widths(labels: &[Label], selected: Option<usize>, mut room: f32) -> Vec<f32> {
+fn widths(labels: &[Label], selected: Option<usize>, viewport: f32) -> Vec<f32> {
+    let mut room = viewport - labels.len() as f32 * GAP;
     let mut widths: Vec<_> = labels
         .iter()
         .map(|l| l.text_width + chrome(l) + FADE)
@@ -145,14 +150,14 @@ fn widths(labels: &[Label], selected: Option<usize>, mut room: f32) -> Vec<f32> 
         room -= BADGE;
     }
     if let Some(i) = selected {
-        let count = labels.len() - usize::from(header.is_some());
-        let available = room - (count - 1) as f32 * MIN_WIDTH;
         if labels[i].slot.expanded {
-            // Give long titles first claim on spare room, but keep siblings readable.
-            let cap = (room / count as f32 * 1.6).clamp(180., 300.);
+            // Size the active title before reserving space for siblings. Extra
+            // tabs can scroll without progressively squeezing the selection.
+            let cap = (viewport * 0.5).clamp(152., 520.);
             let title = labels[i].text_width + chrome(&labels[i]);
-            widths[i] = title.max(widths[i]).min(cap).min(available.max(152.));
+            widths[i] = title.max(widths[i]).min(cap);
         } else {
+            let available = room - (labels.len() - 1) as f32 * MIN_WIDTH;
             widths[i] = widths[i].clamp(168., 520.).min(available.max(132.));
         }
         room -= widths[i];

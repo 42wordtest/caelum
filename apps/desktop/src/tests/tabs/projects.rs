@@ -20,6 +20,20 @@ fn dragging_a_collapsed_project_moves_all_its_threads_together() {
 }
 
 #[test]
+fn crowded_group_keeps_the_selected_session_name_readable() {
+    let mut rt = design_runtime("thread-groups", (1100., 800.));
+    rt.update(|s, _| {
+        live_mut(s).app.sessions[1].title = "Rounded project tabs and session names".into();
+        crate::live::select_session(s, 1);
+    });
+    advance(&mut rt, 0.5);
+    let active = tab(&rt, 1).unwrap();
+    assert!(active.rect[2] >= 250., "{active:?}");
+    assert!(active.visible[2] >= active.rect[2] - 1.);
+    assert!(tab(&rt, 2).unwrap().rect[2] >= 100.);
+}
+
+#[test]
 fn project_header_returns_to_recent_thread_and_folds_when_leaving() {
     let mut rt = design_runtime("thread-groups", (1280., 900.));
     let header = "t-project-/projects/caelum";
