@@ -138,6 +138,24 @@ fn titles_regenerate_every_three_successes_and_apply_live_renames() {
 }
 
 #[test]
+fn idle_session_refreshes_after_first_success_then_resumes_normal_cadence() {
+    let mut app = Workspace::default();
+    let index = connected(&mut app, Provider::OpenCode, "/a", "one");
+    app.sessions[index].last_activity = Some(crate::application::presentation::now() - 43_200_000);
+    assert!(app.send(index, "Switch to a new task".into()));
+    assert!(requests(&mut app).is_empty());
+    succeeded(&mut app, index, 1);
+    let pending = requests(&mut app);
+    assert_eq!(pending.len(), 1);
+    app.apply(Event::Completed(pending[0].0, Ok(Reply::Done)));
+    succeeded(&mut app, index, 2);
+    succeeded(&mut app, index, 3);
+    assert!(requests(&mut app).is_empty());
+    succeeded(&mut app, index, 4);
+    assert_eq!(requests(&mut app).len(), 1);
+}
+
+#[test]
 fn titles_count_success_events_once_even_before_admission_or_after_idle() {
     let mut app = Workspace::default();
     let index = connected(&mut app, Provider::OpenCode, "/a", "one");

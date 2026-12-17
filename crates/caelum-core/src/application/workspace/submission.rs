@@ -346,14 +346,19 @@ impl Workspace {
             }
             return false;
         }
-        session.record_activity(crate::application::presentation::now());
+        let now = crate::application::presentation::now();
+        if session.remote_id.is_some() {
+            session
+                .title_state
+                .prompt_started(session.last_activity, now);
+        }
+        session.record_activity(now);
         session.error = None;
         session.options_dirty = false;
         session.revision += 1;
-        session.conversation.begin_turn(
-            prompt.options.agent.clone(),
-            crate::application::presentation::now(),
-        );
+        session
+            .conversation
+            .begin_turn(prompt.options.agent.clone(), now);
         // OpenCode echoes this ID in both inbox delivery and history, even
         // when it resizes or re-encodes an attached image.
         let message_id = (session.scope.provider == Provider::OpenCode && !prompt.provider_command)
