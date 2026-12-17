@@ -108,7 +108,7 @@ pub fn changed(s: &mut Workspace, _: &mut Tx) {
 pub fn send(s: &mut Workspace, tx: &mut Tx) {
     let l = live_mut(s);
     crate::completion::sync_templates(l);
-    if !crate::remote::native::ready(l) {
+    if !crate::remote::native::ready(l) || crate::composer::voice::busy(l) {
         return;
     }
     let trace = l.latency.begin("send_home");
@@ -117,7 +117,9 @@ pub fn send(s: &mut Workspace, tx: &mut Tx) {
         destination_picker(s);
         return;
     }
+    let owner = crate::composer::chrome::Draft::Home(l.app.home.generation());
     if let Some(index) = l.app.send_home() {
+        crate::composer::voice::sent(l, owner);
         l.latency.track(trace, Some(index), false);
         l.home.editor.clear();
         l.home.editor.focused = false;

@@ -259,6 +259,9 @@ impl Workspace {
     }
 
     pub fn send(&mut self, tx: &mut Tx) {
+        if self.live.as_ref().is_some_and(crate::composer::voice::busy) {
+            return;
+        }
         if crate::home::is_home(self) {
             crate::home::send(self, tx);
             return;

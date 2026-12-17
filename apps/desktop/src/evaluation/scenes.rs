@@ -91,6 +91,7 @@ pub(crate) const SCENES: &[Scene] = &[
     }),
     ("composer-options", |s| scene(s, "composer-options")),
     ("composer-empty", |s| scene(s, "composer-empty")),
+    ("composer-voice", crate::composer::voice::scene),
     ("composer-paste", pasted_context),
     ("composer-multiline", |s| scene(s, "composer-multiline")),
     ("composer-queued", |s| scene(s, "composer-queued")),

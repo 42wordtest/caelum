@@ -38,6 +38,7 @@ data = dict(CFBundleName='Caelum', CFBundleDisplayName='Caelum', CFBundleIdentif
             CFBundleVersion=version, CFBundleIconFile='icon.icns', NSHighResolutionCapable=True,
             LSMinimumSystemVersion='13.0', LSApplicationCategoryType='public.app-category.developer-tools',
             NSPrincipalClass='NSApplication', CaelumRevision=revision,
+            NSMicrophoneUsageDescription='Record voice notes to transcribe into prompts on this Mac.',
             CFBundleURLTypes=[dict(CFBundleURLName='Caelum project', CFBundleURLSchemes=['caelum'])])
 (app / 'Contents/Info.plist').write_bytes(plistlib.dumps(data))
 PY

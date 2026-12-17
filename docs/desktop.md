@@ -364,6 +364,17 @@ provider history before resuming because it may have been accepted before a cras
 
 ## Composer context and commands
 
+Choose **Record voice note** beside **+**, allow microphone access, then choose
+**Stop recording**. **Play** lets you hear the recording while you review and
+edit the transcript in the prompt. **Send** or **Queue** uses the draft text;
+the recording stays on this computer, even for a VM session. **Discard voice
+note** removes the recording and its unedited transcript. Sending, discarding
+or switching drafts deletes the temporary recording.
+
+Install [Hex](https://github.com/anomalyco/hex) and set up a local speech model
+first. Caelum uses `hex transcribe` from Hex.app or your `PATH`. On Linux,
+install `alsa-utils` for recording and playback. Notes stop after five minutes.
+
 Use project-file drag/drop, caret-aware `@query` suggestions, or **Add to prompt** in the file
 inspector to attach immutable text snapshots. Each message supports 16 snapshots,
 each capped at 64 KiB; partial snapshots are marked. Selection context retains

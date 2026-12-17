@@ -83,8 +83,11 @@ fn attach(s: &mut Workspace, tx: &mut Tx, draft: &Draft) {
     }
 }
 
-fn template(s: &mut Workspace, draft: &Draft, name: &str) {
-    let l = live_mut(s);
+pub(in crate::composer) fn edit(
+    l: &mut Live,
+    draft: &Draft,
+    change: impl FnOnce(&mut rune::TextEdit),
+) {
     let editor = match draft {
         Draft::Session(i) => &mut l.drafts[*i],
         Draft::Home(_) => &mut l.home.editor,
@@ -95,9 +98,7 @@ fn template(s: &mut Workspace, draft: &Draft, name: &str) {
             e
         }
     };
-    editor.set_caret(0);
-    editor.insert(&format!("/{name} "));
-    editor.set_caret(editor.text.len());
+    change(editor);
     let text = editor.text.clone();
     match draft {
         Draft::Home(_) => l.app.home.draft.text = text,
@@ -114,6 +115,14 @@ fn template(s: &mut Workspace, draft: &Draft, name: &str) {
         }
     }
     l.focus();
+}
+
+fn template(s: &mut Workspace, draft: &Draft, name: &str) {
+    edit(live_mut(s), draft, |editor| {
+        editor.set_caret(0);
+        editor.insert(&format!("/{name} "));
+        editor.set_caret(editor.text.len());
+    });
 }
 
 pub(super) fn items(s: &Workspace, draft: &Draft, kind: Kind) -> Vec<Item> {

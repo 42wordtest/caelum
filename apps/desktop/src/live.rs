@@ -453,13 +453,17 @@ impl Live {
     }
 
     pub fn send_to(&mut self, index: usize, tx: &mut Tx) {
-        if !crate::remote::native::ready(self) || index >= self.drafts.len() {
+        if !crate::remote::native::ready(self)
+            || index >= self.drafts.len()
+            || crate::composer::voice::busy(self)
+        {
             return;
         }
         let trace = self.latency.begin("send");
         self.latency.track(trace, Some(index), false);
         self.schedule();
         if self.app.send(index, self.drafts[index].text.clone()) {
+            crate::composer::voice::sent(self, crate::composer::chrome::Draft::Session(index));
             self.drafts[index].clear();
             self.commands.previous_drafts[index].clear();
             self.drafts[index].focused = true;
