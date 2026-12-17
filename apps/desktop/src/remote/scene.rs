@@ -4,6 +4,13 @@ use caelum_core::remote::*;
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
 pub(crate) fn scene(s: &mut Workspace, name: &str) {
+    if name == "native-auth" {
+        super::native::scene(s, false);
+        let l = live_mut(s);
+        let index = l.app.selected.unwrap();
+        l.app.sessions[index].error = Some("workspace routing discovery unauthorized (401)".into());
+        return;
+    }
     if matches!(name, "native-connected" | "native-offline") {
         super::native::scene(s, name == "native-offline");
         return;

@@ -79,6 +79,46 @@ fn complete(rt: &mut Runtime<Workspace>, r: u64, result: Result<Outcome, String>
 }
 
 #[test]
+fn stop_during_vm_submission_waits_for_the_confirmed_conversation() {
+    let mut rt = fresh();
+    click(&mut rt, "remote-send");
+    let (req, Command::Remote(Operation::Prompt(_, prompt))) =
+        live_mut(&mut rt.state).app.commands().pop().unwrap()
+    else {
+        panic!()
+    };
+    click(&mut rt, "remote-stop");
+    assert!(!element(&rt, "remote-stop").focusable);
+    assert!(live_mut(&mut rt.state).app.commands().is_empty());
+    let run = caelum_core::remote::Run {
+        provider: prompt.provider,
+        conversation: "new-chat".into(),
+        id: "run".into(),
+        prompt: "prompt".into(),
+    };
+    complete(&mut rt, req, Ok(Outcome::Accepted(run.clone())));
+    let commands = live_mut(&mut rt.state).app.commands();
+    assert!(matches!(
+        commands.as_slice(),
+        [
+            (_, Command::Remote(Operation::Interrupt(_, stopped))),
+            (_, Command::Remote(Operation::Follow(_, followed, _)))
+        ] if stopped == &run && followed == &run
+    ));
+}
+
+#[test]
+fn escape_during_rejected_vm_submission_does_not_block_retry() {
+    let mut rt = fresh();
+    click(&mut rt, "remote-send");
+    let (req, _) = live_mut(&mut rt.state).app.commands().pop().unwrap();
+    key(&mut rt, Key::Escape, Mods::default());
+    assert!(!element(&rt, "remote-stop").focusable);
+    complete(&mut rt, req, Ok(Outcome::Rejected("Busy".into())));
+    assert!(live_mut(&mut rt.state).app.send_remote(VM, DRAFT));
+}
+
+#[test]
 fn starring_in_a_different_boat_tab_persists_without_switching_the_thread() {
     let mut rt = fresh();
     click(&mut rt, "vm-model-trigger");

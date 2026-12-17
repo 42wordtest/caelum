@@ -16,6 +16,31 @@ fn failure() -> Event {
 }
 
 #[test]
+fn boat_codex_routing_rejection_offers_recovery_only_on_the_vm() {
+    let mut rt = design_runtime("", (800., 620.));
+    rt.update(|s, _| crate::remote::scene(s, "native-auth"));
+    advance(&mut rt, 0.3);
+    let index = rt.state.live.as_ref().unwrap().app.selected.unwrap();
+    let action = format!("boat-codex-auth-{index}");
+    reveal(&mut rt, &action);
+    assert_eq!(element(&rt, &action).label.as_deref(), Some("Open Boat"));
+    click(&mut rt, &format!("dismiss-session-error-{index}"));
+    assert!(rt.find(&action).is_none());
+    let l = rt.state.live.as_ref().unwrap();
+    assert_eq!(l.drafts[index].text, "Check the tests for this change.");
+
+    let mut rt = live_runtime();
+    rt.update(|s, _| {
+        let session = &mut s.live.as_mut().unwrap().app.sessions[0];
+        session.scope.provider = Provider::Codex;
+        session.error = Some("workspace routing discovery unauthorized (401)".into());
+    });
+    advance(&mut rt, 0.3);
+    assert!(rt.find("session-error-0").is_some());
+    assert!(rt.find("boat-codex-auth-0").is_none());
+}
+
+#[test]
 fn provider_errors_are_readable_copyable_and_dismissible_without_changing_the_draft() {
     for dark in [true, false] {
         let mut rt = live_runtime_size((800.0, 620.0));

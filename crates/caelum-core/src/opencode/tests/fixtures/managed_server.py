@@ -9,6 +9,9 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from urllib.parse import urlsplit, parse_qs
 
 PROJECT = os.getcwd()
+STORE = os.path.dirname(os.path.realpath(__file__))
+if os.path.exists(os.path.join(STORE, "removed-project")):
+    PROJECT = os.path.join(STORE, "caelum-monitor")
 PASSWORD = os.environ.get("OPENCODE_SERVER_PASSWORD") or "fake-secret"
 SESSION = {"id": "ses_fake", "title": "Fake session", "time": {"updated": 123}, "location": {"directory": PROJECT}, "model": {"providerID": "local", "id": "original"}, "agent": "build"}
 INBOX = {}
@@ -205,6 +208,9 @@ class Handler(BaseHTTPRequestHandler):
             self.end_headers()
             return
         assert set(body) == {"archived"} and isinstance(body["archived"], bool)
+        if os.path.exists(os.path.join(STORE, "removed-project")):
+            with open(os.path.join(STORE, "archive-log"), "a") as log:
+                log.write(json.dumps(body["archived"]) + "\n")
         if os.path.exists(os.path.join(PROJECT, "archive-error")):
             self.send_error(500)
             return

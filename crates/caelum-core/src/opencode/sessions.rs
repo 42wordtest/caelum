@@ -462,14 +462,35 @@ impl OpenCodeProvider {
         session_id: &str,
         archived: bool,
     ) -> Result<(), OpenCodeError> {
-        let project = self.project(project_path)?;
-        let server = self.server(&project)?;
-        let session = if archived {
-            self.session(&server, &project, session_id)?
-        } else {
-            self.session_metadata(&server, &project, session_id)?
+        let path = project_path.as_ref();
+        let project = match self.project(path) {
+            Ok(project) => project,
+            Err(OpenCodeError::Project(crate::projects::ProjectError::Resolve {
+                source, ..
+            })) if source.kind() == std::io::ErrorKind::NotFound
+                && path.is_absolute()
+                && self.inner.remote.is_none() =>
+            {
+                return self.with_archive_server(path, |server| {
+                    Self::checked_metadata(server, session_id, |dir| path.as_os_str() == dir)?;
+                    self.archive_on(server, path, session_id, archived)
+                });
+            }
+            Err(error) => return Err(error),
         };
-        if archived && session.is_working {
+        let server = self.server(&project)?;
+        self.session_metadata(&server, &project, session_id)?;
+        self.archive_on(&server, project.path(), session_id, archived)
+    }
+
+    fn archive_on(
+        &self,
+        server: &OpenCodeServer,
+        path: &Path,
+        session_id: &str,
+        archived: bool,
+    ) -> Result<(), OpenCodeError> {
+        if archived && server.active_sessions()?.contains(session_id) {
             return Err(OpenCodeError::Protocol(
                 "stop the running turn before archiving this session".into(),
             ));
@@ -481,11 +502,9 @@ impl OpenCodeProvider {
             Some(json!({ "archived": archived })),
         )?;
         if archived {
-            self.inner.questions.clear(
-                PROVIDER_NAME,
-                &project.path().to_string_lossy(),
-                Some(session_id),
-            );
+            self.inner
+                .questions
+                .clear(PROVIDER_NAME, &path.to_string_lossy(), Some(session_id));
         }
         Ok(())
     }
@@ -559,6 +578,16 @@ impl OpenCodeProvider {
         project: &Project,
         session_id: &str,
     ) -> Result<OpenCodeSession, OpenCodeError> {
+        let session = Self::checked_metadata(server, session_id, |dir| project.matches(dir))?;
+        server.remember_session(&session.id);
+        Ok(session)
+    }
+
+    fn checked_metadata(
+        server: &OpenCodeServer,
+        session_id: &str,
+        matches_directory: impl FnOnce(&str) -> bool,
+    ) -> Result<OpenCodeSession, OpenCodeError> {
         if !valid_session_id(session_id) {
             return Err(OpenCodeError::InvalidSessionId);
         }
@@ -567,7 +596,7 @@ impl OpenCodeProvider {
         let value = response
             .get("data")
             .ok_or_else(|| OpenCodeError::Protocol("session response has no data".into()))?;
-        if !session_directory(value).is_some_and(|directory| project.matches(directory)) {
+        if !session_directory(value).is_some_and(matches_directory) {
             return Err(OpenCodeError::SessionNotInProject);
         }
         let session = session_info(value)
@@ -577,7 +606,6 @@ impl OpenCodeProvider {
                 "session response has a different session ID".into(),
             ));
         }
-        server.remember_session(&session.id);
         Ok(session)
     }
 }
