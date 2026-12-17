@@ -223,6 +223,13 @@ pub(crate) const SCENES: &[Scene] = &[
     ("thread-subagents", |s| scene(s, "thread-subagents")),
     ("thread-catchup", super::feed::catchup),
     ("messages", |s| scene(s, "messages")),
+    ("translucent", |s| {
+        scene(s, "messages");
+        let prefs = &mut crate::live::live_mut(s).app.preferences;
+        for dark in [false, true] {
+            prefs.set_theme_family_for(dark, "translucent");
+        }
+    }),
     ("archive", |s| scene(s, "archive")),
     ("overview", |s| scene(s, "overview")),
     ("overview-empty", |s| scene(s, "overview-empty")),

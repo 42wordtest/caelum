@@ -4,13 +4,14 @@ use super::Preferences;
 use serde::{Deserialize, Deserializer, Serialize, Serializer};
 use serde_json::Value;
 
-pub const FAMILIES: [&str; 6] = [
+pub const FAMILIES: [&str; 7] = [
     "caelum",
     "vercel",
     "linear",
     "catppuccin",
     "nord",
     "tokyo-night",
+    "translucent",
 ];
 pub const ACCENTS: [&str; 7] = ["theme", "violet", "blue", "teal", "green", "amber", "rose"];
 const APPEARANCE_VERSION: u64 = 1;

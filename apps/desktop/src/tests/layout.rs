@@ -160,6 +160,33 @@ fn reopening_the_inspector_does_not_reopen_a_temporary_sidebar() {
 }
 
 #[test]
+fn translucent_theme_covers_the_window_even_with_sidebar_hidden() {
+    let mut rt = design_runtime("messages", (800., 620.));
+    rt.update(|s, _| {
+        let prefs = &mut s.live.as_mut().unwrap().app.preferences;
+        prefs.translucent_sidebar = true;
+        prefs.set_theme_family_for(true, "translucent");
+    });
+    advance(&mut rt, 0.3);
+    for action in ["sidebar-toggle", "settings"] {
+        if action == "settings" {
+            choose_workspace_action(&mut rt, "Settings…");
+        } else {
+            click(&mut rt, action);
+        }
+        advance(&mut rt, 0.4);
+        let draws = rt.system_materials();
+        if cfg!(target_os = "macos") {
+            assert_eq!(draws.len(), 1);
+            let (bounds, _) = draws[0].points(rt.window_scale());
+            assert!((bounds[2] - 800.).abs() < 1. && (bounds[3] - 620.).abs() < 1.);
+        } else {
+            assert!(draws.is_empty());
+        }
+    }
+}
+
+#[test]
 fn translucent_sidebar_follows_the_open_pane_only_on_macos() {
     let mut rt = design_runtime("messages", (800., 620.));
     assert!(rt.system_materials().is_empty());

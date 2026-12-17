@@ -404,7 +404,7 @@ interactions = {
         {"t": 0.8, "key": "floating-approval-deny"},
     ]),
 }
-scenes += ("worktree-create", "shell-output", "shells-many", "messages", "archive", "overview", "overview-empty", "overview-blocked", "overview-long", "overview-stale")
+scenes += ("worktree-create", "shell-output", "shells-many", "messages", "translucent", "archive", "overview", "overview-empty", "overview-blocked", "overview-long", "overview-stale")
 scenes += ("composer-options", "composer-commands", "composer-long-command", "composer-split", "files-tabs", "files-image", "files-binary", "files-browse", "files-search", "tools-collapsed", "merge-ready", "merge-blocked", "merge-pending", "merge-conflicts", "merge-behind", "merge-draft", "merge-merged", "merge-closed")
 scenes += ("terminal", "vercel-solo", "vercel-workspace", "thread-tabs", "thread-catchup", "thread-subagents")
 scenes += ("merge-auto-enabled", "merge-auto-error")
