@@ -44,7 +44,14 @@ pub(super) fn read(
         },
         ..Default::default()
     };
-    let mut groups=db.prepare(&format!("SELECT provider,model,count(*),sum(input_tokens),sum(output_tokens),sum(reasoning_tokens),sum(cached_tokens),sum(cache_write_tokens),coalesce(sum(estimated_cost_usd),0),sum(estimated_cost_usd IS NULL),sum(estimated_tokens) {included} GROUP BY provider,model ORDER BY count(*) DESC,provider,model"))?;
+    let mut groups = db.prepare(&format!(
+        "SELECT provider, model, sum(steps), sum(input_tokens), sum(output_tokens),
+                sum(reasoning_tokens), sum(cached_tokens), sum(cache_write_tokens),
+                coalesce(sum(estimated_cost_usd),0), sum(estimated_cost_usd IS NULL),
+                sum(estimated_tokens), count(*),
+                sum(CASE WHEN estimated_cost_usd IS NULL THEN steps ELSE 0 END)
+         {included} GROUP BY provider,model ORDER BY sum(steps) DESC,provider,model"
+    ))?;
     let mut rows = groups.query(bind)?;
     while let Some(r) = rows.next()? {
         let m = StatsModelUsage {
@@ -64,17 +71,19 @@ pub(super) fn read(
                 },
             },
             cost: r.get(8)?,
-            unpriced: r.get(9)?,
+            unpriced: r.get(12)?,
         };
-        stats.prompts += m.steps;
+        stats.prompts += r.get::<_, u64>(11)?;
         stats.steps += m.steps;
         stats.cost += m.cost;
-        stats.unpriced += m.unpriced;
+        stats.unpriced += r.get::<_, u64>(9)?;
         stats.estimated_turns += r.get::<_, u64>(10)?;
         add_tokens(&mut stats.tokens, &m.tokens);
         stats.models.push(m);
     }
-    let mut days=db.prepare(&format!("SELECT date(timestamp/1000,'unixepoch') AS day,count(*) {included} GROUP BY day ORDER BY day"))?;
+    let mut days = db.prepare(&format!(
+        "SELECT date(timestamp/1000,'unixepoch') AS day,sum(steps) {included} GROUP BY day ORDER BY day"
+    ))?;
     stats.activity = days
         .query_map(bind, |r| {
             Ok(StatsActivity {
@@ -126,6 +135,8 @@ pub(super) fn merge(local: &mut OpenCodeStats, server: OpenCodeStats) {
     local.steps += server.steps;
     local.sessions += server.sessions;
     local.subagents += server.subagents;
+    local.estimated_turns += server.estimated_turns;
+    local.unpriced += server.unpriced;
     local.cost += server.cost;
     add_tokens(&mut local.tokens, &server.tokens);
     local.models.extend(server.models);
