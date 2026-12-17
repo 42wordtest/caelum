@@ -30,12 +30,16 @@ fn project_header_returns_to_recent_thread_and_folds_when_leaving() {
     advance(&mut rt, 0.4);
     assert_eq!(live(&rt.state).app.selected, Some(6));
     assert_eq!(element(&rt, header).expanded, Some(true));
+    assert!(element(&rt, header).rect[2] < 40.);
+    let width = tab(&rt, 0).unwrap().rect[2];
     for index in [0, 1, 2, 6] {
-        let path = tab(&rt, index).unwrap().path;
+        let member = tab(&rt, index).unwrap();
+        assert!((member.rect[2] - width).abs() <= 1.);
+        let path = member.path;
         assert!(
             rt.elements()
                 .iter()
-                .any(|e| e.path.starts_with(&path) && e.key.as_deref() == Some("tab-provider"))
+                .any(|e| e.path.starts_with(&path) && e.key.as_deref() == Some("group-title"))
         );
         assert!(
             !rt.elements()
@@ -70,8 +74,10 @@ fn project_header_returns_to_recent_thread_and_folds_when_leaving() {
     assert!(tab(&rt, 2).is_some());
     close_tab(&mut rt, 1);
     close_tab(&mut rt, 0);
-    assert!(rt.find(header).is_none());
+    assert_eq!(element(&rt, header).expanded, Some(true));
     assert!(tab(&rt, 2).is_some() && tab(&rt, 6).is_some());
+    close_tab(&mut rt, 6);
+    assert!(rt.find(header).is_none());
 }
 
 fn label(rt: &Runtime<Workspace>, index: usize) -> ElementInfo {
@@ -209,12 +215,14 @@ fn project_labels_follow_selection_and_count_only_open_siblings() {
     assert_eq!(tab(&rt, 0).unwrap().label.as_deref(), Some(first));
     assert_eq!(label(&rt, 4).text.as_deref(), Some("website"));
     assert_eq!(
-        label(&rt, 1).text.as_deref(),
+        tab(&rt, 1).unwrap().label.as_deref(),
         Some("Restore the worktree sidebar")
     );
     click(&mut rt, "t-local-4");
     advance(&mut rt, 0.4);
-    assert_eq!(tab(&rt, 0).unwrap().label.as_deref(), Some(first));
+    assert!(tab(&rt, 0).is_none());
+    click(&mut rt, "t-project-/projects/caelum");
+    advance(&mut rt, 0.4);
     close_tab(&mut rt, 1);
     assert_eq!(label(&rt, 0).text.as_deref(), Some("caelum"));
     assert_eq!(live(&rt.state).app.sessions[0].title, first);
