@@ -124,6 +124,14 @@ impl Workspace {
         self.remote.feeds.insert(id.into(), Job::Busy(request));
     }
 
+    pub fn remote_turn_active(&self, id: &str) -> bool {
+        self.remote.saved.checkouts.get(id).is_some_and(|c| {
+            c.thread.turn().run().is_some()
+                || (c.thread.turn() == &Turn::Submitting
+                    && matches!(self.remote.feeds.get(id), Some(Job::Busy(_))))
+        })
+    }
+
     pub fn interrupt_remote(&mut self, id: &str) {
         if self.personal_checkout(id)
             || self.remote.interrupts.contains_key(id)
@@ -134,6 +142,13 @@ impl Workspace {
         let Some(c) = self.remote.saved.checkouts.get(id) else {
             return;
         };
+        if c.thread.turn() == &Turn::Submitting {
+            // Bind the stop to this submission until Boat confirms the exact run.
+            if let Some(Job::Busy(request)) = self.remote.feeds.get(id) {
+                self.remote.interrupts.insert(id.into(), *request);
+            }
+            return;
+        }
         if matches!(c.thread.turn(), Turn::Stopping(_) | Turn::Finishing(_)) {
             return;
         }
@@ -172,6 +187,10 @@ impl Workspace {
             return;
         }
         self.remote.feeds.remove(id);
+        let stop_on_accept = self.remote.interrupts.get(id) == Some(&req);
+        if stop_on_accept {
+            self.remote.interrupts.remove(id);
+        }
         let Some(c) = self.remote.saved.checkouts.get_mut(id) else {
             return;
         };
@@ -188,6 +207,9 @@ impl Workspace {
             }
             Ok(Outcome::Accepted(run)) => {
                 if c.thread.accept_run(run) {
+                    if stop_on_accept {
+                        self.interrupt_remote(id);
+                    }
                     self.follow_remote(id);
                 } else {
                     self.remote.feeds.insert(

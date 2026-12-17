@@ -190,6 +190,46 @@ impl OpenCodeProvider {
             return Ok(server);
         }
 
+        let server = self.start_local(project.path(), alive)?;
+        self.listen(&server, project)?;
+        Ok(server)
+    }
+
+    /// Session metadata lives in OpenCode's store even after a checkout is
+    /// removed. Never start a listener or recreate the directory for this.
+    pub(super) fn with_archive_server(
+        &self,
+        path: &Path,
+        archive: impl FnOnce(&OpenCodeServer) -> Result<(), OpenCodeError>,
+    ) -> Result<(), OpenCodeError> {
+        let slot = self
+            .inner
+            .lock_servers()
+            .as_ref()
+            .ok_or(OpenCodeError::Closed)?
+            .get(path)
+            .cloned();
+        if let Some(server) = slot.and_then(|s| s.current()).or_else(|| {
+            self.inner
+                .service_file
+                .as_deref()
+                .and_then(discover_service)
+        }) {
+            return archive(&server);
+        }
+        // An owned server needs a real cwd. Keep it isolated from other projects.
+        let cwd = tempfile::tempdir().map_err(|e| OpenCodeError::Request(e.to_string()))?;
+        let server = self.start_local(cwd.path(), Arc::new(AtomicBool::new(true)))?;
+        let result = archive(&server);
+        server.close(&self.inner.processes);
+        result
+    }
+
+    fn start_local(
+        &self,
+        cwd: &Path,
+        alive: Arc<AtomicBool>,
+    ) -> Result<Arc<OpenCodeServer>, OpenCodeError> {
         let executable = match self.inner.executable.as_deref() {
             Some(path) if crate::executable::executable(path) => path.to_path_buf(),
             Some(path) => return Err(OpenCodeError::ExecutableNotFound(path.to_path_buf())),
@@ -205,7 +245,7 @@ impl OpenCodeProvider {
         command
             .env("PATH", crate::executable::path(&executable))
             .args(["serve", "--hostname", "127.0.0.1", "--port", &port_string])
-            .current_dir(project.path())
+            .current_dir(cwd)
             .stdin(Stdio::null())
             .stdout(if configured_password.is_some() {
                 Stdio::null()
@@ -248,7 +288,7 @@ impl OpenCodeProvider {
         server.alive = alive;
         let server = Arc::new(server);
 
-        let query = [("directory", project.path().to_string_lossy().into_owned())];
+        let query = [("directory", cwd.to_string_lossy().into_owned())];
         loop {
             if !server.alive.load(Ordering::Acquire) {
                 server.close(&self.inner.processes);
@@ -275,7 +315,6 @@ impl OpenCodeProvider {
             }
         }
 
-        self.listen(&server, project)?;
         Ok(server)
     }
 
