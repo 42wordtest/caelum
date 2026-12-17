@@ -65,7 +65,12 @@ def run(image: Path, backend: str, output: Path, root: Path) -> None:
             for theme in ("light", "dark"):
                 for scene in ("home", "settings"):
                     name = f"{scene}-{theme}"
-                    subprocess.run([str(appdir / "AppRun"), "--design-fixture", "--scene", scene, "--theme", theme, "--size", "1280x1000", "--scale", "1", "--at", "1", "--snap", str(output / f"{name}.png")], env=preview_env, check=True, timeout=60, stdout=log, stderr=log)
+                    # Software rendering shares the runner with the other
+                    # backend and the updater test build.
+                    subprocess.run([str(appdir / "AppRun"), "--design-fixture", "--scene", scene,
+                                    "--theme", theme, "--size", "1280x1000", "--scale", "1",
+                                    "--at", "1", "--snap", str(output / f"{name}.png")],
+                                   env=preview_env, check=True, timeout=150, stdout=log, stderr=log)
                     if (output / f"{name}.png").stat().st_size < 1000:
                         raise RuntimeError("Empty Linux preview")
             trace_environment = {**environment, "RUNE_CPU_FIRST": "off"}

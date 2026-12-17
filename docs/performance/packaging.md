@@ -12,6 +12,22 @@ cold/warm URL handling, hidden-window reopening, draft restoration, quit and
 updater installation/rollback. The release workflow uses this same path on
 native Apple Silicon hosts and retains Cargo build timing reports.
 
+## Release code generation experiment (16 December 2026)
+
+On a Nova Apple Silicon builder at `1cbd3f9d`, the combined desktop and CLI
+release build with thin LTO produced the following results. Each warm build
+cleaned only the four workspace packages. The run order was 1, 16, 16, 1, 1,
+16 codegen units, with the first build of each configuration excluded as warmup.
+
+| Codegen units | Warm builds | Stripped desktop bytes |
+| --- | --- | ---: |
+| 1 | 143 s, 143 s | 73,952,768 |
+| 16 | 88 s, 88 s | 87,333,056 |
+
+Sixteen units saved 55 seconds but increased executable size by 18%. Keep the
+current release profile pending runtime and packaged-size measurements. These
+are compilation times, not end-to-end hosted release timings.
+
 ## Measurement method
 
 Use the same source revision, machine, toolchain, target and release profile.

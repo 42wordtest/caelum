@@ -12,7 +12,8 @@ x11=$!
 dbus-run-session -- python3 scripts/release/smoke_linux_app.py \
   --image "$1" --backend wayland --output "$out/wayland" >"$out/wayland.log" 2>&1 &
 wayland=$!
-xvfb-run -a -n 199 dbus-run-session -- python3 scripts/release/smoke_update.py \
+# Leave CPU capacity for the two software renderers during Cargo compilation.
+CARGO_BUILD_JOBS=2 xvfb-run -a -n 199 dbus-run-session -- python3 scripts/release/smoke_update.py \
   --package "$1" >"$out/update.log" 2>&1 &
 update=$!
 
