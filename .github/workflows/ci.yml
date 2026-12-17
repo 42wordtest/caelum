@@ -1,6 +1,7 @@
 name: CI
 on:
   pull_request:
+  workflow_dispatch:
   workflow_call:
     inputs:
       revision:
@@ -25,38 +26,24 @@ jobs:
   changes:
     name: Detect changed areas
     runs-on: ubuntu-24.04
-    permissions:
-      contents: read
-      pull-requests: read
     outputs:
-      preview: ${{ steps.filter.outputs.preview }}
-      bundle: ${{ steps.filter.outputs.bundle }}
+      docs: ${{ steps.filter.outputs.docs }}
+      package: ${{ steps.filter.outputs.package }}
+      dev_bundle: ${{ steps.filter.outputs.dev_bundle }}
+      previews: ${{ steps.filter.outputs.previews }}
     steps:
-      - uses: dorny/paths-filter@v4
-        id: filter
-        if: ${{ github.event_name == 'pull_request' }}
+      - uses: actions/checkout@v7
+        if: github.event_name == 'pull_request'
         with:
-          filters: |
-            preview:
-              - '.github/workflows/ci.yml'
-              - 'apps/desktop/src/**'
-              - 'apps/desktop/assets/**'
-              - 'apps/desktop/preview/**'
-              - 'apps/desktop/Cargo.toml'
-              - 'Cargo.toml'
-              - 'Cargo.lock'
-              - 'rust-toolchain.toml'
-            bundle:
-              - '.github/workflows/ci.yml'
-              - '.github/workflows/release.yml'
-              - '**/*.rs'
-              - 'Cargo.toml'
-              - '**/Cargo.toml'
-              - 'Cargo.lock'
-              - 'rust-toolchain.toml'
-              - 'apps/desktop/assets/**'
-              - 'apps/desktop/THIRD_PARTY_NOTICES.md'
-              - 'scripts/release/**'
+          fetch-depth: 2
+          persist-credentials: false
+      - name: Select PR checks
+        id: filter
+        if: github.event_name == 'pull_request'
+        run: python3 scripts/dev/ci_scope.py
+      - name: Use full verification for packages
+        if: github.event_name != 'pull_request'
+        run: echo "PR filtering disabled"
 
   rust-structure:
     name: rust-structure
@@ -74,6 +61,8 @@ jobs:
       - run: python3 -m unittest discover -s scripts/structure -p 'test_*.py'
   rust-format:
     name: rust-format
+    needs: changes
+    if: needs.changes.outputs.docs != 'true'
     runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@v7
@@ -86,6 +75,8 @@ jobs:
       - run: cargo fmt --all -- --check
   rust-clippy:
     name: rust-lint
+    needs: changes
+    if: needs.changes.outputs.docs != 'true'
     runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@v7
@@ -98,6 +89,7 @@ jobs:
       - uses: Swatinem/rust-cache@v2
         with:
           shared-key: rust-clippy
+          save-if: ${{ github.ref == 'refs/heads/main' }}
       - run: cargo clippy --locked --timings -p caelum-core -p caelum-protocol -p caelum-cli --all-targets -- -D warnings
       - name: Upload Cargo build timings
         uses: actions/upload-artifact@v7
@@ -109,6 +101,8 @@ jobs:
           retention-days: 14
   spock-specs:
     name: spock-specs
+    needs: changes
+    if: needs.changes.outputs.docs != 'true'
     runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@v7
@@ -121,6 +115,8 @@ jobs:
       - run: make specs
   rust-test:
     name: rust-tests
+    needs: changes
+    if: needs.changes.outputs.docs != 'true'
     runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@v7
@@ -132,6 +128,7 @@ jobs:
       - uses: Swatinem/rust-cache@v2
         with:
           shared-key: rust-test
+          save-if: ${{ github.ref == 'refs/heads/main' }}
       - name: Install Spock for trace validation tests
         run: |
           bash scripts/dev/install_spock.sh "${{ runner.temp }}/spock-bin"
@@ -153,6 +150,7 @@ jobs:
   native-desktop:
     name: native-desktop-tests
     needs: changes
+    if: needs.changes.outputs.docs != 'true'
     runs-on: macos-15
     steps:
       - uses: actions/checkout@v7
@@ -165,16 +163,26 @@ jobs:
       - uses: Swatinem/rust-cache@v2
         with:
           shared-key: native-desktop
+          save-if: ${{ github.ref == 'refs/heads/main' }}
       - run: cargo clippy --locked --timings -p caelum-desktop --all-targets -- -D warnings
       - run: cargo test --locked --timings -p caelum-desktop -- --test-threads=4
       - run: python3 scripts/dev/macos_app.py --build-only
-      - run: python3 apps/desktop/preview/capture.py
-        if: ${{ github.event_name == 'pull_request' && needs.changes.outputs.preview == 'true' }}
+        if: (github.event_name == 'workflow_dispatch' && !inputs.revision) || needs.changes.outputs.dev_bundle == 'true'
+      - name: Capture desktop previews
+        id: capture
+        if: (github.event_name == 'workflow_dispatch' && !inputs.revision) || needs.changes.outputs.previews != ''
+        env:
+          LABELS: ${{ needs.changes.outputs.previews }}
+        run: |
+          args=()
+          for label in $LABELS; do args+=(--only "$label"); done
+          python3 apps/desktop/preview/capture.py "${args[@]}"
       - uses: actions/upload-artifact@v7
-        if: ${{ !cancelled() && github.event_name == 'pull_request' && needs.changes.outputs.preview == 'true' }}
+        if: ${{ !cancelled() && steps.capture.outcome != 'skipped' }}
         with:
           name: native-design-previews
           path: apps/desktop/preview-results/
+          retention-days: 7
           if-no-files-found: error
       - name: Upload Cargo build timings
         uses: actions/upload-artifact@v7
@@ -187,7 +195,7 @@ jobs:
   macos-app:
     name: desktop-bundle-build
     needs: changes
-    if: ${{ github.event_name != 'pull_request' || needs.changes.outputs.bundle == 'true' }}
+    if: github.event_name != 'pull_request' || needs.changes.outputs.package == 'true'
     runs-on: macos-15
     steps:
       - uses: actions/checkout@v7
@@ -199,6 +207,7 @@ jobs:
       - uses: Swatinem/rust-cache@v2
         with:
           shared-key: aarch64-apple-darwin-build
+          save-if: ${{ github.ref == 'refs/heads/main' }}
       - name: Build and verify native app, DMG and CLI archive
         env:
           TARGET: aarch64-apple-darwin
@@ -216,6 +225,7 @@ jobs:
       - uses: actions/upload-artifact@v7
         with:
           name: release-aarch64
+          compression-level: 0
           path: ${{ runner.temp }}/release/*
           if-no-files-found: error
           retention-days: 14
@@ -229,19 +239,25 @@ jobs:
           retention-days: 14
   linux-desktop:
     name: Linux desktop
-    if: ${{ github.event_name == 'pull_request' || inputs.linux_desktop }}
+    needs: changes
+    if: needs.changes.outputs.docs != 'true' && (!inputs.revision || inputs.linux_desktop)
     uses: ./.github/workflows/linux-desktop.yml
     with:
       revision: ${{ inputs.revision || github.sha }}
       release_tag: ${{ inputs.release_tag || '' }}
+      package: ${{ github.event_name != 'pull_request' || needs.changes.outputs.package == 'true' }}
   release-package:
     name: release-package
+    needs: changes
+    if: ${{ !cancelled() }}
     runs-on: ubuntu-24.04
     steps:
+      - name: Require successful change detection
+        if: needs.changes.result != 'success'
+        run: exit 1
       - uses: actions/checkout@v7
         with:
           ref: ${{ inputs.revision || github.sha }}
-      - run: python3 -m unittest discover -s scripts/structure -p 'test_*.py'
       - run: python3 -m unittest discover -s scripts/release -p 'test_*.py'
       - run: python3 -m unittest discover -s scripts/profile -p 'test_*.py'
       - run: python3 -m unittest discover -s scripts/dev -p 'test_*.py'
@@ -250,6 +266,7 @@ jobs:
         run: |
           for script in scripts/release/package_macos_assets.sh \
             scripts/release/package_macos_app.sh scripts/release/macos_libraries.sh \
-            scripts/release/package_linux_assets.sh apps/desktop/assets/linux/AppRun; do
+            scripts/release/package_linux_assets.sh scripts/release/smoke_linux_package.sh \
+            apps/desktop/assets/linux/AppRun; do
             bash -n "$script"
           done

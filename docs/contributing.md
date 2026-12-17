@@ -67,6 +67,14 @@ requests. The release workflow calls it against the exact versioned release
 commit and publishes its verified package artifacts. CodeQL analysis and PR
 labeling have their own workflows.
 
+[PR scope](../scripts/dev/ci_scope.py) compares the merge with its first parent.
+Documentation-only PRs run structure and Python checks. Desktop PRs capture
+common scenes and extra scenes for mapped areas in both themes and window sizes.
+The full catalogue runs nightly or via **Desktop previews** in Actions.
+Packaging runs for workflow, release tooling, manifest, CLI, asset, startup,
+persistence and updater changes. Dispatch **CI** on a branch for all packages
+and previews without publishing a release.
+
 Platform details live in [`ci.yml`](../.github/workflows/ci.yml) and the reusable
 [`linux-desktop.yml`](../.github/workflows/linux-desktop.yml), which CI calls for
 both architectures and which also supports manual dispatch. Ubuntu 22.04
@@ -86,7 +94,7 @@ these seven checks: `rust-tests`, `rust-lint`, `rust-format`,
 `release-package`. Their names remain stable because the ruleset refers to them
 directly.
 
-Update your branch and rerun CI if another PR lands first. Linux checks run on
-every PR but are not required by the current ruleset. Release publication
+Update your branch and rerun CI if another PR lands first. Linux checks
+are not required by the current ruleset. Release publication
 requires the entire reusable CI run to succeed, including Linux tests and
 packaging for tags that ship Linux assets.

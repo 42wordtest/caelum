@@ -21,12 +21,12 @@ and TRAP-cache behaviour. No paths, source files or queries are excluded.
 
 ## Activation
 
-GitHub rejects advanced SARIF uploads while default setup is configured. During
-PR evaluation, leave default setup enabled: it continues to publish
-security results, while this workflow runs the full analysis and saves its SARIF
-as artifacts. Analysis failures still fail the workflow.
+The cached workflow publishes results with `CODEQL_ADVANCED=enabled`.
+GitHub rejects advanced SARIF uploads while default setup is configured.
+Before cutover, both setups scanned `0bdc0c89` with matching rule/result counts:
+Actions 17/0, Python 43/2 and Rust 27/3.
 
-After merging this workflow, switch the repository from default to advanced
+To repeat the switch from default to advanced
 setup, enable publication, then dispatch a full main scan:
 
 ```sh
@@ -44,8 +44,7 @@ cutover. If CodeQL becomes required, use the three `CodeQL cached (actions)`,
 every PR.
 
 To roll back, delete `CODEQL_ADVANCED` and re-enable default setup for Actions,
-Python and Rust with the default suite. This PR does not itself change repository
-scan settings.
+Python and Rust with the default suite.
 
 ## Measurement
 

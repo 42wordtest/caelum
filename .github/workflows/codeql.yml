@@ -47,6 +47,7 @@ jobs:
         if: ${{ matrix.language == 'rust' }}
         with:
           shared-key: codeql-rust-extractor-${{ steps.codeql.outputs.codeql-version }}
+          save-if: ${{ github.ref == 'refs/heads/main' }}
           cache-targets: false
           cache-directories: ${{ runner.temp }}/codeql-cargo-target
       - name: Analyze the complete default query suite

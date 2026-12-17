@@ -4,7 +4,8 @@ PR and main release packaging run the same CI job with the `Swatinem/rust-cache`
 shared key `aarch64-apple-darwin-build`. This preserves the existing namespace,
 so the first PR can restore a main-produced cache. Native development, portable
 tests and Clippy retain separate, explicit shared keys matching their previous
-job IDs. Main's reusable CI produces those caches for subsequent PRs.
+job IDs. Only main writes these caches. PRs restore them without creating
+merge-ref copies that compete for the repository's 10 GB cache allowance.
 
 The action still hashes the runner OS/architecture, Rust environment, manifests
 and dependencies. macOS ARM and Linux architecture caches remain separate. Cargo still
