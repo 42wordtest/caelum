@@ -24,8 +24,14 @@ const KEY_PREFIX: &str = "work-fold-";
 pub(crate) enum Row {
     Entry(Range<usize>),
     Step(Range<usize>),
-    FoldedWork { start: usize, group: Disclosure },
+    // Only folded groups need disclosure data. Keep ordinary rows to three words.
+    FoldedWork {
+        start: usize,
+        group: Box<Disclosure>,
+    },
 }
+
+const _: () = assert!(size_of::<Row>() <= 3 * size_of::<usize>());
 
 impl Row {
     pub(super) fn start(&self) -> usize {
@@ -130,7 +136,10 @@ pub(super) fn fold(
             open_keys,
         };
         let expanded = group.expanded();
-        out.push(Row::FoldedWork { start, group });
+        out.push(Row::FoldedWork {
+            start,
+            group: Box::new(group),
+        });
         if expanded {
             out.extend(rows[run].iter().cloned().map(Row::Step));
         }
