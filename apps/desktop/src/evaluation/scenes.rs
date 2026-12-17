@@ -7,21 +7,18 @@ type Scene = (&'static str, fn(&mut Workspace));
 
 pub(crate) const SCENES: &[Scene] = &[
     ("native-connected", |s| remote::scene(s, "native-connected")),
+    ("native-auth", |s| remote::scene(s, "native-auth")),
     ("native-offline", |s| remote::scene(s, "native-offline")),
     ("remote-creating", |s| remote::scene(s, "remote-creating")),
     ("remote-working", |s| remote::scene(s, "remote-working")),
-    ("remote-trace", |s| crate::remote::scene(s, "remote-trace")),
+    ("remote-trace", |s| remote::scene(s, "remote-trace")),
     ("remote-work", |s| remote::scene(s, "remote-work")),
     ("remote-setup-failed", |s| {
-        crate::remote::scene(s, "remote-setup-failed")
+        remote::scene(s, "remote-setup-failed")
     }),
-    ("remote-stopped", |s| {
-        crate::remote::scene(s, "remote-stopped")
-    }),
+    ("remote-stopped", |s| remote::scene(s, "remote-stopped")),
     ("remote-create", |s| remote::scene(s, "remote-create")),
-    ("remote-handoff", |s| {
-        crate::remote::scene(s, "remote-handoff")
-    }),
+    ("remote-handoff", |s| remote::scene(s, "remote-handoff")),
     ("remote-machine", |s| remote::scene(s, "remote-machine")),
     ("remote-runner", |s| remote::scene(s, "remote-runner")),
     ("remote-login", |s| remote::scene(s, "remote-login")),
@@ -29,17 +26,11 @@ pub(crate) const SCENES: &[Scene] = &[
         remote::scene(s, "remote-login-error")
     }),
     ("remote-model-draft", |s| {
-        crate::remote::scene(s, "remote-model-draft")
+        remote::scene(s, "remote-model-draft")
     }),
-    ("remote-changes", |s| {
-        crate::remote::scene(s, "remote-changes")
-    }),
-    ("remote-picker", |s| {
-        crate::remote::scene(s, "remote-picker")
-    }),
-    ("remote-settings", |s| {
-        crate::remote::scene(s, "remote-settings")
-    }),
+    ("remote-changes", |s| remote::scene(s, "remote-changes")),
+    ("remote-picker", |s| remote::scene(s, "remote-picker")),
+    ("remote-settings", |s| remote::scene(s, "remote-settings")),
     ("ssh-machines", |s| remote::scene(s, "ssh-machines")),
     ("ssh-overview", |s| remote::scene(s, "ssh-overview")),
     ("ssh-project", |s| remote::scene(s, "ssh-project")),
