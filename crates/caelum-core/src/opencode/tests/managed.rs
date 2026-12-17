@@ -2,6 +2,47 @@ use super::*;
 
 #[cfg(unix)]
 #[test]
+fn archive_and_restore_after_restart_without_the_original_directory() {
+    if Command::new("python3").arg("--version").output().is_err() {
+        return;
+    }
+    let directory = TestDirectory::new();
+    let store = directory.0.canonicalize().unwrap();
+    let project = store.join("caelum-monitor");
+    fs::create_dir(&project).unwrap();
+    fs::remove_dir(&project).unwrap();
+    fs::write(store.join("removed-project"), "").unwrap();
+    let executable = store.join("fake-opencode");
+    crate::test_support::write_executable(&executable, include_str!("fixtures/managed_server.py"));
+    let provider = OpenCodeProvider::with_executable(
+        Arc::new(ProcessRegistry::default()),
+        ApprovalBroker::default(),
+        QuestionBroker::default(),
+        executable,
+    );
+
+    assert!(matches!(
+        provider.set_session_archived(store.join("other-missing"), "ses_fake", true),
+        Err(OpenCodeError::SessionNotInProject)
+    ));
+    for archived in [true, false] {
+        provider
+            .set_session_archived(&project, "ses_fake", archived)
+            .unwrap();
+    }
+    assert_eq!(
+        fs::read_to_string(store.join("archive-log")).unwrap(),
+        "true\nfalse\n"
+    );
+    assert!(!project.exists());
+    assert!(provider
+        .session_history(&project, "ses_fake", None)
+        .is_err());
+    provider.shutdown();
+}
+
+#[cfg(unix)]
+#[test]
 fn managed_server_lists_creates_restores_prompts_streams_and_shuts_down() {
     if Command::new("python3").arg("--version").output().is_err() {
         return;
