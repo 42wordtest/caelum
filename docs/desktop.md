@@ -153,7 +153,8 @@ the previous layout.
 [Thread tabs](design/previews/rune-dark-thread-tabs.png) use the same badges
 as the sidebar. The active tab gets priority for its full session title.
 Opening a second conversation in the same project groups its tabs behind
-one project badge. The current project shows equal-width conversation titles.
+one project badge. The active title gets extra space when needed, and the
+remaining conversations share the available width equally.
 Other projects show just their badge, name and activity. Click a project to
 return to its last active open thread, or click the current badge to fold or
 unfold its tabs.

@@ -133,9 +133,9 @@ fn crowded_tabs_reveal_selected_threads_and_switch_by_identity() {
     }
     advance(&mut rt, 0.4);
     let active = tab(&rt, 17).unwrap();
-    assert!((active.rect[2] - tab(&rt, 16).unwrap().rect[2]).abs() <= 1.);
+    assert!(active.rect[2] > tab(&rt, 16).unwrap().rect[2]);
     assert!(
-        active.rect[2] >= 100.0 && active.visible[2] >= active.rect[2] - 1.0,
+        active.rect[2] >= 132.0 && active.visible[2] >= active.rect[2] - 1.0,
         "{active:?}"
     );
     for key in ["thread-tabs-new", "thread-switcher-trigger"] {

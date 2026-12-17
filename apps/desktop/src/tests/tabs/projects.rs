@@ -34,7 +34,9 @@ fn project_header_returns_to_recent_thread_and_folds_when_leaving() {
     let width = tab(&rt, 0).unwrap().rect[2];
     for index in [0, 1, 2, 6] {
         let member = tab(&rt, index).unwrap();
-        assert!((member.rect[2] - width).abs() <= 1.);
+        if index != 6 {
+            assert!((member.rect[2] - width).abs() <= 1.);
+        }
         let path = member.path;
         assert!(
             rt.elements()
@@ -47,6 +49,9 @@ fn project_header_returns_to_recent_thread_and_folds_when_leaving() {
                 .any(|e| e.path.starts_with(&path) && e.key.as_deref() == Some("project-badge"))
         );
     }
+    click(&mut rt, "t-local-0");
+    advance(&mut rt, 0.4);
+    assert!(tab(&rt, 0).unwrap().rect[2] > width);
     click(&mut rt, "t-local-1");
     click(&mut rt, "t-local-3");
     advance(&mut rt, 0.4);

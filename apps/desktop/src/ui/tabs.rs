@@ -480,6 +480,7 @@ fn group_surface(slot: El, member: groups::Slot, k: &Kit) -> El {
     let fill = k.c.layer_02;
     slot.fill(fill)
         .corners([left, right, right, left])
+        .hover_radius(k.radius.md)
         .children((!member.last()).then(|| {
             rune::el()
                 .pin(None, Some(0.), Some(-layout::GAP), Some(0.))

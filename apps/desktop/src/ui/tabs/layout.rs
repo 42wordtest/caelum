@@ -135,25 +135,32 @@ fn widths(labels: &[Label], selected: Option<usize>, mut room: f32) -> Vec<f32> 
             }
         }
     }
-    // One badge and equal title slots. Selection never changes their positions.
-    let fixed = if let Some(header) = labels.iter().position(|l| l.slot.header && l.slot.expanded) {
+    let header = labels.iter().position(|l| l.slot.header && l.slot.expanded);
+    if let Some(header) = header {
         let count = labels[header].slot.len;
         let members = header + 1..header + 1 + count;
         widths[header] = BADGE;
         let longest = widths[members.clone()].iter().copied().fold(132., f32::max);
         widths[members].fill(longest.min(200.));
         room -= BADGE;
-        Some(header)
-    } else if let Some(i) = selected {
-        let available = room - (labels.len() - 1) as f32 * MIN_WIDTH;
-        widths[i] = widths[i].clamp(168., 520.).min(available.max(132.));
+    }
+    if let Some(i) = selected {
+        let count = labels.len() - usize::from(header.is_some());
+        let available = room - (count - 1) as f32 * MIN_WIDTH;
+        if labels[i].slot.expanded {
+            // Give long titles first claim on spare room, but keep siblings readable.
+            let cap = (room / count as f32 * 1.6).clamp(180., 300.);
+            let title = labels[i].text_width + chrome(&labels[i]);
+            widths[i] = title.max(widths[i]).min(cap).min(available.max(152.));
+        } else {
+            widths[i] = widths[i].clamp(168., 520.).min(available.max(132.));
+        }
         room -= widths[i];
-        Some(i)
-    } else {
-        None
-    };
+    }
     // Fit short labels first and share the remaining space among longer ones.
-    let mut rest: Vec<_> = (0..labels.len()).filter(|i| Some(*i) != fixed).collect();
+    let mut rest: Vec<_> = (0..labels.len())
+        .filter(|i| Some(*i) != selected && Some(*i) != header)
+        .collect();
     rest.sort_unstable_by(|&a, &b| widths[a].total_cmp(&widths[b]));
     for (n, &i) in rest.iter().enumerate() {
         let share = room / (rest.len() - n) as f32;
