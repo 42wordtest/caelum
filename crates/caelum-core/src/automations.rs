@@ -12,8 +12,12 @@
 
 mod model;
 mod schedule;
+mod store;
 
 pub use model::{
     AutomationProvider, AutomationSpec, AutomationView, CronError, ExecutionTarget, Policy,
     RunView, Trigger,
 };
+
+#[cfg(test)]
+mod tests;
