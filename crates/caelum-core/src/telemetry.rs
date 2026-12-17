@@ -32,6 +32,7 @@ pub struct Record {
     model: String,
     timestamp: u64,
     duration: u64,
+    steps: u64,
     meter: Meter,
     estimated: bool,
 }
@@ -46,11 +47,11 @@ impl Record {
     }
     fn insert(&self, db: &Connection) -> rusqlite::Result<usize> {
         let m = &self.meter;
-        db.execute("INSERT INTO turns (project_path,provider,session_id,turn_id,model,timestamp,duration_ms,input_tokens,output_tokens,cached_tokens,cache_write_tokens,reasoning_tokens,estimated_cost_usd,estimated_tokens)
-           VALUES (?1,?2,?3,?4,?5,?6,?7,?8,?9,?10,?11,?12,?13,?14)
+        db.execute("INSERT INTO turns (project_path,provider,session_id,turn_id,model,timestamp,duration_ms,input_tokens,output_tokens,cached_tokens,cache_write_tokens,reasoning_tokens,estimated_cost_usd,estimated_tokens,steps)
+           VALUES (?1,?2,?3,?4,?5,?6,?7,?8,?9,?10,?11,?12,?13,?14,?15)
            ON CONFLICT(project_path,provider,session_id,turn_id) DO NOTHING",params![
             self.project,self.provider.name(),self.session,self.turn,self.model,self.timestamp,self.duration,
-            m.input,m.output,m.read,m.write,m.reasoning,m.cost.or_else(|| m.price(&self.model)),self.estimated
+             m.input,m.output,m.read,m.write,m.reasoning,m.cost.or_else(|| m.price(&self.model)),self.estimated,self.steps
         ])
     }
 }
@@ -158,5 +159,16 @@ fn open(path: &Path) -> rusqlite::Result<Connection> {
         ) WITHOUT ROWID;
         CREATE INDEX IF NOT EXISTS turns_by_time ON turns(timestamp);
         CREATE INDEX IF NOT EXISTS turns_by_provider ON turns(provider,timestamp);")?;
+    // Older records only measured turns. Preserve their one-step-per-prompt baseline.
+    if !db
+        .prepare("SELECT * FROM turns LIMIT 0")?
+        .column_names()
+        .any(|name| name == "steps")
+    {
+        db.execute(
+            "ALTER TABLE turns ADD COLUMN steps INTEGER NOT NULL DEFAULT 1",
+            [],
+        )?;
+    }
     Ok(db)
 }
