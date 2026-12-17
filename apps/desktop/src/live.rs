@@ -428,8 +428,7 @@ impl Live {
                 .saved
                 .selected
                 .as_ref()
-                .and_then(|id| self.app.remote.saved.checkouts.get(id))
-                .is_some_and(|c| c.thread.turn().run().is_some());
+                .is_some_and(|id| self.app.remote_turn_active(id));
         }
         crate::split::composer_target(self).is_some_and(|index| self.app.sessions[index].working())
     }

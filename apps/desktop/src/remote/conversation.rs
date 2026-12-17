@@ -394,7 +394,7 @@ pub(super) fn view(
                 .on_press(move |s: &mut Workspace| live_mut(s).app.power_remote(&owner, true))
                 .build(k),
         );
-    } else if c.thread.turn().run().is_some() {
+    } else if l.app.remote_turn_active(id) {
         let a = id.to_owned();
         let stopping = l.app.remote.interrupts.contains_key(id)
             || matches!(c.thread.turn(), Turn::Stopping(_));
