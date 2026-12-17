@@ -268,6 +268,65 @@ fn keyboard_input_dismisses_the_preview_until_the_pointer_moves_to_another_tab()
 }
 
 #[test]
+fn keyboard_switcher_restores_focus_and_exposes_grouped_titles() {
+    for dark in [false, true] {
+        for width in [800., 1280.] {
+            let app = spec();
+            let mut state = crate::evaluation::design();
+            crate::evaluation::scene(&mut state, "thread-groups");
+            // Keep the overflow switcher present even in the wide layout.
+            for i in 0..8 {
+                let l = live_mut(&mut state);
+                let index = l.app.new_session(caelum_core::application::Scope {
+                    provider: l.app.sessions[0].scope.provider,
+                    project: format!("/projects/extra-{i}"),
+                });
+                l.app.sessions[index].title = format!("Background session {i}");
+                l.sync_tabs();
+            }
+            let mut rt = Runtime::new(state, app.view, (width, 800.), Env::new(dark, 1.));
+            rt.poll = app.poll;
+            rt.on_key = app.on_key;
+            rt.set_system_reduced_motion(true);
+            advance(&mut rt, 0.4);
+            let trigger = "thread-switcher-trigger";
+            let selected = live(&rt.state).app.selected;
+            rt.update(|_, tx| tx.focus(trigger, true));
+            advance(&mut rt, 0.2);
+            let button = element(&rt, trigger);
+            assert_eq!(button.label.as_deref(), Some("Open threads"));
+            assert!(button.focused);
+            key(&mut rt, Key::Enter, Mods::default());
+            advance(&mut rt, 0.2);
+            assert_eq!(element(&rt, trigger).expanded, Some(true));
+            key(&mut rt, Key::End, Mods::default());
+            key(&mut rt, Key::Escape, Mods::default());
+            advance(&mut rt, 0.3);
+            assert!(element(&rt, trigger).focused);
+            assert_eq!(element(&rt, trigger).expanded, Some(false));
+            assert_eq!(live(&rt.state).app.selected, selected);
+
+            key(&mut rt, Key::Text(" ".into()), Mods::default());
+            advance(&mut rt, 0.2);
+            key(&mut rt, Key::Home, Mods::default());
+            key(&mut rt, Key::Enter, Mods::default());
+            advance(&mut rt, 0.3);
+            assert_eq!(live(&rt.state).app.selected, Some(0));
+            let header = element(&rt, "t-project-/projects/caelum");
+            assert_eq!(header.expanded, Some(true));
+            let active = tab(&rt, 0).unwrap();
+            assert_eq!(active.role, "tab");
+            assert!(active.item_selected);
+            assert_eq!(
+                active.label.as_deref(),
+                Some("Refine the session workspace")
+            );
+            assert!(active.visible[2] >= active.rect[2] - 1.);
+        }
+    }
+}
+
+#[test]
 fn numbered_shortcuts_and_previous_thread_follow_the_visible_tab_order() {
     let mut rt = design_runtime("thread-tabs", (1512., 950.));
     let cmd = Mods {

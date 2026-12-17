@@ -209,17 +209,13 @@ pub(crate) fn tab_switcher(
                     entries = entries.item(item);
                 }
                 if !entries.0.is_empty() {
-                    show(
-                        s,
-                        Anchor::Tabs { menu, label },
-                        origin.clone(),
-                        entries,
-                        select,
-                    );
+                    let anchor = Anchor::Tabs { menu, label };
+                    show(s, anchor, origin.clone(), entries, select);
                 }
             }
         })
         .build(k)
+        .press_on_return()
         .has_popup(rune::HasPopup::Menu)
         .key(origin)
 }
