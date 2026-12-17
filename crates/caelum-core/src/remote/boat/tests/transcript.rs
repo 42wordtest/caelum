@@ -18,6 +18,25 @@ fn run() -> Run {
     }
 }
 
+#[tokio::test]
+async fn interrupt_rejects_negative_and_cross_conversation_receipts() {
+    use crate::remote::harness::Harness;
+    for (ok, conversation) in [(false, "chat"), (true, "other")] {
+        let (server, boat) = fixture().await;
+        Mock::given(method("POST"))
+            .and(path("/sandboxes/vm-1/interrupt"))
+            .and(query_param("conversation", "chat"))
+            .respond_with(ResponseTemplate::new(200).set_body_json(json!({
+                "ok": ok, "type": "interrupted", "id": "vm-1",
+                "status": "ok", "conversationId": conversation
+            })))
+            .expect(1)
+            .mount(&server)
+            .await;
+        assert!(boat.interrupt(&agent_target(), &run()).await.is_err());
+    }
+}
+
 #[test]
 fn typed_public_summaries_update_independently_of_text_and_never_fall_back_to_private_content() {
     let mut thread = Thread::default();
