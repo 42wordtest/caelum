@@ -12,6 +12,26 @@ const BODY_SIZE: f32 = 15.0;
 /// Includes the 32pt gutters on each side of a full-size reading column.
 pub(crate) const READING_WIDTH: f32 = 720.0;
 
+pub(crate) const PALETTE: [(&str, &str); 12] = [
+    ("#6c56b0", "#a39af6"),
+    ("#216f68", "#72c7bf"),
+    ("#875819", "#e4b56e"),
+    ("#3568b0", "#82b4f4"),
+    ("#a54163", "#e79ab0"),
+    ("#406f36", "#91c788"),
+    ("#a14e24", "#eda477"),
+    ("#236b83", "#78c5df"),
+    ("#93408c", "#da99d4"),
+    ("#657127", "#c0ca7c"),
+    ("#4a58a9", "#9ca8f2"),
+    ("#a84444", "#ee9292"),
+];
+
+pub(crate) fn palette_ink(index: usize, k: &Kit) -> Color {
+    let (light, dark) = PALETTE[index];
+    hex(if k.dark { dark } else { light }).unwrap()
+}
+
 pub fn kit(dark: bool) -> Kit {
     appearance(dark, Preferences::DEFAULT_THEME_FAMILY, "theme")
 }
