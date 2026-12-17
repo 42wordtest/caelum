@@ -614,7 +614,7 @@ fn statistics_keyboard_readout_follows_the_displayed_range() {
                 }));
         }
         stats.steps = 1930;
-        tx.focus("stats-provider-All", true);
+        tx.focus("stats-refresh", true);
     });
     advance(&mut rt, 0.2);
     let readout = |rt: &Runtime<Workspace>| element(rt, "stats-activity-readout").text.unwrap();
@@ -665,7 +665,8 @@ fn codex_side_questions_and_stats_provider_filters_dispatch_expected_commands() 
     key(&mut rt, Key::Enter, Mods::default());
     advance(&mut rt, 0.25);
     let _ = rt.state.live.as_mut().unwrap().app.commands();
-    click(&mut rt, "stats-provider-Codex");
+    click(&mut rt, "stats-provider-trigger");
+    click(&mut rt, "option1");
     assert!(
         rt.state
             .live
@@ -676,7 +677,8 @@ fn codex_side_questions_and_stats_provider_filters_dispatch_expected_commands() 
             .iter()
             .any(|(_, c)| matches!(c, Command::Task(Task::Stats { filter, .. }) if filter.provider == Some(StatsProvider::Codex)))
     );
-    click(&mut rt, "stats-provider-Boat");
+    click(&mut rt, "stats-provider-trigger");
+    click(&mut rt, "option4");
     assert!(
         rt.state
             .live

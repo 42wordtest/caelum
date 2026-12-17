@@ -11,7 +11,29 @@ use caelum_protocol::{OpenCodeStats, OpenCodeStatsFilter, StatsProvider, StatsTo
 use rune::{El, col, row, text};
 use rune_kit::Kit;
 
+#[derive(Clone, Copy, PartialEq)]
+pub(crate) enum FilterMenu {
+    Provider,
+    Project,
+}
+
+impl FilterMenu {
+    pub(crate) fn trigger(self) -> &'static str {
+        match self {
+            Self::Provider => "stats-provider-trigger",
+            Self::Project => "stats-project-trigger",
+        }
+    }
+}
+
+fn close_menu(s: &mut Workspace) {
+    let c = &mut live_mut(s).commands;
+    c.stats_menu = None;
+    c.stats_search.focused = false;
+}
+
 pub(crate) fn open(s: &mut Workspace) {
+    close_menu(s);
     let l = live_mut(s);
     let local = l
         .app
@@ -41,7 +63,6 @@ pub(crate) fn open(s: &mut Workspace) {
                 .map(caelum_core::remote::native::project_key)
         });
     l.commands.stats_anchor = caelum_core::application::presentation::now();
-    l.commands.stats_projects_open = false;
     l.commands.stats_search.clear();
     crate::panels::open_page(l, Screen::Stats);
     refresh_stats(s);
@@ -88,6 +109,35 @@ pub(crate) fn view(s: &Workspace, k: &Kit, layers: &mut Vec<El>) -> El {
                 }),
         );
     }
+    let providers = [
+        StatsProvider::Codex,
+        StatsProvider::OpenCode,
+        StatsProvider::Antigravity,
+        StatsProvider::Boat,
+    ];
+    let names: Vec<_> = std::iter::once("All providers")
+        .chain(providers.map(StatsProvider::name))
+        .collect();
+    let provider = crate::select::Select::new("stats-provider", &names)
+        .current(Some(
+            l.commands
+                .stats_provider
+                .map_or("All providers", StatsProvider::name),
+        ))
+        .label("Statistics provider")
+        .appearance(rune_kit::SelectAppearance::Field)
+        .width(144.)
+        .open(l.commands.stats_menu == Some(FilterMenu::Provider))
+        .on_toggle(|s: &mut Workspace| {
+            live_mut(s).commands.stats_menu = Some(FilterMenu::Provider);
+        })
+        .on_close(close_menu)
+        .on_choose(move |s: &mut Workspace, value, _| {
+            live_mut(s).commands.stats_provider = providers.into_iter().find(|p| p.name() == value);
+            close_menu(s);
+            refresh_stats(s);
+        })
+        .build(k, layers);
     let project_name = checkout
         .and_then(|c| {
             c.stats_projects
@@ -125,9 +175,11 @@ pub(crate) fn view(s: &Workspace, k: &Kit, layers: &mut Vec<El>) -> El {
         .iter()
         .find(|p| p.1 == l.commands.stats_project)
         .map(|p| p.0.as_str());
-    let projects = row()
+    let scope = row()
         .center_y()
         .gap(8.)
+        .flex_wrap()
+        .child(provider)
         .child(
             crate::select::Select::new("stats-project", &options)
                 .current(current)
@@ -135,25 +187,21 @@ pub(crate) fn view(s: &Workspace, k: &Kit, layers: &mut Vec<El>) -> El {
                 .label("Statistics project")
                 .appearance(rune_kit::SelectAppearance::Field)
                 .width(180.0)
-                .open(l.commands.stats_projects_open)
+                .open(l.commands.stats_menu == Some(FilterMenu::Project))
                 .on_toggle(|s: &mut Workspace| {
                     let c = &mut live_mut(s).commands;
-                    c.stats_projects_open = !c.stats_projects_open;
+                    c.stats_menu = Some(FilterMenu::Project);
                     c.stats_search.clear();
-                    c.stats_search.focused = c.stats_projects_open;
+                    c.stats_search.focused = true;
                 })
-                .on_close(|s: &mut Workspace| {
-                    live_mut(s).commands.stats_projects_open = false;
-                    live_mut(s).commands.stats_search.focused = false;
-                })
+                .on_close(close_menu)
                 .on_choose(move |s: &mut Workspace, value, _| {
                     let c = &mut live_mut(s).commands;
                     c.stats_project = projects
                         .iter()
                         .find(|p| p.0 == value)
                         .and_then(|p| p.1.clone());
-                    c.stats_projects_open = false;
-                    c.stats_search.focused = false;
+                    close_menu(s);
                     refresh_stats(s);
                 })
                 .search(
@@ -169,47 +217,19 @@ pub(crate) fn view(s: &Workspace, k: &Kit, layers: &mut Vec<El>) -> El {
                 )
                 .build(k, layers),
         )
-        .child(service_refresh(s, k, task.clone()));
-    let mut providers = ui::segmented_track()
-        .label("Statistics provider")
-        .flex_wrap();
-    for choice in [
-        None,
-        Some(StatsProvider::Codex),
-        Some(StatsProvider::OpenCode),
-        Some(StatsProvider::Antigravity),
-        Some(StatsProvider::Boat),
-    ] {
-        let name = choice.map_or("All", StatsProvider::name);
-        providers = providers.child(
-            ui::segment(name, l.commands.stats_provider == choice, k)
-                .key(format!("stats-provider-{name}"))
-                .on_press(move |s: &mut Workspace| {
-                    live_mut(s).commands.stats_provider = choice;
-                    refresh_stats(s);
-                }),
-        );
-    }
-    let filters = row().w_full().center_y().flex_wrap().gap(12.).child(track);
-    // Move the provider track as a unit rather than stranding its last
-    // option on a second line at compact widths.
+        .child(service_refresh(s, k, task.clone()).key("stats-refresh"));
+    let filters = row()
+        .w_full()
+        .center_y()
+        .justify_between()
+        .flex_wrap()
+        .gap(8.)
+        .child(track)
+        .child(scope);
     let [_, _, width, height] = rune::memo::window_layout("command-results")
         .or_else(|| rune::memo::window_layout("main-pane"))
         .unwrap_or([0., 0., l.window_width.get(), 900.]);
     let spacing = if height < 680. { 14. } else { 20. };
-    let filters = if width >= 960. {
-        filters
-            .child(rune::el().w(1.).h(16.).fill(k.c.border_base))
-            .child(providers)
-            .child(rune::el().grow(1.))
-            .child(projects)
-    } else {
-        col()
-            .w_full()
-            .gap(4.)
-            .child(filters.child(rune::el().grow(1.)).child(projects))
-            .child(providers)
-    };
     let mut body = col()
         .w_full()
         .max_w(1040.0)

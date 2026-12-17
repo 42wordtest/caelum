@@ -74,11 +74,13 @@ pub(super) fn on_key(s: &mut Workspace, ev: &KeyEvent, tx: &mut Tx) -> bool {
         && l.panels.route_id().is_some()
     {
         if ev.key == Key::Escape {
-            if l.panels.overlay() == Some(panels::Screen::Stats) && l.commands.stats_projects_open {
+            if l.panels.overlay() == Some(panels::Screen::Stats)
+                && let Some(menu) = l.commands.stats_menu
+            {
                 let c = &mut live::live_mut(s).commands;
-                c.stats_projects_open = false;
+                c.stats_menu = None;
                 c.stats_search.focused = false;
-                tx.focus_when_shown("stats-project-trigger", true);
+                tx.focus_when_shown(menu.trigger(), true);
                 return true;
             }
             if l.panels.overlay() != Some(panels::Screen::Timeline)
