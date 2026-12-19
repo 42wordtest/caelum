@@ -586,17 +586,17 @@ EXPECTATIONS = {
         texts=("caelum · build-box · Codex", "/home/dev/.caelum/worktrees/ssh-"),
     ),
     "approval-floating": Expect(
-        (("alertdialog", "Approval needed"), ("button", "Approve"), ("button", "Deny"))
+        (("alertdialog", "Approval needed"), ("button", "Allow once"), ("button", "Deny"))
     ),
     "approval-floating-approve": Expect(
-        (("alertdialog", "Approval needed"), ("button", "Approve"), ("button", "Deny")),
+        (("alertdialog", "Approval needed"), ("button", "Allow once"), ("button", "Deny")),
         texts=("cargo clippy -p rune --lib -- -D warnings",),
     ),
     "approval-floating-decided": Expect(
         (
             ("region", "Overview"),
             ("alertdialog", "Approval needed"),
-            ("button", "Approve"),
+            ("button", "Allow once"),
             ("button", "Deny"),
         ),
         texts=(
