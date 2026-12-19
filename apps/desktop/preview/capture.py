@@ -81,6 +81,8 @@ interactions = {
     "checkpoint-restore": ("checkpoints", [{"t": 0.25, "key": "checkpoint-restore"}]),
     "handoff-review": ("handoff", [{"t": 0.25, "key": "handoff-generate"}]),
     "context-usage-details": ("messages", [{"t": 0.25, "key": "context-usage"}]),
+    "session-cost": ("session-cost", [{"t": 0.25, "key": "context-usage"}]),
+    "context-limit": ("session-cost", []),
     "vm-tool-output": ("remote-trace", []),
     "vm-work": ("remote-work", []),
     "vm-work-expanded": ("remote-work", [{"t": 0.25, "key": "vm-work-checkout-example-summary"}, {"t": 0.5, "type": "move", "x": 0, "y": 0}]),

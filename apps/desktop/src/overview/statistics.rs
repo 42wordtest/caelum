@@ -762,7 +762,7 @@ fn token_total(tokens: &StatsTokens) -> f64 {
 }
 
 fn cost(usd: f64, unknown: u64, count: u64) -> String {
-    if unknown > 0 && unknown == count {
+    if unknown > 0 && unknown == count && usd == 0. {
         "—".into()
     } else if unknown > 0 {
         format!("${usd:.2}+")
