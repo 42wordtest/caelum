@@ -1,6 +1,30 @@
 use super::*;
 
 #[test]
+fn background_submission_keeps_selection_draft_and_failed_work_separate() {
+    let mut app = Workspace::default();
+    let scope = scope(Provider::OpenCode, "/project");
+    let selected = app.new_session(scope.clone());
+    let target = app.new_background_session(scope);
+    app.sessions[target].draft = "unfinished".into();
+    app.send_background(target, "/literal".into()).unwrap();
+    let request = app
+        .commands()
+        .into_iter()
+        .find_map(|(id, cmd)| matches!(cmd, Command::Start(..)).then_some(id))
+        .unwrap();
+    app.send_background(target, "next".into()).unwrap();
+    app.apply(Event::Completed(request, Err("offline".into())));
+    assert_eq!(app.selected, Some(selected));
+    let session = &app.sessions[target];
+    assert_eq!(session.draft, "unfinished");
+    assert!(session.failed_prompt.is_none());
+    assert_eq!(session.queue[0].text, "/literal");
+    assert_eq!(session.queue[1].text, "next");
+    assert!(app.send_background(target, "blocked".into()).is_err());
+}
+
+#[test]
 fn submission_trace_conforms_to_spock_spec() {
     use std::io::Write;
     use std::process::{Command as Process, Stdio};
