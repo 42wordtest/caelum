@@ -1,12 +1,15 @@
-use super::form::{Editor, Menu, TriggerKind};
+use super::{
+    controls,
+    form::{Editor, Menu},
+    templates,
+};
 use crate::{
     Workspace,
     live::{live, live_mut},
     select::Select,
-    ui,
 };
-use rune::{El, col, row};
-use rune_kit::{Kit, SelectAppearance};
+use rune::{El, FileDialogOptions, Tx, row};
+use rune_kit::Kit;
 
 pub(super) fn project_name(path: &str) -> &str {
     std::path::Path::new(path)
@@ -15,18 +18,38 @@ pub(super) fn project_name(path: &str) -> &str {
         .unwrap_or(path)
 }
 
-fn select(s: &Workspace, menu: Menu, values: &[String], current: Option<&str>) -> Select {
+pub(super) fn select(
+    s: &Workspace,
+    menu: Menu,
+    values: &[impl AsRef<str>],
+    current: Option<&str>,
+) -> Select {
     let (key, label) = match menu {
         Menu::Project => ("automation-project", "Project"),
         Menu::Definition => ("automation-definition", "Automation"),
         Menu::Status => ("automation-status", "Status"),
         Menu::Template => ("automation-template", "Template"),
-        _ => unreachable!(),
+        Menu::Trigger => ("automation-trigger", "Trigger"),
+        Menu::Repeat => ("automation-repeat", "Repeat"),
+        Menu::Target => ("automation-target", "Execution target"),
+        Menu::Provider => ("automation-provider", "Provider"),
+        Menu::Policy => ("automation-policy", "Permission"),
+    };
+    let state = &live(s).automations;
+    let face = match menu {
+        Menu::Project if state.editor.is_none() => {
+            controls::Picker::Filter(state.project_filter.is_some())
+        }
+        Menu::Definition => controls::Picker::Filter(state.definition_filter.is_some()),
+        Menu::Status => controls::Picker::Filter(state.status.is_some()),
+        _ => controls::Picker::Field,
     };
     Select::new(key, values)
+        .compact_menu()
+        .trigger_with(move |k, value, open| face.render(value, open, k))
         .label(label)
         .current(current)
-        .open(live(s).automations.menu == Some(menu))
+        .open(state.menu == Some(menu))
         .on_toggle(move |s: &mut Workspace| {
             let state = &mut live_mut(s).automations;
             state.menu = (state.menu != Some(menu)).then_some(menu);
@@ -34,7 +57,35 @@ fn select(s: &Workspace, menu: Menu, values: &[String], current: Option<&str>) -
         .on_close(|s: &mut Workspace| live_mut(s).automations.menu = None)
 }
 
+fn choose_folder(s: &mut Workspace, tx: &mut Tx) {
+    let generation = live(s).automations.draft_generation;
+    tx.open_folder(
+        FileDialogOptions {
+            title: "Choose a project for this automation".into(),
+            ..Default::default()
+        },
+        move |s: &mut Workspace, result, _| {
+            if !super::active(s) {
+                return;
+            }
+            let a = &mut live_mut(s).automations;
+            if a.draft_generation != generation || a.editor.is_none() {
+                return;
+            }
+            match result {
+                Ok(Some(path)) => {
+                    a.project = Some(path.to_string_lossy().into_owned());
+                    a.form_error = None;
+                }
+                Ok(None) => {}
+                Err(error) => a.form_error = Some(error.to_string()),
+            }
+        },
+    );
+}
+
 fn project(s: &Workspace, k: &Kit, layers: &mut Vec<El>, editing: bool) -> El {
+    const BROWSE: &str = "Choose folder…";
     let l = live(s);
     let state = &l.automations;
     let mut paths: Vec<_> = l
@@ -49,39 +100,50 @@ fn project(s: &Workspace, k: &Kit, layers: &mut Vec<El>, editing: bool) -> El {
     paths.sort();
     paths.dedup();
     let current = if editing {
+        paths.push(BROWSE.into());
         state.project.as_deref()
     } else {
         paths.insert(0, "All projects".into());
         Some(state.project_filter.as_deref().unwrap_or("All projects"))
     };
-    let mut field =
-        select(s, Menu::Project, &paths, current).width(if editing { 280. } else { 140. });
+    let mut field = select(s, Menu::Project, &paths, current);
     if editing {
-        field = field
-            .appearance(SelectAppearance::Field)
-            .disabled(state.editor.as_ref().is_some_and(|e| e.id.is_some()));
-    } else if let Some(path) = current {
+        field = field.placeholder("Select project");
+    }
+    if let Some(path) = current {
         field = field.display(project_name(path));
     }
-    field
-        .on_choose(move |s: &mut Workspace, value, _| {
+    let field = field
+        .on_choose(move |s: &mut Workspace, value, tx| {
             let state = &mut live_mut(s).automations;
-            if editing {
+            state.menu = None;
+            if editing && value == BROWSE {
+                choose_folder(s, tx);
+            } else if editing {
+                state.draft_generation += 1;
                 state.project = Some(value.into());
+                state.form_error = None;
             } else {
                 state.project_filter = (value != "All projects").then(|| value.into());
                 state.definition_filter = None;
+                state.pending_delete = None;
+                state.expanded_run = None;
             }
-            state.menu = None;
         })
-        .build(k, layers)
+        .build(k, layers);
+    if editing {
+        field
+    } else {
+        field.max_w(156.).min_w(0.).shrink()
+    }
 }
 
 pub(super) fn filters(s: &Workspace, k: &Kit, layers: &mut Vec<El>) -> El {
     let state = &live(s).automations;
     let bar = row()
-        .w_full()
-        .gap(4.)
+        .min_w(0.)
+        .shrink()
+        .gap(6.)
         .center_y()
         .child(project(s, k, layers, false));
     if !state.inbox {
@@ -106,8 +168,15 @@ pub(super) fn filters(s: &Workspace, k: &Kit, layers: &mut Vec<El>) -> El {
         .iter()
         .find(|(_, id)| id == &state.definition_filter)
         .map(|(name, _)| name.as_str());
-    let definitions = select(s, Menu::Definition, &names, current)
-        .width(150.)
+    let mut definitions = select(s, Menu::Definition, &names, current);
+    if let Some(d) = state
+        .definition_filter
+        .as_deref()
+        .and_then(|id| state.definition(id))
+    {
+        definitions = definitions.display(&d.spec.name);
+    }
+    let definitions = definitions
         .on_choose(move |s: &mut Workspace, v, _| {
             let a = &mut live_mut(s).automations;
             a.definition_filter = items
@@ -115,8 +184,11 @@ pub(super) fn filters(s: &Workspace, k: &Kit, layers: &mut Vec<El>) -> El {
                 .find(|(name, _)| name == v)
                 .and_then(|(_, id)| id.clone());
             a.menu = None;
+            a.expanded_run = None;
         })
-        .build(k, layers);
+        .build(k, layers)
+        .min_w(0.)
+        .shrink();
     let statuses = [
         "All results",
         "Unread",
@@ -126,104 +198,50 @@ pub(super) fn filters(s: &Workspace, k: &Kit, layers: &mut Vec<El>) -> El {
         "Succeeded",
         "Cancelled",
         "Archived",
-    ]
-    .map(String::from);
+    ];
     let status = select(
         s,
         Menu::Status,
         &statuses,
         Some(state.status.as_deref().unwrap_or("All results")),
     )
-    .width(114.)
     .on_choose(|s: &mut Workspace, v, _| {
         let a = &mut live_mut(s).automations;
         a.status = (v != "All results").then(|| v.into());
+        a.expanded_run = None;
         a.menu = None;
     })
     .build(k, layers);
     bar.child(definitions).child(status)
 }
 
-const TEMPLATES: [(&str, &str, TriggerKind, &str); 7] = [
-    ("Custom", "", TriggerKind::Manual, ""),
-    (
-        "Morning briefing",
-        "Summarize recent commits, outstanding reviews and failing checks. Prioritize what needs attention.",
-        TriggerKind::Cron,
-        "0 9 * * 1-5",
-    ),
-    (
-        "Fix failing CI",
-        "Investigate the failed check in {{event}}. Fix the cause and run focused tests.",
-        TriggerKind::CheckFailure,
-        "",
-    ),
-    (
-        "Address review comments",
-        "Review {{event}} and make the necessary changes. Summarize the changes and any open questions.",
-        TriggerKind::ReviewComment,
-        "",
-    ),
-    (
-        "Triage issues",
-        "Triage {{event}}. Identify likely causes, related code and next steps.",
-        TriggerKind::IssueLabeled,
-        "needs-triage",
-    ),
-    (
-        "Dependency audit",
-        "Review dependency updates and known security advisories. Summarize actionable findings.",
-        TriggerKind::Cron,
-        "0 8 * * 1",
-    ),
-    (
-        "Update documentation",
-        "Check recent changes for outdated examples and update the documentation.",
-        TriggerKind::Cron,
-        "0 9 * * 5",
-    ),
-];
-
 pub(super) fn fields(s: &Workspace, k: &Kit, layers: &mut Vec<El>, editor: &Editor) -> El {
-    let body = col()
-        .w_full()
-        .gap(5.)
-        .child(ui::caption("Project", k))
-        .child(project(s, k, layers, true));
     if editor.id.is_some() {
-        return body;
+        let path = live(s).automations.project.as_deref().unwrap_or_default();
+        return crate::ui::caption(path, k)
+            .truncate()
+            .help_when_truncated(path)
+            .label("Project")
+            .a11y_value(path);
     }
-    let names = TEMPLATES.map(|t| t.0.to_owned());
+    let body = row().w_full().gap(12.).child(super::editor::field(
+        "Project",
+        project(s, k, layers, true),
+        k,
+    ));
+    let names = templates::ALL.map(|t| t.name);
     let template = select(s, Menu::Template, &names, Some(editor.template))
-        .width(280.)
-        .appearance(SelectAppearance::Field)
         .on_choose(|s: &mut Workspace, value, _| {
             let a = &mut live_mut(s).automations;
             a.menu = None;
-            let Some((name, prompt, trigger, arg)) = TEMPLATES.into_iter().find(|t| t.0 == value)
-            else {
-                return;
-            };
-            let mut e = Editor::new();
-            e.template = name;
-            if name != "Custom" {
-                e.name.replace_text(name);
+            if let Some(e) = &mut a.editor
+                && e.template != value
+                && let Some(t) = templates::ALL.iter().find(|t| t.name == value)
+            {
+                t.apply(e);
+                a.form_error = None;
             }
-            e.prompt.replace_text(prompt);
-            e.select_trigger(trigger);
-            match trigger {
-                TriggerKind::Cron => e.cron.replace_text(arg),
-                TriggerKind::IssueLabeled => e.label.replace_text(arg),
-                _ => (),
-            }
-            if matches!(
-                name,
-                "Fix failing CI" | "Address review comments" | "Update documentation"
-            ) {
-                e.policy = super::form::PolicyChoice::WorktreeWrite;
-            }
-            a.editor = Some(e);
         })
         .build(k, layers);
-    body.child(ui::caption("Template", k)).child(template)
+    body.child(super::editor::field("Template", template, k))
 }

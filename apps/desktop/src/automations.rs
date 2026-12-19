@@ -1,9 +1,13 @@
 //! Project-scoped automation definitions and run history.
 mod choices;
+mod controls;
 mod editor;
 mod fixture;
 mod form;
 mod format;
+mod inbox;
+mod schedule;
+mod templates;
 #[cfg(test)]
 mod tests;
 mod view;
@@ -19,7 +23,7 @@ use caelum_core::{
         AutomationProvider, AutomationService, AutomationView, ExecutionTarget, RunView,
     },
 };
-use rune::{Icon, Waker};
+use rune::{Icon, Key, KeyEvent, Tx, Waker};
 use rune_kit::Kit;
 
 use crate::{
@@ -49,6 +53,8 @@ pub struct State {
     pub project_filter: Option<String>,
     pub definition_filter: Option<String>,
     pub status: Option<String>,
+    expanded_run: Option<String>,
+    draft_generation: u64,
     pub(crate) artifact_root: Option<std::path::PathBuf>,
     pub(crate) fixture: bool,
     service: Option<AutomationService>,
@@ -76,6 +82,22 @@ impl State {
             .iter()
             .find(|definition| definition.id == id)
     }
+
+    fn reconcile_selection(&mut self) {
+        if let Some(id) = &self.definition_filter
+            && self.definition(id).is_none()
+        {
+            self.definition_filter = None;
+        }
+        if let Some(id) = &self.expanded_run
+            && !self
+                .runs
+                .iter()
+                .any(|r| &r.id == id && inbox::matches_status(r, self.status.as_deref()))
+        {
+            self.expanded_run = None;
+        }
+    }
 }
 
 pub(crate) fn sync(l: &mut Live) -> bool {
@@ -87,6 +109,7 @@ pub(crate) fn sync(l: &mut Live) -> bool {
         return false;
     }
     (l.automations.definitions, l.automations.runs) = service.snapshot();
+    l.automations.reconcile_selection();
     l.automations.error = service.error();
     l.automations.revision = revision;
     true
@@ -136,6 +159,7 @@ pub fn open_active(s: &mut Workspace) {
     l.automations.project_filter = None;
     l.automations.definition_filter = None;
     l.automations.status = None;
+    l.automations.expanded_run = None;
     l.refresh_installed_providers();
     l.schedule();
 }
@@ -147,17 +171,25 @@ pub fn mark(s: &mut Workspace, id: &str, read: bool, archived: bool) {
     } else if let Some(run) = state.runs.iter_mut().find(|r| r.id == id && r.terminal) {
         run.read = read;
         run.archived = archived;
+        state.reconcile_selection();
     }
 }
 
 pub fn new(s: &mut Workspace) {
     let l = live_mut(s);
+    l.automations.draft_generation += 1;
     l.automations.project = l
         .automations
         .project_filter
         .clone()
         .or_else(|| active_root(l))
-        .or_else(|| l.app.projects.first().map(|p| p.path.clone()));
+        .or_else(|| {
+            l.app
+                .projects
+                .iter()
+                .find(|p| l.app.project_is_open(&p.path))
+                .map(|p| p.path.clone())
+        });
     l.automations.form_error = None;
     l.automations.menu = None;
     l.automations.pending_delete = None;
@@ -169,6 +201,7 @@ pub fn edit(s: &mut Workspace, id: &str) {
     let Some(definition) = l.automations.definition(id).cloned() else {
         return;
     };
+    l.automations.draft_generation += 1;
     l.automations.form_error = None;
     l.automations.menu = None;
     l.automations.pending_delete = None;
@@ -177,48 +210,93 @@ pub fn edit(s: &mut Workspace, id: &str) {
     l.automations.editor = Some(form::Editor::from_view(&definition));
 }
 
-pub fn cancel_editor(s: &mut Workspace) {
+fn on_key(s: &mut Workspace, event: &KeyEvent, tx: &mut Tx) -> bool {
+    let state = &live(s).automations;
+    if state.menu.is_some() {
+        return false;
+    }
+    if state.editor.is_some() && event.is_command('s') && !event.mods.shift && !event.mods.alt {
+        if !tx.key_repeat() {
+            save(s, tx);
+        }
+        return true;
+    }
+    if event.key != Key::Escape || tx.key_repeat() {
+        return false;
+    }
+    if state.editor.is_some() {
+        cancel_editor(s, tx);
+    } else if state.pending_delete.is_some() {
+        cancel_delete(s, tx);
+    } else if state.inbox
+        && let Some(id) = live_mut(s).automations.expanded_run.take()
+    {
+        tx.focus(format!("automation-details-{id}"), true);
+    } else {
+        return false;
+    }
+    true
+}
+
+fn cancel_editor(s: &mut Workspace, tx: &mut Tx) {
     let state = &mut live_mut(s).automations;
-    state.editor = None;
+    if let Some(editor) = state.editor.take() {
+        tx.focus(editor.return_to, tx.by_keys());
+    }
     state.menu = None;
     state.form_error = None;
 }
 
-pub fn save(s: &mut Workspace) {
+fn save(s: &mut Workspace, tx: &mut Tx) {
     let l = live_mut(s);
     let Some(editor) = l.automations.editor.as_ref() else {
         return;
     };
     let Some(project) = l.automations.project.clone() else {
-        l.automations.form_error = Some("Open an automations project first.".into());
+        l.automations.form_error = Some("Select a project first.".into());
         return;
     };
     if let Some(barrier) = form::barrier(l, &project, editor) {
-        l.automations.form_error = Some(barrier.message);
+        // Availability changes while the editor is open. Render it from the
+        // current connection rather than keeping an error after it recovers.
+        l.automations.form_error = barrier.validation.then_some(barrier.message);
         return;
     }
     let id = editor.id.clone();
     let spec = editor.spec();
-    let Some(service) = l.automations.service() else {
-        if l.automations.fixture {
-            l.automations.editor = None;
-            return;
-        }
+    if let Some(service) = l.automations.service() {
+        service.save(Path::new(&project), id.as_deref(), spec);
+        l.automations.error = service.error();
+        sync(l);
+    } else if l.automations.fixture {
+        // Exercise the store's validation without writing to a user's database.
+        l.automations.error = spec.validate().err();
+    } else {
         l.automations.form_error = Some("Automations are unavailable.".into());
         return;
-    };
-    service.save(Path::new(&project), id.as_deref(), spec);
-    l.automations.error = service.error();
-    sync(l);
-    if l.automations.error.is_none() {
-        l.automations.inbox = false;
-        l.automations.project_filter = None;
-        l.automations.editor = None;
-        l.automations.menu = None;
-        l.automations.form_error = None;
-    } else {
-        l.automations.form_error = l.automations.error.clone();
     }
+    if let Some(error) = l.automations.error.take() {
+        l.automations.form_error = Some(error);
+        return;
+    }
+    l.automations.inbox = false;
+    if l.automations
+        .project_filter
+        .as_ref()
+        .is_some_and(|p| p != &project)
+    {
+        l.automations.project_filter = Some(project);
+        l.automations.definition_filter = None;
+        l.automations.expanded_run = None;
+    }
+    l.automations.editor = None;
+    l.automations.menu = None;
+    l.automations.form_error = None;
+    let origin = id.map_or_else(
+        || "automation-new".into(),
+        |id| format!("automation-edit-{id}"),
+    );
+    tx.focus(origin, tx.by_keys());
 }
 
 pub fn pause(s: &mut Workspace, id: &str, paused: bool) {
@@ -240,8 +318,10 @@ pub fn request_delete(s: &mut Workspace, id: String) {
     state.pending_delete = Some(id);
 }
 
-pub fn cancel_delete(s: &mut Workspace) {
-    live_mut(s).automations.pending_delete = None;
+fn cancel_delete(s: &mut Workspace, tx: &mut Tx) {
+    if let Some(id) = live_mut(s).automations.pending_delete.take() {
+        tx.focus(format!("automation-actions-{id}"), tx.by_keys());
+    }
 }
 
 pub fn delete(s: &mut Workspace, id: &str) {
@@ -272,6 +352,8 @@ pub fn run_now(s: &mut Workspace, id: &str) {
     sync(l);
     if l.automations.error.is_none() {
         l.automations.inbox = true;
+        l.automations.expanded_run = None;
+        l.automations.pending_delete = None;
         l.automations.definition_filter = Some(id.into());
         l.automations.status = None;
     }
