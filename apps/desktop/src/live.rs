@@ -330,7 +330,9 @@ impl Live {
         if (selected != self.app.selected || review)
             && !matches!(
                 self.panels.screen,
-                crate::panels::Screen::Home | crate::panels::Screen::Overview
+                crate::panels::Screen::Home
+                    | crate::panels::Screen::Overview
+                    | crate::panels::Screen::Automations
             )
         {
             self.panels.screen = crate::panels::Screen::Conversation;
@@ -400,7 +402,9 @@ impl Live {
         }
         if !matches!(
             self.panels.screen,
-            crate::panels::Screen::Home | crate::panels::Screen::Overview
+            crate::panels::Screen::Home
+                | crate::panels::Screen::Overview
+                | crate::panels::Screen::Automations
         ) && (self.app.selected != selected
             || (was_archived
                 && self

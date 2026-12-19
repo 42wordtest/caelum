@@ -248,7 +248,7 @@ pub(crate) fn sync(l: &mut Live) -> bool {
 pub fn composer_target(l: &crate::live::Live) -> Option<usize> {
     if matches!(
         l.panels.screen,
-        Screen::Home | Screen::Remote | Screen::Review
+        Screen::Home | Screen::Remote | Screen::Review | Screen::Automations
     ) {
         return None;
     }
