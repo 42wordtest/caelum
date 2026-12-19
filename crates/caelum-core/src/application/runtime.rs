@@ -750,6 +750,10 @@ impl Runtime {
         })
     }
 
+    pub fn session_spend(&self, key: SessionKey) -> Receiver<crate::telemetry::SessionSpend> {
+        self.usage.session_spend(key, self.wake.clone())
+    }
+
     pub fn watch_checkouts(&mut self, mut projects: Vec<String>) {
         projects.sort();
         projects.dedup();

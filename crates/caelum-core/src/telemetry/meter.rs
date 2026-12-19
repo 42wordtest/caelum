@@ -8,6 +8,8 @@ pub(super) struct Meter {
     pub write: u64,
     pub reasoning: u64,
     pub cost: Option<f64>,
+    pub estimated_cost: bool,
+    pub unpriced_steps: u64,
 }
 
 impl Meter {
@@ -38,6 +40,7 @@ impl Meter {
             write,
             reasoning,
             cost: usd(&v["cost"]),
+            ..Default::default()
         })
     }
     pub(super) fn step(v: &Value) -> Option<Self> {
@@ -49,6 +52,7 @@ impl Meter {
             write: t["cache"]["write"].as_u64().unwrap_or(0),
             reasoning: t["reasoning"].as_u64().unwrap_or(0),
             cost: usd(&v["cost"]),
+            ..Default::default()
         })
     }
     pub(super) fn add(&mut self, m: &Self) {
@@ -57,7 +61,12 @@ impl Meter {
         self.read = self.read.saturating_add(m.read);
         self.write = self.write.saturating_add(m.write);
         self.reasoning = self.reasoning.saturating_add(m.reasoning);
-        self.cost = self.cost.zip(m.cost).map(|(a, b)| a + b);
+        self.estimated_cost |= m.estimated_cost;
+        self.unpriced_steps = self.unpriced_steps.saturating_add(m.unpriced_steps);
+        self.cost = match (self.cost, m.cost) {
+            (Some(a), Some(b)) => Some(a + b),
+            (a, b) => a.or(b),
+        };
     }
     pub(super) fn price(&self, model: &str) -> Option<f64> {
         let (input, cached, write, output) = match model.rsplit('/').next()? {

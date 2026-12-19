@@ -10,8 +10,9 @@ use crate::{
 };
 use caelum_core::remote::ModelCatalogue;
 use caelum_protocol::{ProviderChoice, ProviderModelChoice};
-use rune::{El, Key, KeyEvent, col, row, text};
-use rune_kit::{Kit, Placement, popover};
+use rune::{El, Key, KeyEvent, Tx, col, row, text};
+use rune_kit::{Kit, Placement, ScrollBar, popover};
+use std::rc::Rc;
 
 fn effective_id(l: &Live, owner: &Owner) -> Option<String> {
     owner
@@ -112,7 +113,7 @@ fn apply(s: &mut Workspace, level: Option<&str>) {
     }
 }
 
-pub(super) fn key(s: &mut Workspace, ev: &KeyEvent) -> bool {
+pub(super) fn key(s: &mut Workspace, ev: &KeyEvent, tx: &mut Tx) -> bool {
     let l = live(s);
     let Some(Menu::Effort(owner, id)) = &l.models.menu else {
         return false;
@@ -135,16 +136,59 @@ pub(super) fn key(s: &mut Workspace, ev: &KeyEvent) -> bool {
         .iter()
         .position(|e| Some(e.id.as_str()) == selected(m, options.effort.as_deref()));
     let last = levels.len() - 1;
-    let next = match ev.key {
-        Key::Right | Key::Up => at.map_or(0, |i| (i + 1).min(last)),
-        Key::Left | Key::Down => at.unwrap_or(0).saturating_sub(1),
-        Key::Home => 0,
-        Key::End => last,
+    let vertical = tx.focus_within("effort-list");
+    let next = match (&ev.key, vertical) {
+        (Key::Right, _) | (Key::Up, false) | (Key::Down, true) => {
+            at.map_or(0, |i| (i + 1).min(last))
+        }
+        (Key::Left, _) | (Key::Down, false) | (Key::Up, true) => at.unwrap_or(0).saturating_sub(1),
+        (Key::Home, _) => 0,
+        (Key::End, _) => last,
         _ => return false,
     };
     let value = levels[next].id.clone();
     apply(s, Some(&value));
+    if vertical {
+        tx.focus(format!("effort-stop-{value}"), true);
+    }
     true
+}
+
+fn effort_list(
+    stops: &[Stop<'_>],
+    selected: Option<usize>,
+    select: impl Fn(&mut Workspace, Option<usize>) + Clone + 'static,
+    k: &Kit,
+) -> El {
+    let mut list = col()
+        .w_full()
+        .key("effort-list")
+        .focus_group()
+        .role("radiogroup")
+        .label("Reasoning effort");
+    for (i, stop) in stops.iter().enumerate() {
+        let select = select.clone();
+        let key = stop.key.clone();
+        let checked = Some(i) == selected;
+        let mut item = ui::choice(stop.label, "", checked, k)
+            .min_h(32.)
+            .py(4.)
+            .key(&stop.key)
+            .role("radio")
+            .checked(checked)
+            .focus_selected(checked)
+            .on_focus_change_any(move |focused, tx| {
+                if focused {
+                    tx.scroll_into_view(&key);
+                }
+            })
+            .on_press(move |s: &mut Workspace| select(s, Some(i)));
+        if i == selected.unwrap_or(0) {
+            item = item.autofocus();
+        }
+        list = list.child(item);
+    }
+    popover::fit_scroll(list).max_h(224.).scroll_bar(k)
 }
 
 pub(super) fn overlay(s: &Workspace, k: &Kit, layers: &mut Vec<El>, owner: &Owner, id: &str) {
@@ -154,7 +198,8 @@ pub(super) fn overlay(s: &Workspace, k: &Kit, layers: &mut Vec<El>, owner: &Owne
     let options = owner.options(l);
     let current = options.effort.as_deref();
     let customized = current.is_some_and(|s| !s.is_empty());
-    let width = rune::memo::window_layout("shell").map_or(280., |r| (r[2] - 16.).min(280.));
+    let available =
+        rune::memo::window_layout("shell").map_or(560., |r| (r[2] - 16.).clamp(1., 560.));
     let reset_label = if matches!(source, Source::Boat(..)) {
         "Reset to Boat default"
     } else {
@@ -203,7 +248,7 @@ pub(super) fn overlay(s: &Workspace, k: &Kit, layers: &mut Vec<El>, owner: &Owne
         .child(reset);
     let mut body = col()
         .key("effort-content")
-        .w(width)
+        .w(available.min(280.))
         .padding(12.)
         .gap(10.)
         .label("Reasoning effort")
@@ -224,24 +269,46 @@ pub(super) fn overlay(s: &Workspace, k: &Kit, layers: &mut Vec<El>, owner: &Owne
                 description: None,
             })
             .collect();
-        let levels: Vec<_> = ordered.iter().map(|e| e.id.clone()).collect();
+        let levels: Rc<[_]> = ordered.iter().map(|e| e.id.clone()).collect();
         let position = match (at, current.filter(|s| !s.is_empty())) {
             (Some(i), Some(_)) => Position::Explicit(i),
             _ => Position::Default(at),
         };
         let target = (owner.clone(), id.to_owned());
-        body = body.child(stepped_slider_compact(
-            "Reasoning effort",
-            "effort-slider",
-            &stops,
-            position,
-            move |s, i| {
-                if matches!(&live(s).models.menu,Some(Menu::Effort(o,m)) if o == &target.0 && m == &target.1) {
-                    apply(s, i.and_then(|i| levels.get(i)).map(String::as_str));
-                }
-            },
-            k,
-        ));
+        let select = move |s: &mut Workspace, i: Option<usize>| {
+            if matches!(&live(s).models.menu, Some(Menu::Effort(o,m)) if o == &target.0 && m == &target.1)
+            {
+                apply(s, i.and_then(|i| levels.get(i)).map(String::as_str));
+            }
+        };
+        // Reserve the selected weight at every stop so a drag never shifts the track.
+        let label_width = stops
+            .iter()
+            .map(|stop| {
+                rune::text::measure(stop.label, &[], k.ty.small_medium, None)
+                    .0
+                    .ceil()
+                    + 12.
+            })
+            .fold(24., f32::max);
+        let width = label_width * stops.len() as f32 + 24.;
+        if stops.len() > 1 && width <= available {
+            body = body
+                .w(width.max(280.).min(available))
+                .child(stepped_slider_compact(
+                    "Reasoning effort",
+                    "effort-slider",
+                    &stops,
+                    label_width,
+                    position,
+                    select,
+                    k,
+                ));
+        } else {
+            body = body
+                .w((label_width + 64.).max(280.).min(available))
+                .child(effort_list(&stops, at, select, k));
+        }
     } else if let Some(detail) = source.notice(&l.app) {
         body = body.child(ui::caption(detail, k));
     }

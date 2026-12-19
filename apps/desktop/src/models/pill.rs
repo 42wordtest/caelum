@@ -53,6 +53,9 @@ pub(crate) fn pill(s: &Workspace, k: &Kit, context: Option<El>) -> El {
             .focusable(enabled)
             .focus_ring(1.5, 0., k.c.border_focus)
     };
+    let has_effort = id.is_some_and(|id| effort::available(l, &owner, id));
+    let left = if context.is_none() { k.radius.md } else { 0. };
+    let right = if has_effort { 0. } else { k.radius.md };
     let part = row()
         .h(28.)
         .min_w(42.)
@@ -60,7 +63,7 @@ pub(crate) fn pill(s: &Workspace, k: &Kit, context: Option<El>) -> El {
         .center_y()
         .px(8.)
         .gap(6.)
-        .radius(k.radius.md)
+        .corners([left, right, right, left])
         .child(
             text(name)
                 .font(k.ty.small_medium)
@@ -87,7 +90,7 @@ pub(crate) fn pill(s: &Workspace, k: &Kit, context: Option<El>) -> El {
             .key(owner.model_trigger())
             .on_press(|s: &mut Workspace| open(s, None)),
         );
-    if id.is_some_and(|id| effort::available(l, &owner, id)) {
+    if has_effort {
         let value = effort::display(model, options.effort.as_deref());
         pill = pill.child(el().w(1.).h(14.).fill(k.c.border_base)).child(
             segment(
@@ -99,7 +102,7 @@ pub(crate) fn pill(s: &Workspace, k: &Kit, context: Option<El>) -> El {
                     .px(8.)
                     .center_y()
                     .w((rune::text::measure(value, &[], k.ty.small, None).0 + 16.).clamp(36., 96.))
-                    .radius(k.radius.md)
+                    .corners([0., k.radius.md, k.radius.md, 0.])
                     .child(
                         text(value)
                             .font(k.ty.small)
