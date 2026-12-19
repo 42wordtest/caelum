@@ -1,158 +1,142 @@
-//! The create/edit form shared by project automation rows.
-use caelum_core::automations::{AutomationProvider, ExecutionTarget};
-use rune::{El, TextStyle, col, row, text, text_input};
+//! Shared setup for new, duplicated and existing automations.
+use caelum_core::{automations::ExecutionTarget, remote::Connection};
+use rune::{El, Tx, col, el, row, text_input};
 use rune_kit::{ButtonVariant, Kit, SelectAppearance};
 
+use super::{
+    choices,
+    form::{self, Editor, Menu, PolicyChoice, TriggerKind, provider_choices, target_label},
+    format::provider as provider_label,
+};
 use crate::{
     Workspace,
     context::EditMenu,
     live::{live, live_mut},
-    select::Select,
     ui::{self, Button},
 };
 
-use super::form::{
-    self, Editor, Menu, PolicyChoice, TriggerKind, provider_choices, provider_label, target_label,
-};
-
-pub(super) fn view(s: &Workspace, k: &Kit, layers: &mut Vec<El>) -> El {
+pub(super) fn view(
+    s: &Workspace,
+    k: &Kit,
+    layers: &mut Vec<El>,
+    editor: &Editor,
+    compact: bool,
+) -> El {
     let l = live(s);
-    let Some(editor) = &l.automations.editor else {
-        return col();
+    let a = &l.automations;
+    let barrier = form::barrier(l, a.project.as_deref().unwrap_or(""), editor);
+    let editing = editor.id.is_some();
+    let title = if editing {
+        "Edit automation"
+    } else {
+        "New automation"
     };
-    let barrier = form::barrier(l, l.automations.project.as_deref().unwrap_or(""), editor);
-    let pristine = editor.name.text.trim().is_empty()
-        && editor.prompt.text.trim().is_empty()
-        && editor.cron.text.trim().is_empty()
-        && editor.label.text.trim().is_empty();
-    let visible_barrier = barrier
-        .as_ref()
-        .filter(|barrier| !barrier.validation || !pristine);
-    let mut body = col()
+    let header = row()
         .w_full()
-        .gap(14.0)
+        .center_y()
+        .gap(8.)
+        .child(super::view::title(title, compact, k))
+        .child(el().min_w(0.).grow(1.))
+        .child(
+            Button::new("Cancel")
+                .variant(ButtonVariant::GhostMuted)
+                .on_press_tx(super::cancel_editor)
+                .build(k)
+                .key("automation-cancel"),
+        )
+        .child(
+            Button::new(if editing {
+                "Save changes"
+            } else {
+                "Create automation"
+            })
+            .variant(ButtonVariant::Contrast)
+            .disabled(barrier.is_some())
+            .on_press_tx(super::save)
+            .build(k)
+            .key("automation-save"),
+        );
+    let page = col()
+        .w_full()
+        .max_w(720.)
+        .grow(1.)
+        .min_h(0.)
+        .gap(12.)
         .role("form")
-        .label(if editor.id.is_some() {
-            "Edit automation"
-        } else {
-            "New automation"
-        })
-        .child(
-            row().w_full().center_y().gap(8.0).child(
-                text(if editor.id.is_some() {
-                    "Edit automation"
-                } else {
-                    "New automation"
-                })
-                .font(k.ty.ui_medium)
-                .color(k.c.text_base)
-                .grow(1.0)
-                .min_w(0.0),
-            ),
-        )
-        .child(super::choices::fields(s, k, layers, editor))
-        .child(
-            col().w_full().gap(5.0).child(ui::caption("Name", k)).child(
-                ui::field(
-                    &editor.name,
-                    "Automation name",
-                    "Nightly dependency audit",
-                    k,
-                )
-                .key("automation-name")
-                .on_edit(|s: &mut Workspace| &mut editor_mut(s).name)
-                .edit_menu("automation-name", |s| Some(&mut editor_mut(s).name)),
-            ),
-        )
-        .child(
-            col()
-                .w_full()
-                .gap(5.0)
-                .child(ui::caption("Prompt", k))
-                .child(
-                    rune::auto_grow(
-                        text_input(&editor.prompt, TextStyle::new(13.0, 400.0).lh(20.0))
-                            .label("Automation prompt")
-                            .placeholder(
-                                "Describe the task and the result you expect…",
-                                k.c.text_muted,
-                            )
-                            .color(k.c.text_base)
-                            .selection_color(k.selection())
-                            .w_full()
-                            .min_h(82.0)
-                            .px(10.0)
-                            .py(8.0)
-                            .radius(7.0)
-                            .fill(k.c.bg_base)
-                            .border(
-                                1.0,
-                                if editor.prompt.focused {
-                                    k.c.border_focus
-                                } else {
-                                    k.c.border_base
-                                },
-                            )
-                            .key("automation-prompt-input")
-                            .on_edit(|s: &mut Workspace| &mut editor_mut(s).prompt)
-                            .edit_menu("automation-prompt", |s| Some(&mut editor_mut(s).prompt))
-                            .on_input_key(crate::on_key),
-                        3,
-                        10,
-                    )
-                    .key("automation-prompt"),
-                ),
-        )
-        .child(trigger(s, k, layers, editor));
-    body = body.child(execution(s, k, layers, editor));
-    body = body.child(policy(s, k, layers, editor));
-    if let Some(barrier) = visible_barrier {
-        body = body.child(
-            ui::caption(&barrier.message, k)
-                .color(if barrier.danger {
+        .label(title)
+        .child(header);
+    let pristine = editor.name.text.trim().is_empty() && editor.prompt.text.trim().is_empty();
+    let mut feedback = None;
+    if let Some(gate) = barrier.filter(|g| !g.validation || !pristine) {
+        let mut line = row().w_full().gap(8.).center_y().child(
+            ui::caption(&gate.message, k)
+                .wrap()
+                .min_w(0.)
+                .grow(1.)
+                .max_lines(3)
+                .help(&gate.message)
+                .color(if gate.danger {
                     k.c.danger.fg
                 } else {
                     k.c.text_muted
                 })
-                .wrap()
-                .role(if barrier.danger { "alert" } else { "status" })
+                .role(if gate.danger { "alert" } else { "status" })
                 .key("automation-barrier"),
         );
-    }
-    if let Some(error) = &l.automations.form_error {
-        body = body.child(
+        if !gate.validation
+            && editor.target == ExecutionTarget::FreshVm
+            && a.project.is_some()
+            && l.app.remote.inventory.is_none()
+            && !matches!(l.app.remote.connection, Connection::Loading(_))
+        {
+            line = line.child(
+                Button::new("Check Boat connection")
+                    .on_press(|s: &mut Workspace| live_mut(s).app.list_machines())
+                    .build(k)
+                    .key("automation-check-boat"),
+            );
+        }
+        feedback = Some(line);
+    } else if let Some(error) = &a.form_error {
+        feedback = Some(
             ui::caption(error, k)
                 .color(k.c.danger.fg)
                 .wrap()
+                .max_lines(3)
+                .help(error)
                 .role("alert")
                 .key("automation-form-error"),
         );
     }
-    body.child(ui::divider(k)).child(
-        row()
-            .w_full()
-            .center_y()
-            .gap(8.0)
-            .child(
-                Button::new(if editor.id.is_some() {
-                    "Save changes"
-                } else {
-                    "Create automation"
-                })
-                .variant(ButtonVariant::Contrast)
-                .disabled(barrier.is_some())
-                .on_press(super::save)
-                .build(k)
-                .key("automation-save"),
+    let task = col()
+        .w_full()
+        .gap(if compact { 10. } else { 18. })
+        .child(choices::fields(s, k, layers, editor))
+        .child(field(
+            "Name",
+            ui::field(
+                &editor.name,
+                "Automation name",
+                "Nightly dependency audit",
+                k,
             )
-            .child(
-                Button::new("Cancel")
-                    .variant(ButtonVariant::GhostMuted)
-                    .on_press(super::cancel_editor)
-                    .build(k)
-                    .key("automation-cancel"),
+            .edit_menu_changed(
+                "automation-name",
+                |s| Some(&mut editor_mut(s).name),
+                changed,
             ),
-    )
+            k,
+        ))
+        .child(field("Prompt", prompt(editor, k), k));
+    let trigger = trigger(s, k, layers, editor);
+    let execution = execution(s, k, layers, editor);
+    let body = task.child(trigger).child(ui::divider(k)).child(execution);
+    page.child(super::view::scroll(
+        "automations-scroll",
+        body.pt(if compact { 4. } else { 12. }).pb(4.),
+        k,
+    ))
+    .children(feedback.map(|line| line.pb(14.)))
 }
 
 fn editor_mut(s: &mut Workspace) -> &mut Editor {
@@ -163,292 +147,209 @@ fn editor_mut(s: &mut Workspace) -> &mut Editor {
         .expect("mounted automation editor")
 }
 
+fn changed(s: &mut Workspace, _: &mut Tx) {
+    live_mut(s).automations.form_error = None;
+}
+
+fn choose(s: &mut Workspace) -> &mut Editor {
+    let a = &mut live_mut(s).automations;
+    a.menu = None;
+    a.form_error = None;
+    editor_mut(s)
+}
+
+pub(super) fn field(label: &str, input: El, k: &Kit) -> El {
+    col()
+        .min_w(0.)
+        .grow(1.)
+        .gap(4.)
+        .child(ui::caption(label, k).truncate())
+        .child(input)
+}
+
+fn prompt(editor: &Editor, k: &Kit) -> El {
+    rune::auto_grow(
+        text_input(&editor.prompt, k.ty.ui.lh(20.))
+            .label("Automation prompt")
+            .placeholder(
+                "Describe the task and the result you expect…",
+                k.c.text_muted,
+            )
+            .color(k.c.text_base)
+            .selection_color(k.selection())
+            .w_full()
+            .min_h(64.)
+            .edit_menu_changed(
+                "automation-prompt-input",
+                |s| Some(&mut editor_mut(s).prompt),
+                changed,
+            )
+            .on_input_key(crate::on_key),
+        3,
+        10,
+    )
+    .key("automation-prompt")
+    .min_h(82.)
+    .px(10.)
+    .py(8.)
+    .radius(7.)
+    .fill(k.c.bg_base)
+    .border(
+        1.,
+        if editor.prompt.focused {
+            k.c.border_focus
+        } else {
+            k.c.border_base
+        },
+    )
+}
+
 fn trigger(s: &Workspace, k: &Kit, layers: &mut Vec<El>, editor: &Editor) -> El {
-    let l = live(s);
-    let values: Vec<&str> = TriggerKind::ALL.iter().map(|kind| kind.label()).collect();
-    let menu = l.automations.menu == Some(Menu::Trigger);
-    let select = Select::new("automation-trigger", &values)
+    let values = TriggerKind::ALL.map(TriggerKind::label);
+    let select = choices::select(s, Menu::Trigger, &values, Some(editor.trigger.label()))
         .appearance(SelectAppearance::Field)
-        .width(280.0)
-        .current(Some(editor.trigger.label()))
-        .label("Trigger")
-        .open(menu)
-        .on_toggle(|s: &mut Workspace| toggle(s, Menu::Trigger))
-        .on_close(|s: &mut Workspace| live_mut(s).automations.menu = None)
         .on_choose(|s: &mut Workspace, value, _| {
-            let kind = TriggerKind::ALL
-                .iter()
-                .copied()
-                .find(|kind| kind.label() == value)
-                .unwrap_or(TriggerKind::Manual);
-            let state = &mut live_mut(s).automations;
-            state.menu = None;
-            state.form_error = None;
-            if let Some(editor) = &mut state.editor {
-                editor.select_trigger(kind);
+            if let Some(kind) = TriggerKind::ALL.into_iter().find(|v| v.label() == value) {
+                choose(s).trigger = kind;
             }
         })
-        .build(k, layers);
-    let mut body = col()
+        .build(k, layers)
         .w_full()
-        .gap(5.0)
-        .child(ui::caption("Trigger", k))
-        .child(select)
-        .child(
-            ui::caption(editor.trigger.detail(), k)
-                .color(k.c.text_muted)
-                .wrap(),
-        );
+        .help(editor.trigger.detail());
+    let controls = row().w_full().gap(12.).child(field("Trigger", select, k));
     match editor.trigger {
         TriggerKind::Cron => {
-            body = body.child(
-                col()
-                    .w_full()
-                    .gap(5.0)
-                    .pt(4.0)
-                    .child(ui::caption("Cron schedule (UTC)", k))
-                    .child(
-                        ui::field(&editor.cron, "Cron schedule", "0 9 * * 1-5", k)
-                            .key("automation-cron")
-                            .on_edit(|s: &mut Workspace| &mut editor_mut(s).cron)
-                            .edit_menu("automation-cron", |s| Some(&mut editor_mut(s).cron)),
-                    )
-                    .child(
-                        ui::caption(
-                            "Five fields: minute, hour, day, month, weekday. Times are UTC.",
-                            k,
-                        )
-                        .color(k.c.text_faint),
-                    ),
+            let schedule = &editor.schedule;
+            let repeat = choices::select(
+                s,
+                Menu::Repeat,
+                &super::schedule::options(),
+                Some(schedule.repeat),
+            )
+            .appearance(SelectAppearance::Field)
+            .on_choose(|s: &mut Workspace, value, _| {
+                choose(s).schedule.select(value);
+            })
+            .build(k, layers)
+            .w_full();
+            let (label, key, placeholder) = if schedule.custom() {
+                ("Cron (UTC)", "automation-cron", "0 9 * * 1-5")
+            } else {
+                ("Time (UTC)", "automation-time", "09:00")
+            };
+            let input = ui::field(&schedule.input, label, placeholder, k).edit_menu_changed(
+                key,
+                |s| Some(&mut editor_mut(s).schedule.input),
+                changed,
             );
+            let controls = controls.child(field("Repeat", repeat, k));
+            if schedule.custom() {
+                col().w_full().gap(10.).child(controls).child(field(
+                    "Cron (UTC) · Minute, hour, day, month, weekday",
+                    input,
+                    k,
+                ))
+            } else {
+                controls.child(field(label, input, k))
+            }
         }
-        TriggerKind::IssueLabeled => {
-            body = body.child(
-                col()
-                    .w_full()
-                    .gap(5.0)
-                    .pt(4.0)
-                    .child(ui::caption("Issue label", k))
-                    .child(
-                        ui::field(&editor.label, "Issue label", "automation", k)
-                            .key("automation-label")
-                            .on_edit(|s: &mut Workspace| &mut editor_mut(s).label)
-                            .edit_menu("automation-label", |s| Some(&mut editor_mut(s).label)),
-                    ),
-            );
-        }
-        _ => {}
+        TriggerKind::IssueLabeled => controls.child(field(
+            "Issue label",
+            ui::field(&editor.label, "Issue label", "automation", k).edit_menu_changed(
+                "automation-label",
+                |s| Some(&mut editor_mut(s).label),
+                changed,
+            ),
+            k,
+        )),
+        _ => controls,
     }
-    body
 }
 
 fn execution(s: &Workspace, k: &Kit, layers: &mut Vec<El>, editor: &Editor) -> El {
-    let l = live(s);
-    let width = if l.window_width.get() < 860.0 {
-        208.0
-    } else {
-        232.0
-    };
-    let providers: Vec<&str> = provider_choices()
-        .iter()
-        .map(|provider| provider_label(*provider))
-        .collect();
-    let targets = ["Local worktree", "New VM for each run"];
-    let provider = Select::new("automation-provider", &providers)
-        .appearance(SelectAppearance::Field)
-        .width(width)
-        .current(Some(provider_label(editor.provider)))
-        .label("Provider")
-        .open(l.automations.menu == Some(Menu::Provider))
-        .on_toggle(|s: &mut Workspace| toggle(s, Menu::Provider))
-        .on_close(|s: &mut Workspace| live_mut(s).automations.menu = None)
-        .on_choose(|s: &mut Workspace, value, _| {
-            let provider = provider_choices()
-                .into_iter()
-                .find(|provider| provider_label(*provider) == value)
-                .unwrap_or(AutomationProvider::Codex);
-            let state = &mut live_mut(s).automations;
-            state.menu = None;
-            state.form_error = None;
-            if let Some(editor) = &mut state.editor {
-                editor.provider = provider;
-            }
-        })
-        .build(k, layers);
-    let target = Select::new("automation-target", &targets)
-        .appearance(SelectAppearance::Field)
-        .width(width)
-        .current(Some(target_label(editor.target)))
-        .label("Execution target")
-        .open(l.automations.menu == Some(Menu::Target))
-        .on_toggle(|s: &mut Workspace| toggle(s, Menu::Target))
-        .on_close(|s: &mut Workspace| live_mut(s).automations.menu = None)
-        .on_choose(|s: &mut Workspace, value, _| {
-            let target = if value == "New VM for each run" {
-                ExecutionTarget::FreshVm
-            } else {
-                ExecutionTarget::LocalWorktree
-            };
-            let state = &mut live_mut(s).automations;
-            state.menu = None;
-            state.form_error = None;
-            if let Some(editor) = &mut state.editor {
-                editor.target = target;
-            }
-        })
-        .build(k, layers);
-    let target_detail = match editor.target {
-        ExecutionTarget::LocalWorktree => {
-            "Creates an isolated worktree in this project for every run."
+    let providers = provider_choices().map(provider_label);
+    let provider = choices::select(
+        s,
+        Menu::Provider,
+        &providers,
+        Some(provider_label(editor.provider)),
+    )
+    .appearance(SelectAppearance::Field)
+    .on_choose(|s: &mut Workspace, value, _| {
+        if let Some(provider) = provider_choices()
+            .into_iter()
+            .find(|p| provider_label(*p) == value)
+        {
+            choose(s).provider = provider;
         }
-        ExecutionTarget::FreshVm => {
-            "Creates a new Boat machine for every run. It is never a shared VM."
+    })
+    .build(k, layers)
+    .w_full();
+    let targets = [ExecutionTarget::LocalWorktree, ExecutionTarget::FreshVm];
+    let target = choices::select(
+        s,
+        Menu::Target,
+        &targets.map(target_label),
+        Some(target_label(editor.target)),
+    )
+    .appearance(SelectAppearance::Field)
+    .display(super::format::target(editor.target))
+    .on_choose(move |s: &mut Workspace, value, _| {
+        if let Some(target) = targets.into_iter().find(|t| target_label(*t) == value) {
+            choose(s).target = target;
         }
-    };
-    let mut body = col()
-        .w_full()
-        .gap(5.0)
-        .child(ui::caption("Execution", k))
-        .child(
-            row()
-                .w_full()
-                .gap(12.0)
-                .child(
-                    col()
-                        .grow(1.0)
-                        .min_w(0.0)
-                        .gap(4.0)
-                        .child(ui::caption("Provider", k))
-                        .child(provider),
-                )
-                .child(
-                    col()
-                        .grow(1.0)
-                        .min_w(0.0)
-                        .gap(4.0)
-                        .child(ui::caption("Target", k))
-                        .child(target),
-                ),
-        )
-        .child(
-            row()
-                .w_full()
-                .gap(12.0)
-                .child(
-                    col()
-                        .grow(1.0)
-                        .min_w(0.0)
-                        .gap(4.0)
-                        .child(ui::caption("Model (optional)", k))
-                        .child(
-                            ui::field(&editor.model, "Model", "Provider default", k)
-                                .key("automation-model")
-                                .on_edit(|s: &mut Workspace| &mut editor_mut(s).model)
-                                .edit_menu("automation-model", |s| {
-                                    Some(&mut editor_mut(s).model)
-                                }),
-                        ),
-                )
-                .child(
-                    col()
-                        .grow(1.0)
-                        .min_w(0.0)
-                        .gap(4.0)
-                        .child(ui::caption("Reasoning effort (optional)", k))
-                        .child(
-                            ui::field(&editor.effort, "Reasoning effort", "Provider default", k)
-                                .key("automation-effort")
-                                .on_edit(|s: &mut Workspace| &mut editor_mut(s).effort)
-                                .edit_menu("automation-effort", |s| {
-                                    Some(&mut editor_mut(s).effort)
-                                }),
-                        ),
-                ),
-        )
-        .child(
-            ui::caption(
-                "Model and effort are passed to the provider. Unsupported values fail before the run starts.",
-                k,
-            )
-            .color(k.c.text_faint)
-            .wrap(),
-        )
-        .child(ui::caption(target_detail, k).color(k.c.text_muted).wrap());
-    if editor.target == ExecutionTarget::FreshVm
-        && l.app.remote.inventory.is_none()
-        && !matches!(
-            l.app.remote.connection,
-            caelum_core::remote::Connection::Loading(_)
-        )
-    {
-        body = body.child(
-            row()
-                .w_full()
-                .center_y()
-                .gap(8.0)
-                .child(
-                    Button::new("Check Boat connection")
-                        .variant(ButtonVariant::GhostMuted)
-                        .on_press(|s: &mut Workspace| live_mut(s).app.list_machines())
-                        .build(k)
-                        .key("automation-check-boat"),
-                )
-                .child(
-                    ui::caption(
-                        "Saved credentials can be reused without opening Settings.",
-                        k,
-                    )
-                    .color(k.c.text_faint)
-                    .truncate()
-                    .min_w(0.0),
-                ),
-        );
-    }
-    body
-}
-
-fn policy(s: &Workspace, k: &Kit, layers: &mut Vec<El>, editor: &Editor) -> El {
-    let l = live(s);
-    let values = ["Read only", "Write worktree"];
-    let select = Select::new("automation-policy", &values)
-        .appearance(SelectAppearance::Field)
-        .width(232.0)
-        .current(Some(editor.policy.label()))
-        .label("Permission")
-        .open(l.automations.menu == Some(Menu::Policy))
-        .on_toggle(|s: &mut Workspace| toggle(s, Menu::Policy))
-        .on_close(|s: &mut Workspace| live_mut(s).automations.menu = None)
-        .on_choose(|s: &mut Workspace, value, _| {
-            let policy = if value == "Write worktree" {
-                PolicyChoice::WorktreeWrite
-            } else {
-                PolicyChoice::ReadOnly
-            };
-            let state = &mut live_mut(s).automations;
-            state.menu = None;
-            state.form_error = None;
-            if let Some(editor) = &mut state.editor {
-                editor.policy = policy;
-            }
-        })
-        .build(k, layers);
+    })
+    .build(k, layers)
+    .w_full();
+    let policies = [PolicyChoice::ReadOnly, PolicyChoice::WorktreeWrite];
+    let policy = choices::select(
+        s,
+        Menu::Policy,
+        &policies.map(PolicyChoice::label),
+        Some(editor.policy.label()),
+    )
+    .appearance(SelectAppearance::Field)
+    .on_choose(move |s: &mut Workspace, value, _| {
+        if let Some(policy) = policies.into_iter().find(|p| p.label() == value) {
+            choose(s).policy = policy;
+        }
+    })
+    .build(k, layers)
+    .w_full()
+    .help(editor.policy.detail());
     col()
         .w_full()
-        .gap(5.0)
-        .child(ui::caption("Permission", k))
-        .child(select)
+        .gap(12.)
         .child(
-            ui::caption(editor.policy.detail(), k)
-                .color(k.c.text_muted)
-                .wrap(),
+            row()
+                .w_full()
+                .gap(12.)
+                .child(field("Provider", provider, k))
+                .child(field("Target", target, k))
+                .child(field("Permission", policy, k)),
         )
-}
-
-fn toggle(s: &mut Workspace, menu: Menu) {
-    let state = &mut live_mut(s).automations;
-    state.menu = if state.menu == Some(menu) {
-        None
-    } else {
-        Some(menu)
-    };
+        .child(
+            row()
+                .w_full()
+                .gap(12.)
+                .child(field(
+                    "Model",
+                    ui::field(&editor.model, "Model", "Provider default", k).edit_menu_changed(
+                        "automation-model",
+                        |s| Some(&mut editor_mut(s).model),
+                        changed,
+                    ),
+                    k,
+                ))
+                .child(field(
+                    "Reasoning effort",
+                    ui::field(&editor.effort, "Reasoning effort", "Provider default", k)
+                        .edit_menu_changed(
+                            "automation-effort",
+                            |s| Some(&mut editor_mut(s).effort),
+                            changed,
+                        ),
+                    k,
+                )),
+        )
 }

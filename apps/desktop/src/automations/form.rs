@@ -7,6 +7,7 @@ use caelum_core::{
 };
 use rune::TextEdit;
 
+use super::schedule::{self, Schedule};
 use crate::live::Live;
 
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -30,7 +31,7 @@ impl TriggerKind {
     pub fn label(self) -> &'static str {
         match self {
             Self::Manual => "Manual",
-            Self::Cron => "Cron schedule",
+            Self::Cron => "Schedule",
             Self::CheckFailure => "Check failure",
             Self::ReviewComment => "Review comment",
             Self::IssueLabeled => "Issue label",
@@ -43,7 +44,7 @@ impl TriggerKind {
             Self::Cron => "Runs on a recurring five-field UTC schedule.",
             Self::CheckFailure => "Runs when a check fails on an open pull request.",
             Self::ReviewComment => "Runs when a new review comment arrives on a pull request.",
-            Self::IssueLabeled => "Runs when a new issue receives the label below.",
+            Self::IssueLabeled => "Runs when an issue receives the selected label.",
         }
     }
 }
@@ -56,10 +57,7 @@ pub enum PolicyChoice {
 
 impl PolicyChoice {
     pub fn label(self) -> &'static str {
-        match self {
-            Self::ReadOnly => "Read only",
-            Self::WorktreeWrite => "Write worktree",
-        }
+        super::format::policy(&self.policy())
     }
 
     pub fn detail(self) -> &'static str {
@@ -91,18 +89,20 @@ pub enum Menu {
     Status,
     Definition,
     Trigger,
+    Repeat,
     Provider,
     Target,
     Policy,
 }
 
 pub struct Editor {
+    pub return_to: String,
     pub template: &'static str,
     pub id: Option<String>,
     pub name: TextEdit,
     pub prompt: TextEdit,
     pub trigger: TriggerKind,
-    pub cron: TextEdit,
+    pub schedule: Schedule,
     pub label: TextEdit,
     pub provider: AutomationProvider,
     pub target: ExecutionTarget,
@@ -116,12 +116,13 @@ impl Editor {
         let mut name = TextEdit::new("");
         name.focused = true;
         Self {
+            return_to: "automation-new".into(),
             template: "Custom",
             id: None,
             name,
             prompt: TextEdit::new(""),
             trigger: TriggerKind::Manual,
-            cron: TextEdit::new(""),
+            schedule: Schedule::new(schedule::DEFAULT),
             label: TextEdit::new(""),
             provider: AutomationProvider::Codex,
             target: ExecutionTarget::LocalWorktree,
@@ -142,12 +143,17 @@ impl Editor {
         let mut prompt = TextEdit::new(&view.spec.prompt);
         prompt.focused = true;
         Self {
+            return_to: format!("automation-edit-{}", view.id),
             template: "Custom",
             id: Some(view.id.clone()),
             name: TextEdit::new(&view.spec.name),
             prompt,
             trigger,
-            cron: TextEdit::new(cron),
+            schedule: Schedule::new(if trigger == TriggerKind::Cron {
+                cron
+            } else {
+                schedule::DEFAULT
+            }),
             label: TextEdit::new(label),
             provider: view.spec.provider,
             target: view.spec.target,
@@ -160,7 +166,7 @@ impl Editor {
     pub fn spec(&self) -> AutomationSpec {
         let trigger = match self.trigger {
             TriggerKind::Manual => Trigger::Manual,
-            TriggerKind::Cron => Trigger::Cron(self.cron.text.trim().to_owned()),
+            TriggerKind::Cron => Trigger::Cron(self.schedule.expression().unwrap_or_default()),
             TriggerKind::CheckFailure => Trigger::CheckFailure,
             TriggerKind::ReviewComment => Trigger::ReviewComment,
             TriggerKind::IssueLabeled => Trigger::IssueLabeled(self.label.text.trim().to_owned()),
@@ -175,13 +181,6 @@ impl Editor {
             model: optional(&self.model.text),
             effort: optional(&self.effort.text),
         }
-    }
-
-    pub fn select_trigger(&mut self, kind: TriggerKind) {
-        if kind == TriggerKind::Cron && self.cron.text.trim().is_empty() {
-            self.cron.replace_text("0 9 * * 1-5");
-        }
-        self.trigger = kind;
     }
 }
 
@@ -215,8 +214,12 @@ fn validation(editor: &Editor) -> Option<Barrier> {
         return danger("Add the prompt this automation should run.");
     }
     match editor.trigger {
-        TriggerKind::Cron if editor.cron.text.trim().is_empty() => {
-            return danger("Add a five-field UTC cron schedule.");
+        TriggerKind::Cron if editor.schedule.expression().is_none() => {
+            return danger(if editor.schedule.custom() {
+                "Use five UTC fields: minute, hour, day, month, weekday."
+            } else {
+                "Enter a UTC time from 00:00 to 23:59."
+            });
         }
         TriggerKind::IssueLabeled if editor.label.text.trim().is_empty() => {
             return danger("Add the issue label that starts this automation.");
@@ -301,14 +304,6 @@ fn availability(l: &Live, project: &str, editor: &Editor) -> Option<Barrier> {
                 },
             })
         }
-    }
-}
-
-pub fn provider_label(provider: AutomationProvider) -> &'static str {
-    match provider {
-        AutomationProvider::Codex => "Codex",
-        AutomationProvider::OpenCode => "OpenCode",
-        AutomationProvider::Antigravity => "Antigravity",
     }
 }
 

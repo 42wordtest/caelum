@@ -7,23 +7,39 @@ run only while Caelum is open.
 
 ## Create and operate
 
-Open **Automations** in the workspace sidebar. **Inbox** lists runs across
-projects, with active work first and the newest results next. Filter by project,
-automation or status, including **Unread** and **Archived**. Opening a result
-marks it read. Archiving clears the unread indicator; restore it from **Archived**.
-The sidebar dot means at least one unarchived result is unread.
+Open **Automations** in the workspace sidebar. On the first visit, choose a
+scheduled or GitHub template to open a draft, or **New automation** to start
+from scratch. Templates also appear in the new automation editor. Select a
+project or **Choose folder…** and review the prompt, trigger and permission
+before choosing **Create automation**.
 
-Choose **New automation**, select a project and optionally start from a template.
-Templates prefill the prompt, trigger and permissions; review them before saving.
-**Manage** groups definitions by project. Select a name to edit it, use the play
-button to run it, or open the actions menu for history, pause/resume, duplication
-and deletion. The project menu opens **Manage** filtered to that project.
+Press **⌘S** (**Ctrl+S** on Linux) to save. **Escape** closes an open menu
+first, then cancels the draft and returns focus to the control that opened it.
+
+**Inbox** lists active work first, followed by the newest results. Filter by
+project, automation or status. Switching between **Manage** and **Inbox** keeps
+your filters. If nothing matches, **Clear filters** returns to all current runs.
+
+- Expand the summary under a run to read or copy its details, even if it failed
+  before creating a checkout. This leaves the unread state alone.
+- Select a linked name to open the retained session, checkout or saved VM files.
+  Opening the result marks it read. If the files are missing, dismiss the message
+  to continue in the same list.
+- A filled dot marks an unread result. Select the dot to toggle it. Archiving
+  marks a result read; select **Archived** in the status menu to restore it.
+  The sidebar dot means at least one unarchived result is unread.
+
+**Manage** groups automations by project. Select a name to edit it, its latest
+status to see its run history, or the play button to run it now. The actions
+menu offers pause/resume, duplication and deletion. The project menu opens
+**Manage** filtered to that project.
 
 Each definition has a name, prompt, trigger, provider, execution target,
 permission policy and optional model and reasoning effort.
 
 - **Manual** runs only with **Run now**.
-- **Cron schedule** uses a five-field UTC expression.
+- **Schedule** runs daily, on weekdays or on a chosen day of the week at a
+  specified UTC time. Choose **Repeat → Custom cron** for other schedules.
 - **Check failure** watches open pull requests for failed checks or commit
   statuses.
 - **Review comment** watches pull request review comments.
@@ -66,6 +82,11 @@ Antigravity refuses executable hooks, MCP servers, plugins and permission
 settings from global or workspace customization directories.
 
 ## Cron schedules
+
+The repeat and time fields produce the same five-field expressions as custom
+cron. For example, **Weekdays** at **09:00** is `0 9 * * 1-5`. Switching to
+**Custom cron** shows the expression. More complex schedules open directly in
+that mode.
 
 Schedules use the standard five fields: minute, hour, day of month, month and
 day of week. Times are UTC. Names such as `JAN` and `MON-FRI`, lists, ranges and

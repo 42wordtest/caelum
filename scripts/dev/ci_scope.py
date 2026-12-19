@@ -16,6 +16,9 @@ PACKAGE_INPUTS = (
 SMOKE = ("home", "messages", "session-feed", "settings", "overview", "composer-options")
 SCENES = {
     "app": ("window-chrome", "compact", "crowded"),
+    "automations": ("automations", "automations-attention", "automations-cause", "automations-history",
+                    "automations-missing", "automations-empty", "automations-starter", "automations-edit",
+                    "automations-gate", "automations-target", "automations-repeat"),
     "checkouts": ("sidebar-worktrees", "worktree-manager"),
     "commands": ("command-palette", "command-search"),
     "composer": ("composer-attachments", "composer-split", "composer-queued"),

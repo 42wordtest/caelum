@@ -115,6 +115,13 @@ pub struct AutomationSpec {
     pub effort: Option<String>,
 }
 
+impl AutomationSpec {
+    /// Check a draft with the same rules as the store, without saving it.
+    pub fn validate(&self) -> Result<(), String> {
+        validate_spec(self)
+    }
+}
+
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct AutomationView {
     pub project: String,

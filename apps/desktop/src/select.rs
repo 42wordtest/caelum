@@ -52,6 +52,8 @@ pub struct Select {
     indicator: &'static rune::Icon,
     field: bool,
     width: f32,
+    menu_min_width: f32,
+    menu_max_height: f32,
     open: bool,
     disabled: bool,
     toggle: Option<Handler>,
@@ -73,6 +75,8 @@ impl Select {
             indicator: &crate::ui::CHOICE,
             field: false,
             width: 260.0,
+            menu_min_width: 200.,
+            menu_max_height: 238.,
             open: false,
             disabled: false,
             toggle: None,
@@ -111,6 +115,11 @@ impl Select {
     }
     pub fn width(mut self, value: f32) -> Self {
         self.width = value;
+        self
+    }
+    pub fn menu_bounds(mut self, min_width: f32, max_height: f32) -> Self {
+        self.menu_min_width = min_width;
+        self.menu_max_height = max_height;
         self
     }
     pub fn open(mut self, value: bool) -> Self {
@@ -228,7 +237,7 @@ impl Select {
         let anchor = format!("{}-trigger", self.key);
         let width = rune::memo::window_layout(&anchor)
             .map_or(self.width, |r| r[2])
-            .clamp(200.0, 340.0);
+            .clamp(self.menu_min_width.min(340.), 340.);
         let mut list = col()
             .w_full()
             .gap(2.0)
@@ -257,6 +266,7 @@ impl Select {
                                 text(label)
                                     .font(if selected { k.ty.ui_medium } else { k.ty.ui })
                                     .color(k.c.text_base)
+                                    .help_when_truncated(label)
                                     .truncate(),
                             ),
                         )
@@ -292,7 +302,7 @@ impl Select {
             .child(
                 col()
                     .w_full()
-                    .max_h(238.0)
+                    .max_h(self.menu_max_height)
                     .min_h(0.0)
                     .scroll(rune::ScrollSpec {
                         stick_bottom: false,
