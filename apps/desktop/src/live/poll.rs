@@ -96,6 +96,9 @@ impl Live {
             self.app.merge_broker_event(None, event);
         }
         changed |= self.apply_events(events);
+        if let Some(api) = &mut self.api {
+            changed |= api.poll(&mut self.app, had_events);
+        }
         changed |= crate::split::sync(self);
         if had_events {
             crate::completion::sync(self);

@@ -19,6 +19,11 @@ interactions = {
     "thread-switcher": ("thread-tabs", [{"t": 0.35, "key": "thread-switcher-trigger"}]),
     "thread-groups": ("thread-groups", []),
     "thread-groups-open": ("thread-groups", [{"t": 0.35, "key": "t-project-/projects/caelum"}]),
+    "thread-pins": ("thread-groups", [
+        {"t": 0.2, "type": "secondary-click", "key": "t-project-/projects/caelum"},
+        {"t": 0.4, "key": "pin-project"},
+        {"t": 0.7, "key": "t-project-/projects/caelum"},
+    ]),
     "thread-preview": ("thread-tabs", [{"t": 0.5, "type": "move", "key": "t-local-4"}]),
     "split-switcher": ("composer-split-many", [{"t": 0.35, "key": "split-switcher-trigger"}]),
     "split-overview": ("composer-split", [
@@ -707,7 +712,7 @@ def capture_plan(binary, output, only=()):
                 command = [
                     str(binary), "--design-fixture", "--theme", theme,
                     *(["--chrome"] if label in ("window-chrome", "window-chrome-collapsed") else []),
-                    "--scale", "1", "--at", "1.8" if label == "patch-expanded" else "1", "--size",
+                    "--scale", "1", "--at", "1.8" if label in ("patch-expanded", "thread-pins") else "1", "--size",
                     "800x620" if compact or scene in ("compact", "crowded") else
                     "1600x950" if label in ("conversation-overview-idle", "overview-sidebar", "overview-pr-list", "overview-pr-search", "overview-worktree-search") else
                     "1512x982" if scene == "thread-subagents" else
