@@ -49,3 +49,33 @@ These are judgments about likely exposure, not usage statistics. In order of des
 ## Method
 
 Control: [5414af37](https://github.com/caelurium/caelum/commit/5414af37) from [#716](https://github.com/caelurium/caelum/pull/716). The plates use crops of 2× native macOS fixtures. The observations above come from 188 state captures and 156 tab hit tests with fresh fixture state, including dark and light appearances. Each `tap` is a point input, each keyed press uses the element's centre. Use the [same capture procedure](workspace-audit.md#reproduce) with `--at 2.4`. Wide tab samples: x = 638, 653, 662, 665, 670, 675, 681, 688, 692, 694, 698, 702, 705; y = 22. The gesture timings are simulated, not measured latency. Replays establish reachability and state transitions; how often a person encounters them is unknown.
+
+## Competing layouts
+
+Two experimental native builds, matched by fixture, window, appearance and task. The comparisons below show the trade-offs **before** choosing an implementation. Each comparison uses the corresponding control above. The crops preserve the same point scale. The letter is local to each experiment.
+
+### Project switching
+
+![Seven equal slots versus holding measured slots while the pointer is in the strip. Two keyboard return policies.](previews/continuity-targets.png)
+
+**78–83 · Same seven threads, same keyed click, then move to (700, 409).** A gives each tab 146 pt at 1512. Stable, but the active title gets only 88 pt and the website task stays “Ship the…” even after leaving. B keeps the tab at x=620 for as long as the pointer is in the strip. The short “Ship…” and the gap left by the previous title are the costs. Leaving restores the full title. Repeating the control's coordinates in B, all 13 wide samples kept website selected at both 200 and 550 ms in both themes. At 800 the twelve points inside the tab body still select it; x=530 is inside Close before the very first click.
+
+**84–87 · Two kinds of return.** Click website, Left, Ctrl+Tab. Both select website. A moves focus into the composer. B keeps the focus ring on the active tab so another arrow still works. In a separate trial, start a draft, click website, Ctrl+Tab, paste ` continued`. Both append it in the original editor. The focus results come from the element trees; the keyboard row also varies tab sizing.
+
+### Starting a project
+
+![Open folder inside the empty chooser or directly below the Home editor. Starting a draft without moving the editor.](previews/continuity-drafts.png)
+
+**88–91 · New user, no folders.** A puts the action in the picker, two presses to the system chooser. B puts it in the space normally used for checkout suggestions, one press. The second row opens **No project** in both. A makes that picker useful even without recent destinations. B exposes the folder action before a user discovers the picker. **92–93 · Returning user.** Reserving the starter space in B holds the first line at y=308 and Send at y=358 throughout type, select all and delete at 800. No invisible button remains.
+
+### Reading while agents run
+
+![A smaller task list compared with a shared header, before and after opening queued messages](previews/continuity-tasks.png)
+
+**94–97 · Same eight tasks and two queued messages.** A caps the list at three rows. It saves 28 pt even with both lists open but hides the fourth task. B shares the heading, saves 30 pt even with tasks folded and shows four rows when open. At 800 the completed count moves to the tooltip. B has a serious interaction cost: opening the queue relocates the toggle. Focus lands on **Inspect all**, and Escape then closes the task list instead of the queue. The static screenshot alone misses that failure.
+
+### Reading the next recorded change
+
+![Always showing all files versus paging through recorded changes in a full-width diff](previews/continuity-siblings.png)
+
+**98–100 · Open the second file at 800.** A highlights it in the full review. Every path is one click away, with 532 pt left for code. B steps through the captured files within the single-file view, keeping 776 pt for code and one attachment target. One press reaches `theme.rs`. For a file many places away, B still requires **Review all**. Neither experiment by itself resolves the contradictory review actions on wide windows.
