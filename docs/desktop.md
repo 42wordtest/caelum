@@ -341,6 +341,14 @@ Those entries restore by message ID and support removal and admission/removal re
 queue with focus, dropdowns, dialogs, mentions, focused code selections and
 search surfaces consume Escape before it reaches session cancellation.
 
+When two active sessions edit the same file in one checkout on the same
+machine, the composer shows **Also editing** with a link to the other session.
+Expand grouped edits to see paths and open each session. The warning clears
+when either turn stops or finishes. Caelum uses successful edit tools with
+explicit paths or patch headers in the current turns. Shell writes, changes
+outside Caelum and providers that omit edit details can go undetected.
+Reads and shared Git status alone never trigger a warning.
+
 Failed submissions stay separate from newer typing. Recovery retries once;
 **Refresh session** explicitly retries again. Approvals and question
 forms belong to the requesting session, including when another session is selected.

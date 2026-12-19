@@ -123,6 +123,10 @@ pub(crate) const SCENES: &[Scene] = &[
     ("tools-collapsed", |s| scene(s, "tools-collapsed")),
     ("tool-running", |s| scene(s, "tool-running")),
     ("turn-timing", turns::timed_turn),
+    ("overlapping-edits", |s| turns::overlapping_edits(s, false)),
+    ("overlapping-edits-many", |s| {
+        turns::overlapping_edits(s, true)
+    }),
     ("turn-summary", |s| {
         turns::turn_summary(s, "patch-multi", true)
     }),

@@ -168,6 +168,7 @@ pub fn composer(s: &Workspace, k: &Kit, padding: f32, wide: bool, layers: &mut V
         .gap(6.0)
         .children(crate::split::composer_target_bar(s, k))
         .children(crate::worktree::setup_banner(s, k, &session.scope.project))
+        .children(crate::composer::overlap::warning(live, index, k))
         .children(status)
         .children(shells)
         .child(crate::panels::composer_context(s, k, index));
