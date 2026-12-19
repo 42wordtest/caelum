@@ -5,6 +5,7 @@ use rune_kit::{Kit, Placement, ScrollBar, SelectAppearance};
 type Handler = Box<dyn FnOnce(El) -> El>;
 type Choose = Box<dyn Fn(&str, El) -> El>;
 type Dismiss = Box<dyn FnOnce(El, &mut Vec<El>) -> El>;
+type Trigger = Box<dyn FnOnce(&Kit, &str, bool) -> El>;
 
 pub(crate) fn choice_label(choice: &caelum_protocol::ProviderChoice) -> &str {
     if choice.name != choice.id {
@@ -52,6 +53,8 @@ pub struct Select {
     indicator: &'static rune::Icon,
     field: bool,
     width: f32,
+    compact_menu: bool,
+    trigger: Option<Trigger>,
     open: bool,
     disabled: bool,
     toggle: Option<Handler>,
@@ -73,6 +76,8 @@ impl Select {
             indicator: &crate::ui::CHOICE,
             field: false,
             width: 260.0,
+            compact_menu: false,
+            trigger: None,
             open: false,
             disabled: false,
             toggle: None,
@@ -113,6 +118,16 @@ impl Select {
         self.width = value;
         self
     }
+    /// Fit short lists to their content, keeping up to ten choices visible.
+    pub fn compact_menu(mut self) -> Self {
+        self.compact_menu = true;
+        self
+    }
+    /// Supply the trigger face while keeping the combobox's value, focus and menu handling.
+    pub fn trigger_with(mut self, f: impl FnOnce(&Kit, &str, bool) -> El + 'static) -> Self {
+        self.trigger = Some(Box::new(f));
+        self
+    }
     pub fn open(mut self, value: bool) -> Self {
         self.open = value;
         self
@@ -147,14 +162,8 @@ impl Select {
         }));
         self
     }
-    fn field(&mut self, k: &Kit) -> El {
-        let value = self
-            .current
-            .as_deref()
-            .map(self.option_label)
-            .unwrap_or(&self.placeholder);
-        let display = self.display.as_deref().unwrap_or(value);
-        let mut field = k.interactive(
+    fn default_field(&self, k: &Kit, display: &str) -> El {
+        let field = k.interactive(
             row()
                 .gap(if self.field { 8.0 } else { 4.0 })
                 .center_y()
@@ -182,7 +191,7 @@ impl Select {
                 })),
         );
         if self.field {
-            field = field
+            field
                 .w(self.width)
                 .border(
                     1.0,
@@ -192,26 +201,41 @@ impl Select {
                         k.c.border_base
                     },
                 )
-                .child(icon(self.indicator, 13.0).color(k.c.icon_muted));
+                .child(icon(self.indicator, 13.0).color(k.c.icon_muted))
         } else {
-            field = field
+            field
                 .w(
                     (rune::text::measure(display, &[], k.ty.ui_medium, None).0 + 26.0)
                         .clamp(36.0, 220.0),
                 )
-                .child(icon(&rune_kit::glyphs::CHEVRON_DOWN, 10.0).color(k.c.icon_muted));
+                .child(icon(&rune_kit::glyphs::CHEVRON_DOWN, 10.0).color(k.c.icon_muted))
         }
-        field = field
-            .key(format!("{}-trigger", self.key))
-            .role("combobox")
-            .label(&self.label)
-            .help(format!("{}: {value}", self.label))
-            .a11y_value(value)
-            .expanded(self.open)
-            .disabled(self.disabled)
-            .focusable(!self.disabled)
-            .focus_ring(1.5, 1.0, k.c.border_focus)
-            .opacity(if self.disabled { 0.45 } else { 1.0 });
+    }
+    fn field(&mut self, k: &Kit) -> El {
+        let value = self
+            .current
+            .as_deref()
+            .map(self.option_label)
+            .unwrap_or(&self.placeholder);
+        let display = self.display.as_deref().unwrap_or(value);
+        let mut field = match self.trigger.take() {
+            Some(render) => render(k, display, self.open),
+            None => self.default_field(k, display),
+        }
+        .key(format!("{}-trigger", self.key))
+        .role("combobox")
+        .label(&self.label)
+        .help(format!("{}: {value}", self.label))
+        .a11y_value(value)
+        .expanded(self.open)
+        .disabled(self.disabled)
+        .focusable(!self.disabled)
+        .focus_ring(
+            1.5,
+            if self.compact_menu { -1.5 } else { 1. },
+            k.c.border_focus,
+        )
+        .opacity(if self.disabled { 0.45 } else { 1.0 });
         if let Some(f) = self.toggle.take() {
             field = f(field);
         }
@@ -226,28 +250,42 @@ impl Select {
             return trigger;
         }
         let anchor = format!("{}-trigger", self.key);
-        let width = rune::memo::window_layout(&anchor)
+        let compact = self.compact_menu;
+        let (height, inset, gap, padding, check) = if compact {
+            (26., 8., 6., 4., k.glyph.check)
+        } else {
+            (32., 10., 12., 6., k.glyph.check_small)
+        };
+        let check_size = 13.;
+        let extra_width = 2. * (padding + inset) + gap + check_size;
+        let mut width = rune::memo::window_layout(&anchor)
             .map_or(self.width, |r| r[2])
-            .clamp(200.0, 340.0);
+            .clamp(if compact { 144. } else { 200. }, 340.);
         let mut list = col()
             .w_full()
-            .gap(2.0)
+            .gap(if compact { 1. } else { 2. })
             .focus_group()
             .role("listbox")
             .label(&self.label);
         for (i, choice) in self.options.iter().enumerate() {
             let selected = self.current.as_ref() == Some(choice);
             let label = (self.option_label)(choice);
+            if compact && width < 340. {
+                let label_width = rune::text::measure(label, &[], k.ty.ui_medium, None)
+                    .0
+                    .ceil();
+                width = width.max((label_width + extra_width).min(340.));
+            }
             let mut item = k
                 .interactive(
                     row()
                         .w_full()
-                        .min_h(32.0)
-                        .px(10.0)
-                        .gap(12.0)
+                        .min_h(height)
+                        .px(inset)
+                        .gap(gap)
                         .center_y()
                         .radius(6.0)
-                        .fill(if selected {
+                        .fill(if selected && !compact {
                             k.c.hover
                         } else {
                             rune::Color::TRANSPARENT
@@ -257,13 +295,15 @@ impl Select {
                                 text(label)
                                     .font(if selected { k.ty.ui_medium } else { k.ty.ui })
                                     .color(k.c.text_base)
+                                    .help_when_truncated(label)
                                     .truncate(),
                             ),
                         )
                         .child(
-                            icon(k.glyph.check_small, 13.0)
+                            icon(check, check_size)
                                 .color(k.c.text_accent)
-                                .opacity(if selected { 1.0 } else { 0.0 }),
+                                .opacity(if selected { 1.0 } else { 0.0 })
+                                .a11y_hidden(),
                         ),
                 )
                 .key(format!("option{i}"))
@@ -272,7 +312,7 @@ impl Select {
                 .focusable(true)
                 .focus_selected(selected)
                 .focus_highlight(k.c.hover)
-                .focus_ring(1.0, 0.0, k.c.border_focus);
+                .focus_ring(1., if compact { -1. } else { 0. }, k.c.border_focus);
             if let Some(f) = &self.choose {
                 item = f(choice, item);
             }
@@ -285,14 +325,14 @@ impl Select {
             .key(format!("{}-content", self.key))
             .label(&self.label)
             .w(width)
-            .padding(6.0)
+            .padding(padding)
             .gap(6.0)
             .focus_return(&anchor)
             .children(self.search)
             .child(
                 col()
                     .w_full()
-                    .max_h(238.0)
+                    .max_h(if compact { 270. } else { 238. })
                     .min_h(0.0)
                     .scroll(rune::ScrollSpec {
                         stick_bottom: false,

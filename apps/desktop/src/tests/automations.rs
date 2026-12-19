@@ -16,10 +16,189 @@ fn inbox_actions_and_definition_history_are_scoped_to_the_selected_run() {
         )
     });
     click(&mut rt, "automation-manage");
-    click(&mut rt, "automation-actions-nightly-audit");
-    click(&mut rt, "automation-history");
+    click(&mut rt, "automation-history-nightly-audit");
     assert!(rt.find("automation-run-result-run-audit-failed").is_some());
     assert!(rt.find("automation-run-result-run-vm-cleanup").is_none());
+}
+
+#[test]
+fn a_failure_without_a_checkout_can_be_read_without_losing_the_filter() {
+    let mut rt = design_runtime("automations-attention", (800., 620.));
+    click(&mut rt, "automation-status-trigger");
+    click(&mut rt, "option4");
+    click(&mut rt, "automation-inbox");
+    click(&mut rt, "automation-manage");
+    click(&mut rt, "automation-inbox");
+    assert!(rt.find("automation-run-result-run-audit-active").is_none());
+    click(&mut rt, "automation-details-run-prep-failed");
+    let detail = element(&rt, "automation-detail-run-prep-failed");
+    assert!(
+        detail
+            .text
+            .as_deref()
+            .unwrap()
+            .contains("locked by another checkout")
+    );
+    assert!(detail.visible[3] >= detail.rect[3] - 1.);
+    key(&mut rt, Key::Escape, Mods::default());
+    advance(&mut rt, 0.2);
+    assert!(rt.find("automation-detail-run-prep-failed").is_none());
+    assert!(element(&rt, "automation-details-run-prep-failed").focused);
+    assert!(rt.find("automation-retry-run-prep-failed").is_some());
+    key(&mut rt, Key::Enter, Mods::default());
+    advance(&mut rt, 0.2);
+    assert!(rt.find("automation-detail-run-prep-failed").is_some());
+    assert_eq!(
+        crate::automations::attention_count(rt.state.live.as_ref().unwrap()),
+        2
+    );
+}
+
+#[test]
+fn compact_template_opens_an_unsaved_draft_and_returns_to_the_starter() {
+    let mut rt = design_runtime("automations-empty", (800., 620.));
+    click(&mut rt, "automation-starter-2");
+    rt.update(|s, _| {
+        let state = &s.live.as_ref().unwrap().automations;
+        assert!(state.definitions.is_empty());
+        let spec = state.editor.as_ref().unwrap().spec();
+        assert_eq!(
+            spec.trigger,
+            caelum_core::automations::Trigger::CheckFailure
+        );
+        assert_eq!(spec.policy, caelum_core::automations::Policy::WorktreeWrite);
+        assert!(spec.prompt.contains("{{event}}"));
+    });
+    for key in [
+        "automation-policy-trigger",
+        "automation-save",
+        "automation-target-trigger",
+    ] {
+        let control = element(&rt, key);
+        assert!(control.visible[3] >= control.rect[3] - 1., "{control:?}");
+    }
+    click(&mut rt, "automation-cancel");
+    assert!(element(&rt, "automation-starter-2").focused);
+}
+
+#[test]
+fn choosing_a_folder_belongs_to_the_open_automation_draft() {
+    let mut rt = design_runtime("automations-empty", (800., 620.));
+    let browse = |rt: &mut Runtime<Workspace>| {
+        click(rt, "automation-project-trigger");
+        let key = rt
+            .elements()
+            .into_iter()
+            .find(|e| {
+                e.role == "option" && e.label.as_deref() == Some("Choose folder…") && !e.exiting
+            })
+            .unwrap()
+            .key
+            .unwrap();
+        click(rt, &key);
+        assert!(rt.file_dialog().is_some());
+    };
+    click(&mut rt, "automation-starter-1");
+    browse(&mut rt);
+    rt.resolve_file_dialog(Some("/projects/other".into()))
+        .unwrap();
+    advance(&mut rt, 0.2);
+    let state = &rt.state.live.as_ref().unwrap().automations;
+    assert_eq!(state.project.as_deref(), Some("/projects/other"));
+    assert_eq!(state.editor.as_ref().unwrap().name.text, "Morning briefing");
+    browse(&mut rt);
+    click(&mut rt, "automation-cancel");
+    click(&mut rt, "automation-starter-2");
+    rt.resolve_file_dialog(Some("/projects/late".into()))
+        .unwrap();
+    advance(&mut rt, 0.2);
+    let state = &rt.state.live.as_ref().unwrap().automations;
+    assert_eq!(state.project.as_deref(), Some("/projects/caelum"));
+    assert_eq!(state.editor.as_ref().unwrap().name.text, "Fix failing CI");
+}
+
+#[test]
+fn the_last_result_reveals_its_session_without_scrolling_the_filters_away() {
+    let mut rt = design_runtime("automations-attention", (800., 620.));
+    let top = element(&rt, "automation-status-trigger").rect;
+    click(&mut rt, "automation-details-run-audit-ok");
+    advance(&mut rt, 0.6);
+    let last = element(&rt, "automation-row-run-audit-ok");
+    assert!(last.visible[3] >= last.rect[3] - 1., "{last:?}");
+    assert_eq!(element(&rt, "automation-status-trigger").rect, top);
+    assert!(rt.elements().iter().any(|e| {
+        e.text
+            .as_deref()
+            .is_some_and(|s| s.contains("Session: ses_automation_audit_ok"))
+    }));
+}
+
+#[test]
+fn compact_repeat_reopens_from_the_keyboard_without_covering_save() {
+    let mut rt = design_runtime("automations", (800., 620.));
+    click(&mut rt, "automation-edit-nightly-audit");
+    click(&mut rt, "automation-repeat-trigger");
+    click(&mut rt, "option0");
+    click(&mut rt, "automation-repeat-trigger");
+    key(&mut rt, Key::End, Mods::default());
+    key(&mut rt, Key::Escape, Mods::default());
+    advance(&mut rt, 0.2);
+    assert!(element(&rt, "automation-repeat-trigger").focused);
+    assert_eq!(
+        element(&rt, "automation-cron").text.as_deref(),
+        Some("0 7 * * 1-5")
+    );
+
+    key(&mut rt, Key::Enter, Mods::default());
+    advance(&mut rt, 0.2);
+    let [x, y, w, _] = element(&rt, "automation-repeat-content").rect;
+    let [left, top, _, h] = element(&rt, "automation-cancel").rect;
+    assert!(y >= element(&rt, "main-pane").rect[1]);
+    assert!(x + w <= left || y >= top + h);
+    key(&mut rt, Key::End, Mods::default());
+    key(&mut rt, Key::Enter, Mods::default());
+    advance(&mut rt, 0.2);
+    let state = &rt.state.live.as_ref().unwrap().automations;
+    assert_eq!(
+        state.editor.as_ref().unwrap().spec().trigger,
+        caelum_core::automations::Trigger::Cron("0 7 * * 0".into())
+    );
+    assert!(element(&rt, "automation-repeat-trigger").focused);
+}
+
+#[test]
+fn editing_a_schedule_keeps_the_draft_on_an_invalid_custom_expression() {
+    let mut rt = design_runtime("automations", (800., 620.));
+    click(&mut rt, "automation-edit-nightly-audit");
+    fill(&mut rt, "automation-time", "17:16");
+    click(&mut rt, "automation-repeat-trigger");
+    click(&mut rt, "option0");
+    assert_eq!(
+        element(&rt, "automation-cron").text.as_deref(),
+        Some("16 17 * * 1-5")
+    );
+    fill(&mut rt, "automation-cron", "0 30 * * 1-5");
+    key(
+        &mut rt,
+        Key::Command('s'),
+        Mods {
+            cmd: true,
+            ..Default::default()
+        },
+    );
+    advance(&mut rt, 0.2);
+    assert!(rt.find("automation-form-error").is_some());
+    click(&mut rt, "automation-name");
+    assert!(rt.find("automation-form-error").is_some());
+    assert_eq!(
+        element(&rt, "automation-cron").text.as_deref(),
+        Some("0 30 * * 1-5")
+    );
+    fill(&mut rt, "automation-cron", "*/15 8-16 * * MON-FRI");
+    assert!(rt.find("automation-form-error").is_none());
+    key(&mut rt, Key::Escape, Mods::default());
+    advance(&mut rt, 0.2);
+    assert!(element(&rt, "automation-edit-nightly-audit").focused);
 }
 
 #[test]
@@ -125,9 +304,11 @@ fn fresh_vm_run_opens_saved_artifact_without_resuming_the_deleted_vm_session() {
 
 #[test]
 fn missing_fresh_vm_artifact_keeps_the_run_out_of_an_unrelated_session() {
-    let mut rt = design_runtime("automations-attention", (1280.0, 1000.0));
+    let mut rt = design_runtime("automations-attention", (800.0, 620.0));
     reveal(&mut rt, "automation-run-result-run-vm-failed");
     click(&mut rt, "automation-run-result-run-vm-failed");
+    let alert = element(&rt, "automation-error");
+    assert!(alert.visible[3] >= alert.rect[3] - 1.);
 
     rt.update(|s, _| {
         let l = s.live.as_ref().unwrap();
@@ -173,10 +354,14 @@ fn global_attention_entry_includes_only_completed_runs() {
 #[test]
 fn fresh_vm_gate_checks_boat_without_hiding_local_provider_choices() {
     let rt = design_runtime("automations-gate", (800.0, 620.0));
+    let create = element(&rt, "automation-save");
+    assert!(create.disabled && !create.focusable);
     let barrier = element(&rt, "automation-barrier");
     let text = barrier.text.as_deref().unwrap_or_default();
     assert!(text.contains("Connect Boat"), "{text:?}");
     assert!(!text.contains("is not installed"), "{text:?}");
+    assert!(barrier.visible[3] >= barrier.rect[3] - 1.);
+    assert!(element(&rt, "automation-check-boat").visible[3] >= 30.);
     assert!(rt.find("automation-provider-trigger").is_some());
 }
 

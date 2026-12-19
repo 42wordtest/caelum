@@ -70,7 +70,7 @@ fn editor_preserves_trigger_provider_target_and_permission() {
     let mut editor = Editor::new();
     editor.name.replace_text("Review labels");
     editor.prompt.replace_text("Inspect the linked issue.");
-    editor.select_trigger(TriggerKind::IssueLabeled);
+    editor.trigger = TriggerKind::IssueLabeled;
     editor.label.replace_text("needs-triage");
     editor.provider = AutomationProvider::OpenCode;
     editor.target = ExecutionTarget::FreshVm;
@@ -85,4 +85,35 @@ fn editor_preserves_trigger_provider_target_and_permission() {
     assert_eq!(spec.policy, Policy::WorktreeWrite);
     assert_eq!(spec.model.as_deref(), Some("openai/gpt-6"));
     assert_eq!(spec.effort.as_deref(), Some("high"));
+}
+
+#[test]
+fn a_clock_edit_round_trips_through_custom_cron_without_rewriting_other_schedules() {
+    use super::schedule::Schedule;
+    let mut weekdays = Schedule::new("0 9 * * 1-5");
+    assert_eq!(weekdays.input.text, "09:00");
+    weekdays.input.replace_text("16:42");
+    weekdays.select("Fridays");
+    weekdays.select("Custom cron");
+    assert_eq!(weekdays.input.text, "42 16 * * 5");
+    weekdays.select("Daily");
+    assert_eq!(weekdays.expression().as_deref(), Some("42 16 * * *"));
+    for invalid in ["24:00", "09:60", "8:3", "", "17:00:00"] {
+        weekdays.input.replace_text(invalid);
+        assert!(weekdays.expression().is_none(), "{invalid}");
+    }
+    for cron in [
+        "*/15 8-17 * * MON-FRI",
+        "0 9 * * 7",
+        "0 9 1 * *",
+        "00 08 * * 3",
+        " 0  08 1 * * ",
+    ] {
+        let value = Schedule::new(cron);
+        assert_eq!(value.expression().as_deref(), Some(cron));
+    }
+    let mut custom = Schedule::new("*/15 8-17 * * MON-FRI");
+    custom.select("Daily");
+    custom.select("Custom cron");
+    assert_eq!(custom.input.text, "*/15 8-17 * * MON-FRI");
 }

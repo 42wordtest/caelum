@@ -26,47 +26,27 @@ pub fn policy(policy: &Policy) -> &'static str {
 pub fn trigger(trigger: &Trigger) -> String {
     match trigger {
         Trigger::Manual => "Manual".into(),
-        Trigger::Cron(value) => schedule(value).unwrap_or_else(|| format!("Cron · {value} UTC")),
+        Trigger::Cron(value) => {
+            super::schedule::description(value).unwrap_or_else(|| format!("Cron · {value} UTC"))
+        }
         Trigger::CheckFailure => "Check failure".into(),
         Trigger::ReviewComment => "Review comment".into(),
         Trigger::IssueLabeled(label) => format!("Issue label · {label}"),
     }
 }
 
-fn schedule(value: &str) -> Option<String> {
-    let fields: Vec<_> = value.split_whitespace().collect();
-    let [minute, hour, "*", "*", days] = fields.as_slice() else {
-        return None;
-    };
-    let frequency = match *days {
-        "*" => "Daily",
-        "1-5" => "Weekdays",
-        "0" | "7" => "Sundays",
-        "1" => "Mondays",
-        "2" => "Tuesdays",
-        "3" => "Wednesdays",
-        "4" => "Thursdays",
-        "5" => "Fridays",
-        "6" => "Saturdays",
-        _ => return None,
-    };
-    Some(format!(
-        "{frequency} at {:02}:{:02} UTC",
-        hour.parse::<u8>().ok()?,
-        minute.parse::<u8>().ok()?
-    ))
-}
+pub(super) const MANUAL_HELP: &str = "Starts only when you choose Run in Manage.";
 
 pub fn trigger_help(trigger: &Trigger) -> String {
     match trigger {
-        Trigger::Manual => "Runs only when you choose Run now.".into(),
+        Trigger::Manual => MANUAL_HELP.into(),
         Trigger::Cron(value) => format!("Five-field UTC schedule: {value}"),
         Trigger::CheckFailure => "Runs when a check fails on an open pull request.".into(),
         Trigger::ReviewComment => {
             "Runs when a new review comment arrives on a pull request.".into()
         }
         Trigger::IssueLabeled(label) => {
-            format!("Runs when a new issue receives the label “{label}”.")
+            format!("Runs when an issue receives the label “{label}”.")
         }
     }
 }
@@ -100,27 +80,23 @@ pub fn run_meta(run: &RunView) -> String {
     if let Some(effort) = &run.effort {
         parts.push(format!("{effort} effort"));
     }
-    if let Some(checkout) = &run.checkout
-        && let Some(name) = checkout.file_name().and_then(|name| name.to_str())
-    {
-        parts.push(name.to_owned());
-    }
     parts.join(" · ")
 }
 
-pub fn run_help(run: &RunView) -> String {
-    let mut help = format!("{} · {}", run.name, run_meta(run));
-    if !run.detail.trim().is_empty() {
-        help.push('\n');
-        help.push_str(run.detail.trim());
-    }
+pub fn run_context(run: &RunView) -> String {
+    let mut help = format!(
+        "{} · {}\n{}",
+        run.project,
+        utc(run.timestamp_ms),
+        run_meta(run)
+    );
     if let Some(checkout) = &run.checkout {
         help.push_str("\nCheckout: ");
         help.push_str(&checkout.to_string_lossy());
     }
-    if run.target == ExecutionTarget::FreshVm {
-        help.push_str("\nThe fresh VM and its resumable provider session were deleted; open the saved transcript and patch.");
-    } else if let Some(session) = &run.session_id {
+    if run.target != ExecutionTarget::FreshVm
+        && let Some(session) = &run.session_id
+    {
         help.push_str("\nSession: ");
         help.push_str(session);
     }
