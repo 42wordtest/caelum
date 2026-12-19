@@ -300,6 +300,7 @@ interactions = {
         {"t": 0.25, "key": "output-details-0-reply"},
         {"t": 0.45, "type": "move", "x": 0, "y": 0},
     ]),
+    "overlapping-edits-open": ("overlapping-edits-many", [{"t": 0.25, "key": "edit-overlaps"}]),
     "turn-summary-files": ("turn-summary", [{"t": 0.25, "key": "turn-summary-toggle-0-reply"}]),
     "turn-summary-hover": ("turn-summary", [{"t": 0.25, "type": "move", "key": "turn-summary-review-0-reply"}]),
     "turn-summary-diff": ("turn-summary", [
@@ -428,6 +429,7 @@ scenes += ("merge-auto-enabled", "merge-auto-error")
 scenes += ("overview-cached", "overview-image")
 scenes += ("provider-timeout", "provider-rejection")
 scenes += ("turn-summary", "turn-summary-compact", "message-actions", "steering")
+scenes += ("overlapping-edits", "overlapping-edits-many")
 scenes += ("work-fold", "work-fold-expanded", "work-fold-live", "work-fold-failed", "work-fold-exit")
 scenes += ("composer-skills",)
 scenes += ("shells-collapsed", "vercel", "vercel-settings", "sidebar-projects")

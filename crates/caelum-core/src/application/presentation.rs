@@ -6,6 +6,7 @@ use serde_json::Value;
 mod activity;
 mod entry;
 mod excerpt;
+mod overlap;
 mod progress;
 #[cfg(test)]
 mod progress_tests;
@@ -20,6 +21,7 @@ pub use entry::{entry_duration, entry_outcome};
 pub use excerpt::excerpt;
 pub use excerpt::latest_assistant_message;
 pub use excerpt::latest_message;
+pub use overlap::{EditOverlap, EditOverlaps};
 pub use progress::TurnPreview;
 pub use tool_hint::{running_step, tool_action};
 pub(crate) use tool_hint::{tool_detail, tool_diagnostic};
