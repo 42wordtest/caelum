@@ -7,7 +7,14 @@ pub fn setup(s: &mut Workspace, wake: Waker) {
     if let Some(live) = &mut s.live {
         live.diagrams = crate::diagrams::State::new(wake.clone());
         if !live.evaluation && !live.fixture {
-            live.start(Store(Store::default_path()), wake);
+            let path = Store::default_path();
+            live.start(Store(path.clone()), wake.clone());
+            if live.store_lock.is_some() {
+                match caelum_api::Server::start(path.with_extension("api.json"), move || wake()) {
+                    Ok(server) => live.api = Some(server),
+                    Err(error) => eprintln!("Caelum API: {error}"),
+                }
+            }
         }
     }
 }
@@ -33,6 +40,7 @@ impl Live {
         }
         self.wake = Some(wake.clone());
         self.media = crate::media::State::new(wake.clone());
+        self.automations.attach(wake.clone());
         self.runtime = Some(Runtime::new(move || wake()));
         crate::composer::voice::refresh(self);
         self.app.enable_store(store.0);
@@ -41,6 +49,7 @@ impl Live {
 
 impl Drop for Live {
     fn drop(&mut self) {
+        drop(self.api.take());
         self.app.home.draft.text.clone_from(&self.home.editor.text);
         self.panels.remember(&mut self.app);
         for (i, editor) in self.drafts.iter().enumerate() {

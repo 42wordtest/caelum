@@ -7,6 +7,7 @@ mod conversation;
 mod export;
 mod feed;
 pub mod forms;
+pub mod handoff;
 mod inbox;
 mod notifications;
 pub(crate) mod paste;

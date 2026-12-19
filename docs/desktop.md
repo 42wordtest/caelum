@@ -158,6 +158,11 @@ remaining conversations share the available width equally.
 Other projects show just their badge, name and activity. Click a project to
 return to its last active open thread, or click the current badge to fold or
 unfold its tabs.
+Right-click a project badge or conversation tab and choose **Pin project**.
+Pinned badges stay at the start of the titlebar while conversation tabs scroll.
+Worktrees share their project’s pin. Closing the last tab keeps the badge;
+select it to return to the project or start a draft if no conversation remains.
+Right-click the badge and choose **Unpin project** to keep just the open tabs.
 Chats without a project always keep their titles. Caelum restores open tabs in their
 last order on restart. A ring means work is running, a solid dot marks an
 unread reply and an amber dot means the agent needs your input.

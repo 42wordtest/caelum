@@ -32,6 +32,7 @@ pub struct State {
     pub(crate) background: RefCell<Option<Background>>,
     position: Rc<Cell<ScrollPos>>,
     mounted: bool,
+    destination_hovered: bool,
     catalogue: Option<caelum_core::application::Scope>,
 }
 
@@ -42,6 +43,7 @@ impl Default for State {
             background: RefCell::default(),
             position: Default::default(),
             mounted: false,
+            destination_hovered: false,
             catalogue: None,
         }
     }
@@ -156,6 +158,7 @@ pub fn sync(l: &mut Live, tx: &mut Tx) -> bool {
         changed = true;
     }
     if !mounted {
+        l.home.destination_hovered = false;
         l.home.background.get_mut().take();
     }
     changed

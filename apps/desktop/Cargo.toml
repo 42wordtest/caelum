@@ -8,6 +8,7 @@ license = "MIT"
 description = "Caelum's native coding workspace"
 
 [dependencies]
+caelum-api = { path = "../../crates/caelum-api" }
 blake3 = "1"
 bytemuck = { version = "1.25", features = ["derive"] }
 chrono = { version = "0.4", default-features = false, features = ["clock"] }

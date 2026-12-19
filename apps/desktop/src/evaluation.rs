@@ -1,6 +1,7 @@
 //! Deterministic demanding workload, explicitly opt-in and isolated from user data.
 mod feed;
 mod files;
+mod handoff;
 mod mermaid;
 mod models;
 mod requests;
@@ -9,6 +10,7 @@ mod review;
 pub(crate) use review::seed_review_files;
 mod scenes;
 mod turns;
+mod usage;
 mod work;
 mod worktrees;
 
@@ -409,7 +411,7 @@ fn polish_scene(state: &mut Workspace, name: &str) -> bool {
             return true;
         }
         if name.starts_with("usage") {
-            scenes::apply_usage(&mut l.app, project, name);
+            usage::apply_usage(&mut l.app, project, name);
             crate::commands::open_session_usage(state, 0);
         } else {
             crate::commands::open_stats(state);
@@ -419,7 +421,7 @@ fn polish_scene(state: &mut Workspace, name: &str) -> bool {
             finish_fixture_reads(l);
         }
         if matches!(name, "stats" | "stats-empty") {
-            scenes::apply_stats(l, project, name);
+            usage::apply_stats(l, project, name);
         }
         if name == "stats-error" {
             for (id, _) in l.app.commands() {
@@ -697,6 +699,9 @@ pub(crate) fn density_scene(
 
 /// Populated regression scenes share the production renderer and use no services.
 pub fn scene(state: &mut Workspace, name: &str) {
+    if name == "handoff" {
+        return handoff::scene(state);
+    }
     if name == "checkpoints" {
         return scenes::checkpoints(state);
     }
@@ -720,6 +725,9 @@ pub fn scene(state: &mut Workspace, name: &str) {
         return work::fold(state, name);
     }
     if mermaid::scene(state, name) {
+        return;
+    }
+    if crate::automations::scene(state, name) {
         return;
     }
     if polish_scene(state, name) {

@@ -124,6 +124,7 @@ fn long_project_names_leave_room_for_the_sidebar_actions_at_minimum_width() {
 #[test]
 fn session_hover_swaps_the_age_for_actions_without_covering_the_title_or_pr() {
     let mut rt = design_runtime("session-feed", (800., 620.));
+    reveal(&mut rt, "live-session-1");
     rt.check_live_only(false);
     let (x, y) = rt.find("live-session-1").unwrap();
     let commits = rt.stats.commits;
@@ -142,6 +143,7 @@ fn session_hover_swaps_the_age_for_actions_without_covering_the_title_or_pr() {
 
     rt.update(|s, _| s.sidebar.set_width(200.));
     advance(&mut rt, 0.3);
+    reveal(&mut rt, "live-session-3");
     let owner = element(&rt, "live-session-3");
     let child = |rt: &Runtime<Workspace>, key: &str| {
         rt.elements()

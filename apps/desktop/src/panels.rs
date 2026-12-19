@@ -4,6 +4,7 @@ mod changes;
 mod context_breakdown;
 mod feedback;
 mod files;
+pub(crate) mod handoff;
 mod history;
 mod inspector_view;
 pub(crate) use inspector_view::surface as inspector_surface;
@@ -85,6 +86,7 @@ use std::{
 pub enum Screen {
     Home,
     Overview,
+    Automations,
     #[default]
     Conversation,
     Files,
@@ -102,6 +104,7 @@ pub enum Screen {
     Settings,
     Session,
     Fork,
+    Handoff,
     Timeline,
     Checkpoints,
     Context,
