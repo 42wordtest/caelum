@@ -235,11 +235,9 @@ pub(super) fn providers(s: &Workspace, k: &Kit, layers: &mut Vec<El>) -> El {
                 field("Model", model, favorite, k),
                 Some(field("Reasoning effort", effort, None, k)),
             )
-            .pt(14.),
+            .pt(14.)
+            .pb(10.),
         );
-        if let Some(choices) = choices {
-            body = body.child(subagents(s, &scope, choices, k, layers));
-        }
     } else {
         body = body
             .child(setting_row(
@@ -286,6 +284,34 @@ pub(super) fn providers(s: &Workspace, k: &Kit, layers: &mut Vec<El>) -> El {
             ),
             k,
         ));
+    }
+    let selected = app.focus_model(&scope);
+    let target = scope.clone();
+    let mut focus = Select::new::<&str>("settings-focus-model", &[])
+        .appearance(SelectAppearance::Field)
+        .current(selected)
+        .placeholder("Provider titles")
+        .label("Session titles and progress model")
+        .open(live(s).models.is_open_for_focus())
+        .on_toggle(move |s: &mut Workspace| crate::models::open_focus(s, target.clone()));
+    if let Some(model) =
+        choices.and_then(|c| c.models.iter().find(|m| Some(m.id.as_str()) == selected))
+    {
+        focus = focus.display(&model.name);
+    }
+    body = body.child(ui::divider(k)).child(setting_row(
+        "Session titles and progress",
+        "",
+        focus
+            .trigger(k)
+            .w(MODEL_WIDTH)
+            .help("Choosing a model sends recent messages for background updates and may incur usage charges"),
+        k,
+    ));
+    if provider == Provider::OpenCode
+        && let Some(choices) = choices
+    {
+        body = body.child(subagents(s, &scope, choices, k, layers));
     }
     body
 }

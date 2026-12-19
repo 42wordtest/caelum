@@ -393,6 +393,7 @@ impl Workspace {
                 .prompt_started(session.last_activity, now);
         }
         session.record_activity(now);
+        session.focus = Default::default();
         session.error = None;
         session.options_dirty = false;
         session.revision += 1;

@@ -11,6 +11,19 @@ use super::{lock, protocol, transport, AntigravityError, AntigravityProvider, Se
 use crate::projects::Project;
 
 impl AntigravityProvider {
+    pub(crate) fn generate_focus(
+        &self,
+        path: &str,
+        session: &str,
+        model: &str,
+        prompt: &str,
+    ) -> Result<String, AntigravityError> {
+        let project = Project::open(path)?;
+        let connection = self.connection(&project)?;
+        self.verify_session_owned(&connection, &project, session)?;
+        print_text(&self.executable()?, prompt, Some(&(model.into(), None)))
+    }
+
     pub fn rename(
         &self,
         project_path: impl AsRef<Path>,
@@ -259,11 +272,21 @@ pub(super) fn generate_title(
     let prompt = format!(
         "Generate a concise, descriptive session title (3 to 7 words, no quotes, no trailing punctuation, no markdown, single line) that captures the current topic of this conversation. Reply with ONLY the title.\n\nConversation:\n{excerpt}"
     );
+    let raw = print_text(executable, &prompt, model)?;
+    sanitize_title(&raw)
+        .ok_or_else(|| AntigravityError::Protocol("Antigravity title response was empty".into()))
+}
+
+fn print_text(
+    executable: &Path,
+    prompt: &str,
+    model: Option<&(String, Option<String>)>,
+) -> Result<String, AntigravityError> {
     let mut command = Command::new(executable);
     command
         .args([
             "--print",
-            &prompt,
+            prompt,
             "--disable-slash-commands",
             "--output-format",
             "json",
@@ -303,8 +326,7 @@ pub(super) fn generate_title(
     let raw = parsed["response"].as_str().ok_or_else(|| {
         AntigravityError::Protocol("Antigravity title response has no text".into())
     })?;
-    sanitize_title(raw)
-        .ok_or_else(|| AntigravityError::Protocol("Antigravity title response was empty".into()))
+    Ok(raw.to_owned())
 }
 
 pub(super) fn sanitize_title(raw: &str) -> Option<String> {

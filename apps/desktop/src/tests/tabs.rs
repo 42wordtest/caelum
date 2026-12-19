@@ -4,6 +4,37 @@ mod projects;
 use super::*;
 use crate::live::{live, live_mut};
 
+#[test]
+fn holding_control_previews_recent_threads_before_committing_or_cancelling() {
+    use crate::ui::tabs::recent::modifiers;
+    let mut rt = design_runtime("thread-tabs", (800., 620.));
+    fill(&mut rt, "live-draft-0", "Keep my draft");
+    click(&mut rt, "t-local-4");
+    let ctrl = Mods {
+        ctrl: true,
+        ..Default::default()
+    };
+    rt.update(|s, tx| modifiers(s, ctrl, tx));
+    key(&mut rt, Key::Tab, ctrl);
+    advance(&mut rt, 0.3);
+    assert_eq!(live(&rt.state).app.selected, Some(4));
+    assert!(element(&rt, "recent-local-0").item_selected);
+    let list = element(&rt, "recent-threads");
+    assert_eq!(list.rect, list.visible);
+    key(&mut rt, Key::Tab, ctrl);
+    assert!(!element(&rt, "recent-local-0").item_selected);
+    key(&mut rt, Key::Escape, ctrl);
+    rt.update(|s, tx| modifiers(s, Mods::default(), tx));
+    assert_eq!(live(&rt.state).app.selected, Some(4));
+    rt.update(|s, tx| modifiers(s, ctrl, tx));
+    key(&mut rt, Key::Tab, ctrl);
+    rt.update(|s, tx| modifiers(s, Mods::default(), tx));
+    advance(&mut rt, 0.2);
+    assert_eq!(live(&rt.state).app.selected, Some(0));
+    assert_eq!(live(&rt.state).drafts[0].text, "Keep my draft");
+    assert!(rt.find("recent-threads").is_none());
+}
+
 fn tab(rt: &Runtime<Workspace>, slot: usize) -> Option<ElementInfo> {
     rt.elements()
         .into_iter()

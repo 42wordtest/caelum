@@ -47,6 +47,9 @@ pub(crate) fn menu_row(l: &Live, k: &Kit, id: &str, item: MenuItem) -> MenuItem 
 
 pub(crate) fn shortcut(s: &mut Workspace, ev: &KeyEvent, tx: &mut Tx) -> bool {
     let Some(l) = &s.live else { return false };
+    if l.tabs.cycling.active() {
+        return super::recent::key(s, ev, tx);
+    }
     let switcher = context::is_open_for(s, "thread-switcher-trigger");
     if (!switcher && !l.terminal_unobscured())
         || l.base_obscured()
@@ -66,10 +69,14 @@ pub(crate) fn shortcut(s: &mut Workspace, ev: &KeyEvent, tx: &mut Tx) -> bool {
         return true;
     }
     let tabs = &l.tabs;
-    let target = if Chord::new(ChordKey::Tab)
-        .with(ChordMod::Ctrl)
-        .matches_tx(ev, tx)
+    let ctrl_tab = Chord::new(ChordKey::Tab).with(ChordMod::Ctrl);
+    if !switcher
+        && tabs.cycling.ctrl
+        && (ctrl_tab.matches_tx(ev, tx) || ctrl_tab.with(ChordMod::Shift).matches_tx(ev, tx))
     {
+        return super::recent::key(s, ev, tx);
+    }
+    let target = if ctrl_tab.matches_tx(ev, tx) {
         let current = l.app.selected_tab();
         tabs.recent
             .iter()

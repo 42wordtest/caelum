@@ -21,6 +21,7 @@ pub use entry::{entry_duration, entry_outcome};
 pub use excerpt::excerpt;
 pub use excerpt::latest_assistant_message;
 pub use excerpt::latest_message;
+pub(in crate::application) use excerpt::message_head;
 pub use overlap::{EditOverlap, EditOverlaps};
 pub use progress::TurnPreview;
 pub use tool_hint::{running_step, tool_action};

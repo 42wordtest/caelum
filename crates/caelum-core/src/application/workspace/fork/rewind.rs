@@ -102,6 +102,7 @@ impl Workspace {
             }
         };
         self.sessions[index].controls = Status::Rewinding;
+        self.sessions[index].focus.cancel_live();
         let id = self.request(
             Command::Rewind {
                 key: source.clone(),

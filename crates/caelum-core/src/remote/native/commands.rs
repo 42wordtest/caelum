@@ -37,6 +37,7 @@ pub(super) fn admitted(command: &Command, root: &str, runner: bool, host: Host) 
         }
         Command::Rename(k, _)
         | Command::RegenerateTitle(k)
+        | Command::SessionFocus(k, ..)
         | Command::Rewind { key: k, .. }
         | Command::Archive(k, _)
         | Command::DeleteSession(k)
@@ -115,6 +116,7 @@ fn runner_owner(command: &Command) -> Option<&str> {
         | Command::DeleteSession(k)
         | Command::Rename(k, _)
         | Command::RegenerateTitle(k)
+        | Command::SessionFocus(k, ..)
         | Command::Cancel(k)
             if k.scope.provider == Provider::OpenCode =>
         {

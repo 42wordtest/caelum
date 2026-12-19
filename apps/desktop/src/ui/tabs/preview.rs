@@ -34,7 +34,7 @@ pub(super) fn view(s: &Workspace, k: &Kit) -> Option<El> {
                 .max_lines(5),
         )
         .child(ui::caption(detail, k).wrap_anywhere().max_lines(4))
-        .children(snippet(s, &tab, title, k))
+        .children(snippet(s, &tab, title, k, 3))
         .on_any_press(|s: &mut Workspace, _, _, tx| {
             super::dismiss_preview(s, tx);
         });
@@ -52,7 +52,7 @@ pub(super) fn view(s: &Workspace, k: &Kit) -> Option<El> {
     ))
 }
 
-fn snippet(s: &Workspace, tab: &Open, title: &str, k: &Kit) -> Option<El> {
+pub(super) fn snippet(s: &Workspace, tab: &Open, title: &str, k: &Kit, lines: usize) -> Option<El> {
     let app = &live(s).app;
     let mut mark = None;
     let mut ink = k.c.text_base;
@@ -66,7 +66,16 @@ fn snippet(s: &Workspace, tab: &Open, title: &str, k: &Kit) -> Option<El> {
                     }
                     _ => ui::busy_icon(&ui::MATRIX, 12., k),
                 });
-                activity.label
+                match activity.kind {
+                    ActivityKind::Working
+                    | ActivityKind::Thinking
+                    | ActivityKind::Responding
+                    | ActivityKind::Tool => session
+                        .focus_progress()
+                        .map(str::to_owned)
+                        .unwrap_or(activity.label),
+                    _ => activity.label,
+                }
             } else if let Some(message) = session.error.as_deref().or_else(|| {
                 session
                     .conversation
@@ -76,6 +85,11 @@ fn snippet(s: &Workspace, tab: &Open, title: &str, k: &Kit) -> Option<El> {
             }) {
                 ink = k.c.danger.fg;
                 excerpt(message)
+            } else if let Some(progress) = session.focus_progress() {
+                match session.focus_next() {
+                    Some(next) => format!("{progress}\nNext: {next}"),
+                    None => progress.into(),
+                }
             } else {
                 latest_assistant_message(&session.conversation.entries)?
             }
@@ -120,7 +134,7 @@ fn snippet(s: &Workspace, tab: &Open, title: &str, k: &Kit) -> Option<El> {
                     .min_w(0.)
                     .shrink()
                     .wrap_anywhere()
-                    .max_lines(3),
+                    .max_lines(lines),
             ),
     )
 }

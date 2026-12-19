@@ -13,10 +13,14 @@ pub fn configure(app: App<Workspace>) -> App<Workspace> {
     #[cfg(target_os = "macos")]
     let app = app.keep_running().transparent(true);
     app.standard_menus()
+        .on_modifiers(crate::ui::tabs::recent::modifiers)
         .on_focus(|s, focused, _| {
             if s.live.is_some() {
                 let live = live::live_mut(s);
                 live.app.window_background = !focused;
+                if !focused {
+                    live.tabs.cycling = Default::default();
+                }
                 if focused && !live.fixture && !live.evaluation {
                     crate::composer::voice::refresh(live);
                     live.app.refresh_files();

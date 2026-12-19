@@ -62,6 +62,23 @@ fn title_regeneration_uses_native_patch_checks_ownership_and_streams_the_new_nam
 
     assert!(!project.join("requests.jsonl").exists());
 
+    let root = project.to_str().unwrap();
+    assert!(provider
+        .generate_focus(root, "ses_foreign", "other/model/b", "Label the work")
+        .is_err());
+    assert!(!project.join("requests.jsonl").exists());
+    assert_eq!(
+        provider
+            .generate_focus(root, "ses_fake", "other/model/b", "Label the work")
+            .unwrap(),
+        "Generated label"
+    );
+    let session = provider
+        .resume_session(&project, "ses_fake")
+        .unwrap()
+        .session;
+    assert_eq!(session.model.as_deref(), Some("local/original"));
+
     fs::write(project.join("title-error"), "").unwrap();
     assert!(provider.regenerate_title(&project, "ses_fake").is_err());
     provider.shutdown();

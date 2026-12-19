@@ -18,12 +18,14 @@ const NORMAL_LIMIT: usize = 8;
 const HISTORY_LIMIT: usize = 2;
 const ACTIONS_LIMIT: usize = 4;
 const CONTROL_LIMIT: usize = 2;
+const FOCUS_LIMIT: usize = 2;
 
 pub(super) struct Mailboxes {
     normal: mpsc::Sender<Request>,
     history: mpsc::Sender<Request>,
     actions: mpsc::Sender<Request>,
     control: mpsc::Sender<Request>,
+    focus: mpsc::Sender<Request>,
 }
 
 impl Mailboxes {
@@ -40,6 +42,8 @@ impl Mailboxes {
                 | Command::Load(_)
         ) {
             &self.control
+        } else if matches!(command, Command::SessionFocus(..)) {
+            &self.focus
         } else if matches!(
             command,
             Command::Resume(_)
@@ -88,13 +92,14 @@ impl Workers {
         let (history_tx, history) = mpsc::channel(128);
         let (actions_tx, actions) = mpsc::channel(128);
         let (control_tx, control) = mpsc::channel(128);
+        let (focus_tx, focus) = mpsc::channel(16);
         let (stop, stopped) = oneshot::channel();
         let thread = thread::Builder::new()
             .name("caelum-commands".into())
             .spawn(move || {
                 let runtime = tokio::runtime::Builder::new_current_thread()
                     .max_blocking_threads(
-                        NORMAL_LIMIT + HISTORY_LIMIT + ACTIONS_LIMIT + CONTROL_LIMIT,
+                        NORMAL_LIMIT + HISTORY_LIMIT + ACTIONS_LIMIT + CONTROL_LIMIT + FOCUS_LIMIT,
                     )
                     .build()
                     .expect("start command runtime");
@@ -121,6 +126,7 @@ impl Workers {
                                 dispatch(normal, NORMAL_LIMIT, run.clone()),
                                 dispatch(history, HISTORY_LIMIT, run.clone()),
                                 dispatch(actions, ACTIONS_LIMIT, run.clone()),
+                                dispatch(focus, FOCUS_LIMIT, run.clone()),
                                 dispatch(control, CONTROL_LIMIT, run),
                             );
                         } => {}
@@ -135,6 +141,7 @@ impl Workers {
                 history: history_tx,
                 actions: actions_tx,
                 control: control_tx,
+                focus: focus_tx,
             },
             Self { thread, stop },
         )

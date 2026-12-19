@@ -41,6 +41,7 @@ impl Session {
     }
 
     pub(super) fn reset_backend(&mut self) {
+        self.focus = Default::default();
         let entries = std::mem::take(&mut self.conversation.entries);
         self.conversation = Conversation::default();
         self.conversation.entries = entries;

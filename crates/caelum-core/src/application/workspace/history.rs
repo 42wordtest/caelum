@@ -284,6 +284,7 @@ impl Workspace {
             if let Some(working) = page.is_working {
                 session.conversation.set_working(working);
             }
+            session.reconcile_brief();
             if page.model.is_some() && !session.options_dirty {
                 session.options.model = page.model;
                 session.options.effort = page.effort;

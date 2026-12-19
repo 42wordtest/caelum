@@ -54,7 +54,11 @@ impl Workspace {
             return;
         }
         if let Pending::RegenerateTitle(index) = pending {
-            self.finish_title_update(index, request);
+            self.finish_title_update(index, request, matches!(result, Ok(Reply::Done)));
+            return;
+        }
+        if let Pending::SessionFocus(index) = pending {
+            self.finish_focus(index, request, result);
             return;
         }
         if let Pending::HydratePaste(index) = pending {
@@ -197,6 +201,7 @@ impl Workspace {
                     | Pending::Task(_)
                     | Pending::Open(..)
                     | Pending::Generate(_)
+                    | Pending::SessionFocus(_)
                     | Pending::Mention { .. }
                     | Pending::HydratePaste(_)
                     | Pending::Attachment(..)
@@ -343,6 +348,7 @@ impl Workspace {
                                 }
                                 session.remote_id = saved.remote_id;
                                 session.title = saved.title;
+                                session.focus.saved = saved.brief;
                                 session.last_activity = saved.last_activity;
                                 session.title_state = super::titles::TitleState::restored(
                                     saved.manual_title,

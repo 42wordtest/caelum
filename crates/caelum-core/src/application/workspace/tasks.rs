@@ -308,6 +308,15 @@ impl Workspace {
         });
         self.note_worktree_completion(&task, &result);
         if let Ok(TaskReply::Preferences(settings)) = &result {
+            for session in &mut self.sessions {
+                let provider = session.scope.provider.as_str();
+                if crate::remote::native::checkout_id(&session.scope.project).is_none()
+                    && self.preferences.focus_models.get(provider)
+                        != settings.focus_models.get(provider)
+                {
+                    session.focus = Default::default();
+                }
+            }
             self.preferences = settings.as_ref().clone();
         }
         if matches!(task, Task::Shell { .. }) {
