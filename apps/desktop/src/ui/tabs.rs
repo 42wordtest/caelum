@@ -6,6 +6,7 @@
 
 mod groups;
 mod layout;
+mod pins;
 mod preview;
 mod switching;
 
@@ -134,7 +135,14 @@ impl State {
             .iter()
             .filter_map(|id| Open::from_feed(app, id))
             .collect();
-        self.recent.clear();
+        // Seed each pin with the remembered checkout after restart. Sync drops
+        // closed conversations before keyboard navigation sees this history.
+        self.recent = app
+            .preferences
+            .pinned_projects
+            .iter()
+            .filter_map(|path| app.best_project_session(path).map(FeedSession::Local))
+            .collect();
         self.groups = groups::Groups::default();
     }
 
@@ -475,7 +483,11 @@ fn labels<'a>(l: &'a crate::live::Live, selected: Option<usize>, k: &Kit) -> Vec
 }
 
 fn group_surface(slot: El, member: groups::Slot, k: &Kit) -> El {
-    let left = if member.header { k.radius.md } else { 0. };
+    let left = if member.header || member.first() && member.pinned {
+        k.radius.md
+    } else {
+        0.
+    };
     let right = if member.last() { k.radius.md } else { 0. };
     let fill = k.c.layer_02;
     slot.fill(fill)
@@ -516,7 +528,8 @@ fn item<'a>(
                 if expanded {
                     slot = group_surface(slot, label.slot, k).help(label.text);
                 }
-                slot.w(width)
+                crate::context::project_tab(slot, path, format!("t-project-{path}"))
+                    .w(width)
                     .offset(shift, 0.)
                     .expanded(expanded)
                     .label(format!("{} · {count} tabs", label.text))
@@ -545,6 +558,9 @@ fn item<'a>(
         editing = true;
     }
     item.decorate(move |mut slot, _| {
+        if let Some(path) = label.group {
+            slot = crate::context::project_tab(slot, path, format!("t-{}", label.tab.id()));
+        }
         if label.slot.expanded {
             slot = group_surface(slot, label.slot, k).label(label.title);
             // Rune reserves a leading avatar even when empty. Let the label use
@@ -598,6 +614,20 @@ pub(super) fn plus(k: &Kit) -> El {
 }
 
 pub(crate) fn strip(s: &Workspace, k: &Kit, viewport: Option<f32>) -> El {
+    if let Some((rail, width)) = pins::rail(s, k, viewport) {
+        let room = viewport.map(|v| (v - width - layout::GAP).max(0.));
+        return row()
+            .center_y()
+            .w_full()
+            .min_w(0.)
+            .gap(layout::GAP)
+            .child(rail)
+            .child(row().min_w(0.).grow(1.).child(threads(s, k, room)));
+    }
+    threads(s, k, viewport)
+}
+
+fn threads(s: &Workspace, k: &Kit, viewport: Option<f32>) -> El {
     let l = live(s);
     let selected = l.app.selected_tab().and_then(|feed| l.tabs.position(&feed));
     let active = selected.map(|i| {

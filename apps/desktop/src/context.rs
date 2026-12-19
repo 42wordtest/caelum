@@ -7,7 +7,7 @@ mod workspace;
 mod worktree;
 
 pub(crate) use files::path;
-pub(crate) use project::{project, project_group, remote_checkout};
+pub(crate) use project::{project, project_group, project_tab, remote_checkout};
 pub(crate) use session::{actions as session, button as session_button};
 pub(crate) use workspace::button as workspace_button;
 pub(crate) use workspace::workspace;
