@@ -16,9 +16,9 @@ fn effort_labels_fit_and_line_up_with_their_slider_stops() {
     click(&mut rt, "effort-trigger");
     let popup = element(&rt, "effort-content");
     assert!(popup.rect[0] >= 0. && popup.rect[0] + popup.rect[2] <= 800.);
-    let [x, y, width, _] = element(&rt, "effort-slider").rect;
+    let (_, y) = rt.find("effort-slider").unwrap();
     let ids = ["low", "medium", "high", "xhigh", "max", "ultra", "personal"];
-    for (i, id) in ids.iter().enumerate() {
+    for id in ids {
         let stop = element(&rt, &format!("effort-stop-{id}"));
         let label = rt
             .elements()
@@ -30,14 +30,14 @@ fn effort_labels_fit_and_line_up_with_their_slider_stops() {
             "{id}"
         );
         let center = stop.rect[0] + stop.rect[2] / 2.;
-        let tick = x + 8. + (width - 16.) * i as f32 / (ids.len() - 1) as f32;
-        assert!((center - tick).abs() <= 1., "{id}: {center} vs {tick}");
-        rt.pointer_down(center, y + 12.);
-        rt.pointer_up(center, y + 12.);
+        rt.pointer_down(center, y);
+        rt.pointer_up(center, y);
         advance(&mut rt, 0.1);
+        let (planet, _) = rt.find("orbit-planet").unwrap();
+        assert!((center - planet).abs() <= 1., "{id}: {center} vs {planet}");
         assert_eq!(
             live(&rt.state).app.sessions[0].options.effort.as_deref(),
-            Some(*id)
+            Some(id)
         );
         assert_eq!(element(&rt, "effort-content").rect[2], popup.rect[2]);
     }

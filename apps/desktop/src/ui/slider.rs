@@ -1,4 +1,8 @@
+mod orbit;
+
 use crate::Workspace;
+use orbit::Orbit;
+pub(crate) use orbit::orbit_slider;
 use rune::{Color, Cursor, Drag, El, Phase, Tx, col, el, row, text};
 use rune_kit::Kit;
 
@@ -47,63 +51,6 @@ pub(crate) fn stepped_slider(
         .child(labels)
 }
 
-pub(crate) struct CompactStyle {
-    pub label_width: f32,
-    pub ramp: [Color; 3],
-}
-
-impl CompactStyle {
-    fn color_at(&self, t: f32) -> Color {
-        let [start, middle, end] = self.ramp;
-        if t <= 0.5 {
-            start.mix(middle, t * 2.)
-        } else {
-            middle.mix(end, t * 2. - 1.)
-        }
-    }
-
-    // Reveal a fixed gradient so each stop keeps its color as the thumb moves.
-    fn fill(&self, rail: El, full_width: f32) -> El {
-        let [start, middle, end] = self.ramp;
-        rail.clip_rounded(2.).child(
-            el().absolute(0., 0.)
-                .w(full_width)
-                .h_full()
-                .linear_gradient(
-                    std::f32::consts::FRAC_PI_2,
-                    [(0., start), (0.5, middle), (1., end)],
-                ),
-        )
-    }
-}
-
-pub(crate) fn stepped_slider_compact(
-    title: &'static str,
-    track_key: &'static str,
-    stops: &[Stop<'_>],
-    style: CompactStyle,
-    position: Position,
-    on_select: impl Fn(&mut Workspace, Option<usize>) + Clone + 'static,
-    k: &Kit,
-) -> El {
-    let (track, labels) = slider_controls(
-        title,
-        track_key,
-        stops,
-        position,
-        Some(&style),
-        on_select,
-        k,
-    );
-    // Center the first and last ticks over their labels. The hit area follows the track.
-    let inset = (style.label_width - THUMB) / 2.;
-    col()
-        .w_full()
-        .gap(2.0)
-        .child(row().w_full().px(inset).child(track))
-        .child(labels)
-}
-
 fn track_part(x: f32, width: f32, height: f32) -> El {
     el().absolute(x, (TRACK_HEIGHT - height) / 2.)
         .size(width, height)
@@ -116,7 +63,7 @@ fn slider_controls(
     track_key: &'static str,
     stops: &[Stop<'_>],
     position: Position,
-    compact: Option<&CompactStyle>,
+    orbit: Option<&Orbit>,
     on_select: impl Fn(&mut Workspace, Option<usize>) + Clone + 'static,
     k: &Kit,
 ) -> (El, El) {
@@ -128,16 +75,15 @@ fn slider_controls(
     let max_index = count.saturating_sub(1).max(1);
     let progress = selected.unwrap_or(0) as f32 / max_index as f32;
     let track_width = rune::memo::window_layout(track_key).map_or(320.0, |r| r[2].max(64.0));
-    let thumb = THUMB;
+    let (thumb, rail_height) = match orbit {
+        Some(_) => (TRACK_HEIGHT, 2.),
+        None => (THUMB, 4.),
+    };
     let inset = thumb / 2.0;
     let usable = (track_width - thumb).max(1.0);
     let thumb_x = progress * usable;
-    let selected_color = compact.map_or(k.c.text_base, |style| style.color_at(progress));
-    let (rail_height, tick) = match compact {
-        Some(_) => (2., 8.),
-        None => (4., 5.),
-    };
-    let active = track_part(inset, thumb_x, 4.);
+    let selected_color = orbit.map_or(k.c.text_base, |style| style.color_at(progress));
+    let active = track_part(inset, thumb_x, rail_height);
 
     let mut track = el()
         .key(track_key)
@@ -151,29 +97,30 @@ fn slider_controls(
                 .map_or("Default", |s| s.label),
         )
         .cursor(Cursor::Pointer)
+        .children(orbit.map(|style| style.sky(track_width, k)))
         .child(track_part(inset, usable, rail_height).fill(k.c.border_base))
-        .child(match compact {
+        .child(match orbit {
             Some(style) => style.fill(active, usable),
             None => active.fill(k.c.text_accent),
         });
     for i in 0..count {
         let t = i as f32 / max_index as f32;
-        let x = inset + t * usable - tick / 2.;
-        let color = if selected.is_some_and(|selected| i <= selected) {
-            compact.map_or(k.c.text_accent, |style| style.color_at(t))
-        } else {
-            k.c.border_strong
-        };
-        track = track.child(track_part(x, tick, tick).fill(color));
+        let center = inset + t * usable;
+        let lit = selected.is_some_and(|selected| i <= selected);
+        track = track.child(match orbit {
+            Some(style) => style.star(center, t, lit, k),
+            None => track_part(center - 2.5, 5., 5.).fill(if lit {
+                k.c.text_accent
+            } else {
+                k.c.border_strong
+            }),
+        });
     }
     let drag_select = on_select.clone();
     track = track
         .children(selected.map(|_| {
-            if compact.is_some() {
-                track_part(thumb_x, thumb, thumb)
-                    .fill(selected_color)
-                    .border(2., k.c.layer_01)
-                    .shadow(0., 6., k.alpha(selected_color, 0.45))
+            if orbit.is_some() {
+                orbit::planet(thumb_x, selected_color, k)
             } else {
                 track_part(thumb_x, thumb, thumb)
                     .fill(k.c.layer_01)
@@ -249,7 +196,7 @@ fn slider_controls(
         if let Some(description) = stop.description {
             item = item.description(description);
         }
-        if let Some(style) = compact {
+        if let Some(style) = orbit {
             item = item.w(style.label_width);
             if selected.unwrap_or(0) == i {
                 item = item.autofocus();
