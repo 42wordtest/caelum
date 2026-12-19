@@ -19,6 +19,11 @@ interactions = {
     "thread-switcher": ("thread-tabs", [{"t": 0.35, "key": "thread-switcher-trigger"}]),
     "thread-groups": ("thread-groups", []),
     "thread-groups-open": ("thread-groups", [{"t": 0.35, "key": "t-project-/projects/caelum"}]),
+    "thread-pins": ("thread-groups", [
+        {"t": 0.2, "type": "secondary-click", "key": "t-project-/projects/caelum"},
+        {"t": 0.4, "key": "pin-project"},
+        {"t": 0.7, "key": "t-project-/projects/caelum"},
+    ]),
     "thread-preview": ("thread-tabs", [{"t": 0.5, "type": "move", "key": "t-local-4"}]),
     "split-switcher": ("composer-split-many", [{"t": 0.35, "key": "split-switcher-trigger"}]),
     "split-overview": ("composer-split", [
@@ -107,6 +112,7 @@ interactions = {
         {"t": 0.25, "key": "nav-home"}, {"t": 0.5, "type": "move", "x": 0, "y": 0},
     ]),
     "home-continue-on-vm": ("home-draft", [{"t": 0.25, "key": "composer-target"}, {"t": 0.5, "key": "continue-on-vm"}]),
+    "home-project-hover": ("home", [{"t": 0.65, "type": "move", "key": "home-destination-trigger"}]),
     "remote-handoff-new": ("remote-handoff", [{"t": 0.25, "key": "handoff-new-vm"}]),
     "question-invalid": ("questions", [{"t": 0.25, "key": "question-fixture-target-0"}, {"t": 0.5, "key": "question-submit-fixture"}]),
     "question-pending": ("questions", [{"t": 0.25, "key": "question-submit-fixture"}]),
@@ -188,6 +194,13 @@ interactions = {
     "user-copy": ("messages", [
         {"t": 0.15, "type": "scroll", "key": "live-transcript-0", "dy": 180, "dur": 0.15},
         {"t": 0.6, "type": "move", "key": "copy-user-0-opencode-formatted"},
+    ]),
+    "automations-create": ("automations", [{"t": 0.25, "key": "automation-new"}]),
+    "automations-edit": ("automations", [{"t": 0.25, "key": "automation-edit-nightly-audit"}]),
+    "automations-trigger": ("automations-editor", [{"t": 0.25, "key": "automation-trigger-trigger"}]),
+    "automations-target": ("automations-editor", [
+        {"t": 0.1, "type": "scroll", "key": "automations-scroll", "dy": -260, "dur": 0.2},
+        {"t": 0.4, "key": "automation-target-trigger"},
     ]),
     "merge-method": ("checks", [{"t": 0.25, "key": "merge-method-trigger"}]),
     "auto-merge-enabling": ("merge-blocked", [{"t": 0.25, "key": "set-auto-merge"}]),
@@ -422,6 +435,7 @@ scenes += ("session-feed", "session-feed-details", "session-feed-child", "sessio
 scenes += ("conversation-overview",)
 scenes += ("sidebar-worktrees", "sidebar-worktrees-many", "sidebar-worktrees-projects", "sidebar-worktrees-vercel", "worktrees-empty")
 scenes += ("vercel-worktrees", "vercel-worktrees-empty", "worktree-manager", "worktree-discard")
+scenes += ("automations", "automations-empty", "automations-editor", "automations-gate", "automations-attention", "automations-artifact")
 scenes += ("vercel-timeline",)
 scenes += ("patch-short", "patch-long", "patch-multi", "vercel-patch-short", "vercel-patch-long", "vercel-patch-multi")
 scenes += ("about-checking", "about-current", "about-update", "about-release", "about-ahead", "about-error", "vercel-about", "vercel-about-update")
@@ -639,6 +653,16 @@ EXPECTATIONS = {
     "timeline-search": Expect(texts=("The tab strip now restores the selected thread.", "continue")),
     "vercel-timeline": Expect((("button", "Earlier turns"),), texts=("5 turns", "Error", "Running", "Updated the sidebar in PR #42.")),
     "timeline-bookmarks": Expect((("button", "Show all turns"),), texts=("2 bookmarks", "Updated the sidebar in PR #42.")),
+    "automations-create": Expect((("form", "New automation"),)),
+    "automations-edit": Expect((("form", "Edit automation"),)),
+    "automations": Expect((
+        ("button", "New automation"),
+        ("button", "Run Nightly dependency audit now"),
+    )),
+    "automations-attention": Expect((
+        ("button", "Manage"),
+        ("button", "Nightly VM audit"),
+    )),
     "diagram-inspector": Expect((("region", "Mermaid diagram"), ("img", "Mermaid diagram"))),
     "mermaid": Expect(MERMAID),
     "mermaid-architecture": Expect(MERMAID),
@@ -690,7 +714,7 @@ def capture_plan(binary, output, only=()):
                 command = [
                     str(binary), "--design-fixture", "--theme", theme,
                     *(["--chrome"] if label in ("window-chrome", "window-chrome-collapsed") else []),
-                    "--scale", "1", "--at", "1.8" if label == "patch-expanded" else "1", "--size",
+                    "--scale", "1", "--at", "1.8" if label in ("patch-expanded", "thread-pins") else "1", "--size",
                     "800x620" if compact or scene in ("compact", "crowded") else
                     "1600x950" if label in ("conversation-overview-idle", "overview-sidebar", "overview-pr-list", "overview-pr-search", "overview-worktree-search") else
                     "1512x982" if scene == "thread-subagents" else

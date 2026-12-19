@@ -7,6 +7,32 @@ use caelum_core::application::{Attachment, Command, Event, Provider, Reply, Sess
 
 const DESTINATION: &str = "home-destination-trigger";
 
+#[test]
+fn destination_shimmers_once_on_entry_without_moving_the_picker() {
+    let mut rt = design_runtime("home", (800., 620.));
+    let trigger = element(&rt, DESTINATION).rect;
+    let (x, y) = rt.find(DESTINATION).unwrap();
+    let band = "home-destination-shimmer";
+    rt.pointer_move(x, y);
+    advance(&mut rt, 0.25);
+    let start = element(&rt, band).rect[0];
+    advance(&mut rt, 0.25);
+    assert!(element(&rt, band).rect[0] > start);
+    assert_eq!(element(&rt, DESTINATION).rect, trigger);
+    advance(&mut rt, 0.6);
+    assert!(element(&rt, band).visible[2] < 1.);
+    rt.pointer_move(0., 0.);
+    advance(&mut rt, 0.1);
+    rt.set_system_reduced_motion(true);
+    rt.pointer_move(x, y);
+    advance(&mut rt, 0.3);
+    assert!(
+        !rt.elements()
+            .iter()
+            .any(|e| !e.exiting && e.key.as_deref() == Some(band))
+    );
+}
+
 fn assert_destination(rt: &Runtime<Workspace>, name: &str) {
     let trigger = element(rt, DESTINATION);
     assert!(trigger.focusable);

@@ -82,7 +82,12 @@ pub fn view(
                 .items_center()
                 .gap(if compact { 6. } else { 8. })
                 .child(wordmark(k, if compact { 0.4 } else { 0.5 }).key("home-wordmark"))
-                .child(row().w_full().justify_center().child(destination(s, k))),
+                .child(
+                    row()
+                        .w_full()
+                        .justify_center()
+                        .child(destination(s, k, reduced_motion)),
+                ),
         )
         .child(composer(s, k, layers))
         .children(crate::starters::home(s, k))
@@ -160,7 +165,7 @@ pub fn view(
         .child(canvas)
 }
 
-fn destination(s: &Workspace, k: &Kit) -> El {
+fn destination(s: &Workspace, k: &Kit, reduced_motion: bool) -> El {
     let l = live(s);
     let app = &l.app;
     let path = app.home.draft.project.as_deref();
@@ -173,15 +178,19 @@ fn destination(s: &Workspace, k: &Kit) -> El {
         }
     }
     let open = crate::palette::destinations::picker_shown(l);
-    k.interactive(
+    k.interactive_with(
         row()
             .center_y()
             .h(30.)
-            .px(8.)
+            .px(10.)
             .gap(5.)
-            .radius(6.)
+            .radius(k.radius.md)
+            .clip_rounded(k.radius.md)
+            .hover_group_pointer()
             .min_w(0.)
             .shrink(),
+        k.c.text_base.alpha(0.08),
+        k.c.pressed,
     )
     .role("button")
     .focusable(true)
@@ -191,8 +200,36 @@ fn destination(s: &Workspace, k: &Kit) -> El {
     .a11y_value(path.map_or("General", |_| name.as_str()))
     .help(path.unwrap_or("General · Choose a project"))
     .expanded(open)
+    .on_hover_change(|s: &mut Workspace, inside, _| live_mut(s).home.destination_hovered = inside)
     .on_press(super::destination_picker)
-    .children(available.then(|| text("Working in").font(k.ty.body).color(k.c.text_muted)))
+    .children(
+        (l.home.destination_hovered && !open && !reduced_motion).then(|| {
+            let ink = k.c.text_base;
+            el().key("home-destination-shimmer")
+                .absolute(0., 0.)
+                .w_frac(0.5)
+                .h_full()
+                .linear_gradient(
+                    1.85,
+                    [
+                        (0., ink.alpha(0.)),
+                        (0.5, ink.alpha(if k.dark { 0.15 } else { 0.09 })),
+                        (1., ink.alpha(0.)),
+                    ],
+                )
+                .looping(
+                    rune::LoopSpec::slide(0.8, [-1., 0.], [2., 0.]).easing(rune::Easing::LINEAR),
+                )
+                .loop_times(1)
+                .a11y_hidden()
+        }),
+    )
+    .children(available.then(|| {
+        text("Working in")
+            .font(k.ty.body)
+            .color(k.c.text_muted)
+            .group_color(k.c.text_base)
+    }))
     .child(
         text(name)
             .font(k.ty.body_medium)

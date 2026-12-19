@@ -72,6 +72,7 @@ pub struct Live {
     pub runner: crate::runner::State,
     pub split: crate::split::SplitLayout,
     pub subagents: crate::subagents::State,
+    pub automations: crate::automations::State,
     pub window_width: Cell<f32>,
     pub commands: crate::commands::State,
     pub models: crate::models::Picker,
@@ -92,6 +93,7 @@ pub struct Live {
     evaluation_ticks: usize,
     runtime: Option<Runtime>,
     store_lock: Option<caelum_core::application::StoreLock>,
+    api: Option<caelum_api::Server>,
     pub(crate) expanded: HashSet<(usize, String)>,
     pub(crate) collapsed_patches: HashSet<(usize, String)>,
     visible_entries: HashSet<(usize, String)>,
@@ -149,6 +151,7 @@ impl Live {
             runner: Default::default(),
             split: Default::default(),
             subagents: Default::default(),
+            automations: Default::default(),
             window_width: Cell::new(1280.0),
             commands: Default::default(),
             models: Default::default(),
@@ -169,6 +172,7 @@ impl Live {
             evaluation_ticks: 0,
             runtime: None,
             store_lock: None,
+            api: None,
             expanded: HashSet::new(),
             collapsed_patches: Default::default(),
             visible_entries: Default::default(),
@@ -326,7 +330,9 @@ impl Live {
         if (selected != self.app.selected || review)
             && !matches!(
                 self.panels.screen,
-                crate::panels::Screen::Home | crate::panels::Screen::Overview
+                crate::panels::Screen::Home
+                    | crate::panels::Screen::Overview
+                    | crate::panels::Screen::Automations
             )
         {
             self.panels.screen = crate::panels::Screen::Conversation;
@@ -396,7 +402,9 @@ impl Live {
         }
         if !matches!(
             self.panels.screen,
-            crate::panels::Screen::Home | crate::panels::Screen::Overview
+            crate::panels::Screen::Home
+                | crate::panels::Screen::Overview
+                | crate::panels::Screen::Automations
         ) && (self.app.selected != selected
             || (was_archived
                 && self
