@@ -5,6 +5,10 @@ use rune::Tx;
 
 impl Live {
     pub fn poll(&mut self, tx: &mut Tx) -> bool {
+        let recovery_changed = super::recovery::poll(self);
+        if self.recovery.is_some() && !self.app.restored() {
+            return recovery_changed;
+        }
         self.sync_appearance(tx);
         let stream = self.stream_snapshot();
         self.sync_tabs();
@@ -16,7 +20,8 @@ impl Live {
         let routes_changed = crate::panels::sync_routes(self, tx);
         self.app.conversation_hidden =
             self.panels.screen != crate::panels::Screen::Conversation || self.base_obscured();
-        let mut changed = self.media.poll() | self.diagrams.poll() | routes_changed;
+        let mut changed =
+            self.media.poll() | self.diagrams.poll() | routes_changed | recovery_changed;
         let commit = rune::commit_generation();
         if self.last_image_commit != commit {
             self.last_image_commit = commit;
@@ -98,7 +103,13 @@ impl Live {
             self.app.merge_broker_event(None, event);
         }
         changed |= self.apply_events(events);
-        if let Some(api) = &mut self.api {
+        if !self.app.restored() && self.app.recovery_store().is_some() {
+            super::recovery::open(self);
+            return true;
+        }
+        if self.app.restored()
+            && let Some(api) = &mut self.api
+        {
             changed |= api.poll(&mut self.app, had_events);
         }
         changed |= crate::split::sync(self);

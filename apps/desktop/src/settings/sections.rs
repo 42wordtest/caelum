@@ -411,6 +411,17 @@ pub(super) fn about(s: &Workspace, k: &Kit) -> El {
     }
     body = body.child(links).child(ui::divider(k));
     body = body.child(setting_row(
+        "Workspace recovery",
+        "Snapshots, drafts and session links",
+        row().justify_end().child(
+            Button::new("Backups and import…")
+                .on_press(|s: &mut Workspace| crate::live::recovery::open(live_mut(s)))
+                .build(k)
+                .key("workspace-recovery"),
+        ),
+        k,
+    ));
+    body = body.child(setting_row(
         "Import preferences",
         "From a legacy Caelum settings file.",
         row().justify_end().child(

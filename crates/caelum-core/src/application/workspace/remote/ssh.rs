@@ -24,7 +24,7 @@ impl Workspace {
             State::Loading { .. } => {
                 return Err("Your workspace is still loading. Try saving again.".into())
             }
-            State::Unavailable(error) | State::LoadFailed(error) => return Err(error.clone()),
+            State::Unavailable(error) | State::LoadFailed(_, error) => return Err(error.clone()),
             _ => {}
         }
         let machine = SshMachine {
