@@ -132,6 +132,83 @@ fn submission_trace_conforms_to_spock_spec() {
 }
 
 #[test]
+fn antigravity_questions_hold_followups_until_dismissal_or_the_answer_turn_finishes() {
+    for dismiss in [false, true] {
+        let mut app = Workspace::default();
+        let sc = scope(Provider::Antigravity, "/a");
+        let i = started(&mut app, sc.clone(), "thread");
+        let event = |method: &str, params| {
+            Event::Antigravity(caelum_protocol::AntigravityEvent {
+                project_path: "/a".into(),
+                session_id: Some("thread".into()),
+                method: method.into(),
+                params,
+            })
+        };
+        let question = caelum_protocol::QuestionPrompt {
+            provider: "antigravity".into(),
+            project_path: "/a".into(),
+            session_id: "thread".into(),
+            request_id: "ask".into(),
+            title: "Choose".into(),
+            fields: vec![json!({"key":"q0","type":"string","title":"Color"})],
+        };
+        if dismiss {
+            app.apply(Event::Questions(vec![question.clone()]));
+        }
+        app.apply(event(
+            "antigravity/turnCompleted",
+            json!({"awaitingQuestion":true}),
+        ));
+        app.send_background(i, "follow up".into()).unwrap();
+        assert!(!app.sessions[i].working());
+        let answer = json!({"q0":"blue"}).as_object().unwrap().clone();
+        if dismiss {
+            let failed = app.answer(question.clone(), Some(answer.clone())).unwrap();
+            app.apply(Event::Completed(failed, Err("answer rejected".into())));
+        } else {
+            app.apply(Event::Questions(vec![question.clone()]));
+        }
+        app.resume_queue(i);
+        assert_eq!(app.sessions[i].queue.len(), 1);
+
+        let reply = app.answer(question, (!dismiss).then_some(answer)).unwrap();
+        // The broker and provider events travel on independent channels.
+        app.apply(Event::Questions(vec![]));
+        app.apply(Event::Completed(reply, Ok(Reply::Done)));
+        if !dismiss {
+            assert_eq!(app.sessions[i].queue.len(), 1);
+            app.apply(event("antigravity/turnStarted", json!({})));
+            app.apply(event(
+                "antigravity/turnCompleted",
+                json!({"stopReason":"end_turn"}),
+            ));
+            let (request, _) = app
+                .commands()
+                .into_iter()
+                .find(|(_, c)| matches!(c, Command::Resume(_)))
+                .unwrap();
+            let Reply::History(idle) = page(vec![], false) else {
+                unreachable!()
+            };
+            app.apply(Event::Completed(
+                request,
+                Ok(Reply::Resumed(summary(sc, "thread"), idle)),
+            ));
+        }
+        let sent: Vec<_> = app
+            .commands()
+            .into_iter()
+            .filter_map(|(_, c)| match c {
+                Command::Send(key, text, ..) => Some((key.id, text)),
+                _ => None,
+            })
+            .collect();
+        assert_eq!(sent, [("thread".into(), "follow up".into())]);
+    }
+}
+
+#[test]
 fn provider_interruptions_without_error_details_hold_queued_work_after_refresh() {
     for status in ["interrupted", "cancelled", "failed"] {
         let mut app = Workspace::default();

@@ -1,4 +1,4 @@
-use super::{Pending, Workspace};
+use super::{submission::QuestionWait, Pending, Workspace};
 use crate::application::{Command, Event, Notification, Provider, Scope, SessionKey, Task};
 use serde_json::Value;
 
@@ -121,7 +121,23 @@ impl Workspace {
                         Pending::Notify,
                     );
                 }
-                self.questions = prompts;
+                let previous = std::mem::replace(&mut self.questions, prompts);
+                for index in 0..self.sessions.len() {
+                    let session = &self.sessions[index];
+                    if session.scope.provider != Provider::Antigravity
+                        || matches!(session.question_wait, Some(QuestionWait::AnswerTurn(_)))
+                    {
+                        continue;
+                    }
+                    if self.has_question(session) {
+                        self.sessions[index].question_wait = Some(QuestionWait::Form);
+                    } else if previous.iter().any(|p| session.owns_question(p)) {
+                        self.sessions[index].question_wait = None;
+                        if !self.sessions[index].queue.is_empty() {
+                            self.advance_queue(index);
+                        }
+                    }
+                }
                 self.sync_user_wait_timers();
             }
             Event::Codex(event) => self.provider_event(
@@ -287,6 +303,7 @@ impl Workspace {
                     continue;
                 }
                 session.usage = Default::default();
+                session.question_wait = None;
                 session.interrupt_side_question("Provider disconnected.");
                 let first_disconnect = !session.disconnected;
                 let recover =
@@ -415,6 +432,14 @@ impl Workspace {
             let awaiting_question = provider == Provider::Antigravity
                 && method == "antigravity/turnCompleted"
                 && data["awaitingQuestion"].as_bool().unwrap_or(false);
+            if awaiting_question {
+                session.question_wait.get_or_insert(QuestionWait::Form);
+            } else if matches!(
+                method,
+                "antigravity/turnStarted" | "antigravity/turnCompleted"
+            ) {
+                session.question_wait = None;
+            }
             let turn_succeeded = (provider == Provider::OpenCode
                 && method == "session.execution.succeeded")
                 || (provider == Provider::Codex
