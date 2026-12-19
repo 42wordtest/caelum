@@ -84,6 +84,16 @@ pub(super) fn execute(
         effort,
         &artifact,
     );
+    save_outcome(&artifact, run_id, provider, prompt, result)
+}
+
+fn save_outcome(
+    artifact: &artifact::Artifact,
+    run_id: &str,
+    provider: AutomationProvider,
+    prompt: &str,
+    result: Result<(Turn, artifact::Summary), Failure>,
+) -> Outcome {
     let (status, message, session_id, root, summary) = match &result {
         Ok((turn, summary)) => (
             "succeeded",
@@ -101,7 +111,7 @@ pub(super) fn execute(
         ),
     };
     let saved = artifact::write_session(
-        &artifact,
+        artifact,
         &artifact::Session {
             run_id,
             provider,
@@ -143,11 +153,11 @@ pub(super) fn execute(
                 "Fresh VM automation failed. Saved local artifact: {}",
                 artifact.directory.display()
             );
-            if let Some(summary) = &failure.summary {
-                detail.push_str(&format!("\n{}", summary.detail));
-            }
             detail.push_str("\n\n");
             detail.push_str(failure.message.trim());
+            if let Some(summary) = &failure.summary {
+                detail.push_str(&format!("\n\n{}", summary.detail));
+            }
             if let Err(error) = saved {
                 detail.push_str(&format!(
                     "\n\nThe local session artifact was not saved: {error}"
@@ -216,48 +226,65 @@ fn run(
             )
         }
     };
-    let captured = artifact::capture(session, &root, &checkout.pin, artifact, policy);
-    let outcome = match (turn, captured) {
-        (Ok(turn), Ok(summary)) => Ok((turn, summary)),
-        (Err(message), Ok(summary)) => Err(Failure {
-            message,
-            session_id: None,
-            root: Some(root.clone()),
-            summary: Some(summary),
-        }),
-        (Ok(turn), Err(error)) => Err(Failure {
-            message: format!(
-                "The provider completed but its local artifact could not be saved: {error}"
-            ),
-            session_id: Some(turn.session_id),
-            root: Some(root.clone()),
-            summary: None,
-        }),
-        (Err(message), Err(error)) => Err(Failure {
-            message: format!("{message}\n\nThe local artifact could not be saved: {error}"),
-            session_id: None,
-            root: Some(root.clone()),
-            summary: None,
-        }),
-    };
-    match (outcome, vm.cleanup()) {
-        (Ok(value), Ok(())) => Ok(value),
-        (Err(failure), Ok(())) => Err(failure),
-        (Ok((turn, summary)), Err(error)) => Err(Failure {
-            message: format!(
-                "The provider completed successfully, but the fresh VM was not cleaned up: {error}. The run is not considered complete."
-            ),
-            session_id: Some(turn.session_id),
-            root: Some(root.clone()),
-            summary: Some(summary),
-        }),
-        (Err(mut failure), Err(error)) => {
-            failure.message.push_str(&format!(
-                "\n\nThe fresh VM was also not cleaned up: {error}."
-            ));
-            Err(failure)
+    let captured = artifact::capture(
+        &|script, timeout, limit| session.exec_unrecorded(script, timeout, limit),
+        &root,
+        &checkout.pin,
+        artifact,
+        policy,
+    );
+    finish(turn, captured, root, || vm.cleanup())
+}
+
+fn finish(
+    turn: Result<Turn, String>,
+    captured: Result<artifact::Capture, String>,
+    root: String,
+    cleanup: impl FnOnce() -> Result<(), String>,
+) -> Result<(Turn, artifact::Summary), Failure> {
+    let (turn, captured, cleanup) = match (turn, captured, cleanup()) {
+        (Ok(turn), Ok(capture), Ok(())) if capture.violation.is_none() => {
+            return Ok((turn, capture.summary));
         }
+        failure => failure,
+    };
+    // Keep failures ahead of potentially long provider output and diff statistics
+    // so the bounded Inbox detail retains both the reason and cleanup diagnostics.
+    let mut messages = Vec::new();
+    let summary = match captured {
+        Ok(capture) => {
+            messages.extend(capture.violation);
+            Some(capture.summary)
+        }
+        Err(error) => {
+            messages.push(format!("The local artifact could not be saved: {error}"));
+            None
+        }
+    };
+    if let Err(error) = cleanup {
+        let also = if messages.is_empty() && turn.is_ok() {
+            ""
+        } else {
+            "also "
+        };
+        messages.push(format!("The fresh VM was {also}not cleaned up: {error}."));
     }
+    let session_id = match turn {
+        Ok(turn) => {
+            messages.push(format!("Provider response: {}", turn.message.trim()));
+            Some(turn.session_id)
+        }
+        Err(error) => {
+            messages.push(error);
+            None
+        }
+    };
+    Err(Failure {
+        message: messages.join("\n\n"),
+        session_id,
+        root: Some(root),
+        summary,
+    })
 }
 
 fn setup(message: impl Into<String>) -> Failure {

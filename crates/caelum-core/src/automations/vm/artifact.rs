@@ -1,7 +1,7 @@
 //! Bounded diff, transcript and session artifacts captured before the VM is deleted.
 use super::quote;
 
-use super::super::super::remote::native::AutomationSession;
+use super::super::super::remote::native::AutomationOutput;
 use super::super::{AutomationProvider, Policy};
 use std::{
     fs,
@@ -29,6 +29,13 @@ pub(super) struct Summary {
     pub detail: String,
     pub patch: Option<PathBuf>,
 }
+
+pub(super) struct Capture {
+    pub summary: Summary,
+    pub violation: Option<String>,
+}
+
+type Exec<'a> = dyn Fn(&str, Duration, usize) -> Result<AutomationOutput, String> + 'a;
 
 pub(super) struct Session<'a> {
     pub run_id: &'a str,
@@ -79,40 +86,84 @@ impl Artifact {
 }
 
 pub(super) fn capture(
-    session: &AutomationSession,
+    exec: &Exec<'_>,
     root: &str,
     base_oid: &str,
     artifact: &Artifact,
     policy: Policy,
-) -> Result<Summary, String> {
+) -> Result<Capture, String> {
     if !valid_oid(base_oid) {
         return Err("The automation checkout is not pinned to a valid commit.".into());
     }
+    // Inspect the original index before staging intent-to-add entries for the patch.
+    let ignored = match policy {
+        Policy::ReadOnly => "--ignored=matching",
+        Policy::WorktreeWrite => "",
+    };
     let status_script = format!(
-        "cd -P {} && test \"$PWD\" = {} && git -c color.ui=false status --porcelain=v2 -z --untracked-files=all --no-renames",
-        quote(root),
-        quote(root)
+        "set -eu\ncd -P {root}\ntest \"$PWD\" = {root}\ngit rev-parse --verify HEAD\ngit -c color.ui=false status --porcelain=v2 -z --untracked-files=all --no-renames {ignored}",
+        root = quote(root)
     );
-    let status =
-        session.exec_unrecorded(&status_script, Duration::from_secs(60), MAX_STATUS_BYTES)?;
+    let status = exec(&status_script, Duration::from_secs(60), MAX_STATUS_BYTES)?;
     if status.code != 0 {
         return Err("Could not read the automation VM checkout status.".into());
     }
-    let files = status
-        .stdout
+    let mut output = status.stdout.splitn(2, |byte| *byte == b'\n');
+    let head = output
+        .next()
+        .and_then(|line| std::str::from_utf8(line).ok())
+        .filter(|oid| valid_oid(oid))
+        .ok_or("Could not verify the automation VM checkout commit.")?;
+    let paths = output
+        .next()
+        .ok_or("Missing automation VM checkout status.")?;
+    let files = paths
         .split(|byte| *byte == 0)
         .filter(|entry| !entry.is_empty())
         .count();
-    let violation = (files > 0 && matches!(policy, Policy::ReadOnly))
-        .then(|| changed_paths(&status.stdout))
-        .map(|names| format!("The read-only automation changed {files} checkout path(s): {names}"));
+    let mut reasons = Vec::new();
+    if policy == Policy::ReadOnly {
+        if !head.eq_ignore_ascii_case(base_oid) {
+            reasons.push(format!("HEAD from {base_oid} to {head}"));
+        }
+        if files > 0 {
+            reasons.push(format!(
+                "{files} checkout path(s): {}",
+                changed_paths(paths)
+            ));
+        }
+    }
+    let violation = (!reasons.is_empty())
+        .then(|| format!("The read-only automation changed {}", reasons.join("; ")));
+    let summary = capture_diff(exec, root, base_oid, artifact, files)
+        .and_then(|summary| {
+            let text = match &violation {
+                Some(reason) => format!("{reason}\n{}", summary.detail),
+                None => summary.detail.clone(),
+            };
+            write_private(&artifact.directory.join(SUMMARY_FILE), text.as_bytes())?;
+            Ok(summary)
+        })
+        .map_err(|error| match &violation {
+            Some(reason) => format!("{reason}\n\n{error}"),
+            None => error,
+        })?;
+    Ok(Capture { summary, violation })
+}
 
+fn capture_diff(
+    exec: &Exec<'_>,
+    root: &str,
+    base_oid: &str,
+    artifact: &Artifact,
+    files: usize,
+) -> Result<Summary, String> {
     let stage_script = format!(
         "set -eu\ncd -P {root}\ntest \"$PWD\" = {root}\nstage=$(mktemp -d /tmp/caelum-artifact.XXXXXX)\nprintf '%s\\n' \"$stage\"\ngit -c core.hooksPath=/dev/null add -N -A --\ngit -c color.ui=false -c core.quotepath=false -c core.hooksPath=/dev/null diff --no-ext-diff --no-textconv --binary {base} -- > \"$stage/changes.patch\"\ngit -c color.ui=false -c core.quotepath=false -c core.hooksPath=/dev/null diff --numstat {base} -- > \"$stage/numstat\"\ngit -c color.ui=false -c core.quotepath=false -c core.hooksPath=/dev/null diff --stat {base} -- > \"$stage/stat\"\nwc -c < \"$stage/changes.patch\"\n",
         root = quote(root),
         base = quote(base_oid)
     );
-    let staged = session.exec_unrecorded(&stage_script, Duration::from_secs(90), MAX_TEXT_BYTES)?;
+    let staged = exec(&stage_script, Duration::from_secs(90), MAX_TEXT_BYTES)?;
     if staged.code != 0 {
         return Err("Could not prepare the automation diff on the VM.".into());
     }
@@ -140,7 +191,7 @@ pub(super) fn capture(
         .ok_or("The automation VM returned an invalid diff size.")?;
     let truncated = size > MAX_PATCH_BYTES;
     let read = if truncated {
-        session.exec_unrecorded(
+        exec(
             &format!(
                 "head -c {MAX_PATCH_BYTES} -- {}",
                 quote(&format!("{stage}/changes.patch"))
@@ -149,7 +200,7 @@ pub(super) fn capture(
             MAX_PATCH_BYTES + 1024,
         )?
     } else {
-        session.exec_unrecorded(
+        exec(
             &format!("cat -- {}", quote(&format!("{stage}/changes.patch"))),
             Duration::from_secs(60),
             MAX_PATCH_BYTES + 1024,
@@ -158,12 +209,12 @@ pub(super) fn capture(
     if read.code != 0 {
         return Err("Could not read the automation diff from the VM.".into());
     }
-    let stat = session.exec_unrecorded(
+    let stat = exec(
         &format!("cat -- {}", quote(&format!("{stage}/stat"))),
         Duration::from_secs(30),
         MAX_TEXT_BYTES,
     )?;
-    let numstat = session.exec_unrecorded(
+    let numstat = exec(
         &format!("cat -- {}", quote(&format!("{stage}/numstat"))),
         Duration::from_secs(30),
         MAX_TEXT_BYTES,
@@ -179,7 +230,7 @@ pub(super) fn capture(
         detail.push('\n');
     }
     detail.push_str(&format!(
-        "{files} changed file(s), +{additions} -{deletions}{}",
+        "{files} uncommitted path(s), +{additions} -{deletions}{}",
         if truncated {
             format!(
                 "; patch exceeds {} MiB and was not stored",
@@ -189,12 +240,7 @@ pub(super) fn capture(
             String::new()
         }
     ));
-    if let Some(violation) = &violation {
-        detail.push('\n');
-        detail.push_str(violation);
-    }
-    write_private(&artifact.directory.join(SUMMARY_FILE), detail.as_bytes())?;
-    let _ = session.exec_unrecorded(
+    let _ = exec(
         &format!("rm -rf -- {}", quote(stage)),
         Duration::from_secs(20),
         1024,
@@ -207,11 +253,11 @@ pub(super) fn write_session(artifact: &Artifact, session: &Session<'_>) -> Resul
     body.push_str("# Fresh VM automation\n\n");
     body.push_str(&format!("- Run: `{}`\n", clean(session.run_id, 200)));
     body.push_str(&format!("- Provider: {}\n", session.provider.as_str()));
-    body.push_str("- Execution: Fresh VM (deleted after capture)\n");
+    body.push_str("- Execution: Fresh VM\n");
     body.push_str(&format!("- Status: {}\n", clean(session.status, 40)));
     if let Some(id) = session.session_id {
         body.push_str(&format!(
-            "- Provider session: `{}` (the VM that hosted it was deleted)\n",
+            "- Provider session: `{}` (VM only)\n",
             clean(id, 200)
         ));
     } else {
@@ -363,7 +409,12 @@ fn changed_paths(status: &[u8]) -> String {
         .filter(|entry| !entry.is_empty())
     {
         let text = String::from_utf8_lossy(entry);
-        let Some(path) = text.split_whitespace().last() else {
+        let fields = match entry[0] {
+            b'1' => 9,
+            b'u' => 11,
+            _ => 2,
+        };
+        let Some(path) = text.splitn(fields, ' ').nth(fields - 1) else {
             continue;
         };
         paths.push(project_relative(path));
