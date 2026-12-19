@@ -132,4 +132,12 @@ Changing files clears the previous line. Expanding the same file preserves the s
 
 **128–131.** The markers here locate the final centre of **New thread**. From Home, opening Workshop brings in Timeline, Peaceful mode and Attach to project. The plus used to move left 84 pt. In a separate control replay, clicking rune at (659, 22) at 0.72 and 1.30 s actually **created a new draft**. Reserving the standard actions across the open threads keeps the plus at x=627 on both surfaces. The trade-off is less of the next tab visible on compact Home.
 
+### Drop a tab without pausing
+
+![Dragging website to the last slot with and without a pause before release. The last two rows isolate the drag fix.](previews/continuity-result-drag.png)
+
+**132–134.** Drag the second tab, website, to the end of the strip at 1512 × 950. Press at (675.5, 22) at 0.40 s, move to x=695.5 at 0.60 s and x=1284 at 0.80 s. The markers show the drop point over glance. In the control, releasing at 1.00 s lands website seventh. Releasing at 0.80 s leaves it second. Both select the correct conversation, so the mistake is easy to miss until you try to find the tab again.
+
+**135–136.** Same geometry, same input, just the [drag fix](https://github.com/caelurium/caelum/commit/24af4b4c). When the final movement and release arrive together, the app now uses the measured tab under the last move instead of the previous frame's preview. The tab lands seventh at both timings. After closing singularity, dragging to the new last tab also puts website last, including after restoring the saved order.
+
 These results describe simulated native input. They do not estimate accidental-click rates, reading speed or system dialog behaviour on a person's machine.
