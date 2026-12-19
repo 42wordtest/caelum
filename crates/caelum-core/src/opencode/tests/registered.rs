@@ -52,7 +52,7 @@ fn registered_service_streams_external_work_and_survives_provider_shutdown() {
             ApprovalBroker::default(),
             QuestionBroker::default(),
         );
-        Arc::get_mut(&mut provider.inner).unwrap().service_file = Some(registration);
+        Arc::get_mut(&mut provider.inner).unwrap().service_file = Some(registration.clone());
         let events = provider.subscribe();
         let sessions = provider.list_sessions(&directory.0).unwrap();
         assert!(sessions.sessions[0].is_working);
@@ -84,6 +84,53 @@ fn registered_service_streams_external_work_and_survives_provider_shutdown() {
         assert_eq!(event.event_type, "session.reasoning.delta");
         assert_eq!(event.data["delta"], "External thinking");
         assert!(events.try_recv().is_err());
+
+        let attach = || provider.attach_session(checkout.to_str().unwrap(), "ses_shared");
+        fs::remove_file(&registration).unwrap();
+        assert!(
+            attach().is_err(),
+            "a cached stream is not proof of registration"
+        );
+        fs::write(&registration, record.to_string()).unwrap();
+        fs::write(directory.0.join("moved"), "").unwrap();
+        assert!(matches!(attach(), Err(OpenCodeError::SessionNotInProject)));
+        fs::remove_file(directory.0.join("moved")).unwrap();
+        fs::write(directory.0.join("view-only"), "").unwrap();
+        let (session, _, interactive) = attach().unwrap();
+        assert!(session.is_working && !interactive);
+        fs::remove_file(directory.0.join("view-only")).unwrap();
+        let (session, _, interactive) = attach().unwrap();
+        assert!(session.is_working && interactive);
+        let approvals = &provider.inner.approvals;
+        let stale = approvals.pending().pop().expect("pre-existing approval");
+        server
+            .request_json(Method::POST, "/answer", &[], None)
+            .unwrap();
+        assert_eq!(
+            events
+                .recv_timeout(Duration::from_secs(3))
+                .unwrap()
+                .event_type,
+            "permission.replied"
+        );
+        assert!(approvals.pending().is_empty());
+        assert!(approvals
+            .resolve_prompt(&stale, ApprovalDecision::AllowOnce)
+            .is_err());
+        fs::remove_file(directory.0.join("answered")).unwrap();
+        attach().unwrap();
+        assert_eq!(approvals.pending().len(), 1);
+        assert!(approvals
+            .resolve_prompt(&stale, ApprovalDecision::Deny)
+            .is_err());
+        // A fresh read also retires permissions when the original client's
+        // reply was missed rather than delivered over the event stream.
+        fs::write(directory.0.join("answered"), "").unwrap();
+        attach().unwrap();
+        assert!(approvals.pending().is_empty());
+        fs::remove_file(directory.0.join("answered")).unwrap();
+        attach().unwrap();
+        assert_eq!(approvals.pending().len(), 1);
 
         for _ in 0..3 {
             assert!(
@@ -128,6 +175,8 @@ fn registered_service_streams_external_work_and_survives_provider_shutdown() {
         assert!(provider.inner.lock_servers().as_ref().unwrap().is_empty());
         assert!(!server.alive.load(Ordering::Acquire));
         provider.shutdown();
+        assert!(approvals.pending().is_empty());
+        assert!(!directory.0.join("unexpected-write").exists());
         assert!(external.0.try_wait().unwrap().is_none());
         assert!(server
             .request_json(Method::GET, "/api/info", &[], None)

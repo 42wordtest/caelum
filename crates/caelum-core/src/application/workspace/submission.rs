@@ -285,7 +285,8 @@ impl Workspace {
         project_approvals: bool,
     ) -> Option<&ApprovalPrompt> {
         self.approvals.iter().find(|p| {
-            p.project_path == session.scope.project
+            session.interactive()
+                && p.project_path == session.scope.project
                 && p.provider == session.scope.provider.as_str()
                 && match &p.session_id {
                     Some(id) => Some(id) == session.remote_id.as_ref(),
@@ -295,7 +296,7 @@ impl Workspace {
     }
 
     pub fn has_question(&self, session: &Session) -> bool {
-        self.questions.iter().any(|p| session.owns_question(p))
+        session.interactive() && self.questions.iter().any(|p| session.owns_question(p))
     }
 
     pub fn review_blocker(&self, index: usize, project: &str) -> Option<&'static str> {
@@ -502,6 +503,9 @@ impl Workspace {
 
     pub fn cancel(&mut self, index: usize) {
         let session = &mut self.sessions[index];
+        if !session.interactive() {
+            return;
+        }
         if !session.working() || session.stopping() {
             if matches!(
                 session.queue_state,
@@ -689,6 +693,13 @@ impl Workspace {
         prompt: QuestionPrompt,
         answer: Option<crate::questions::Answer>,
     ) -> Option<u64> {
+        if self.sessions.iter().any(|s| {
+            s.external.is_some()
+                && s.owns_question(&prompt)
+                && (!s.can_answer_request() || !self.questions.contains(&prompt))
+        }) {
+            return None;
+        }
         if self.block_pruned_turn(&prompt.project_path) {
             return None;
         }

@@ -1,4 +1,7 @@
-use caelum_core::application::presentation::{ActivityKind, activity};
+use caelum_core::application::{
+    ExternalSession,
+    presentation::{ActivityKind, activity},
+};
 use rune::{El, TextStyle, col, row, text_input};
 use rune_kit::{ButtonVariant, Kit};
 
@@ -13,8 +16,13 @@ pub fn composer(s: &Workspace, k: &Kit, padding: f32, wide: bool, layers: &mut V
     let Some(index) = crate::split::composer_target(live(s)) else {
         return col();
     };
+    let external = external_bar(s, index, k);
     if let Some(prompt) = crate::questions::active(live(s), index) {
-        return crate::questions::view(s, k, index, prompt, padding);
+        let questions = crate::questions::view(s, k, index, prompt, padding);
+        return match external {
+            Some(bar) => col().w_full().child(bar).child(questions),
+            None => questions,
+        };
     }
     if live(s).commands.side_editors.contains_key(&index) {
         return crate::commands::side_view(s, k, index, padding);
@@ -117,25 +125,31 @@ pub fn composer(s: &Workspace, k: &Kit, padding: f32, wide: bool, layers: &mut V
         .center_y()
         .justify_end()
         .gap(6.0)
-        .children((session.working() || session.stopping()).then(|| {
-            Button::new(if session.stopping() {
-                "Stopping…"
-            } else {
-                "Stop"
-            })
-            .icon(&STOP)
-            .variant(ButtonVariant::GhostMuted)
-            .disabled(session.stopping())
-            .on_press(move |s: &mut Workspace| {
-                let live = live_mut(s);
-                live.schedule();
-                live.app.cancel(index);
-            })
-            .build_composer_action(k)
-            .key("stop")
-            .label("Stop generation")
-            .help("Stop generation and pause the queue · Escape")
-        }))
+        .children(
+            (session.interactive() && (session.working() || session.stopping())).then(|| {
+                Button::new(if session.stopping() {
+                    "Stopping…"
+                } else {
+                    "Stop"
+                })
+                .icon(&STOP)
+                .variant(ButtonVariant::GhostMuted)
+                .disabled(session.stopping())
+                .on_press(move |s: &mut Workspace| {
+                    let live = live_mut(s);
+                    live.schedule();
+                    live.app.cancel(index);
+                })
+                .build_composer_action(k)
+                .key("stop")
+                .label(if session.external().is_some() {
+                    "Cancel turn"
+                } else {
+                    "Stop generation"
+                })
+                .help("Cancel turn and pause the queue · Escape")
+            }),
+        )
         .child(submit);
     let shells = crate::shells::view(s, k, index);
     let strip = crate::subagents::composer_strip(s, k, index);
@@ -175,6 +189,7 @@ pub fn composer(s: &Workspace, k: &Kit, padding: f32, wide: bool, layers: &mut V
         })
         .gap(6.0)
         .children(crate::split::composer_target_bar(s, k))
+        .children(external)
         .children(crate::worktree::setup_banner(s, k, &session.scope.project))
         .children(crate::composer::overlap::warning(live, index, k))
         .children(status)
@@ -199,4 +214,51 @@ pub fn composer(s: &Workspace, k: &Kit, padding: f32, wide: bool, layers: &mut V
         k,
     );
     chrome::dock(s, k, card, Some(padding), layers)
+}
+
+fn external_bar(s: &Workspace, index: usize, k: &Kit) -> Option<El> {
+    let session = live(s).app.sessions.get(index)?;
+    let mode = session.external()?;
+    let key = session.key()?;
+    let detached = mode == ExternalSession::Detached;
+    let label = match mode {
+        ExternalSession::Connecting => "Connecting…",
+        _ if session.disconnected => "Disconnected",
+        ExternalSession::Interactive => "Live · Interactive",
+        ExternalSession::Observing => "Live · View only",
+        ExternalSession::Detached if !session.loaded() => "Detached",
+        ExternalSession::Detached => "History only",
+    };
+    Some(
+        row()
+            .w_full()
+            .center_y()
+            .gap(6.)
+            .child(
+                ui::caption(label, k)
+                    .min_w(0.)
+                    .grow(1.)
+                    .truncate()
+                    .help(&key.id),
+            )
+            .child(
+                Button::new(if detached { "Reattach" } else { "Detach" })
+                    .variant(ButtonVariant::GhostMuted)
+                    .disabled(session.submitting() || session.stopping())
+                    .on_press(move |s: &mut Workspace| {
+                        let l = live_mut(s);
+                        if l.app.sessions.get(index).and_then(|s| s.key()).as_ref() != Some(&key) {
+                            return;
+                        }
+                        if detached {
+                            l.app.attach_external(key.clone());
+                        } else {
+                            l.app.detach_external(index);
+                        }
+                        l.schedule();
+                    })
+                    .build(k)
+                    .key("external-session-action"),
+            ),
+    )
 }

@@ -74,6 +74,11 @@ impl Workspace {
                 self.apply_rules(&prompts);
                 if let Some(prompt) = prompts.iter().find(|p| {
                     self.preferences.input_needed
+                        && !self.silent_request(
+                            &p.provider,
+                            &p.project_path,
+                            p.session_id.as_deref(),
+                        )
                         && !self.scoped_approval_pending(p)
                         && !self.approvals.contains(p)
                         && self.preferences.should_notify(self.visible_request(
@@ -101,6 +106,7 @@ impl Workspace {
             Event::Questions(prompts) => {
                 if let Some(prompt) = prompts.iter().find(|p| {
                     self.preferences.input_needed
+                        && !self.silent_request(&p.provider, &p.project_path, Some(&p.session_id))
                         && !self.questions.contains(p)
                         && self.preferences.should_notify(self.visible_request(
                             &p.provider,
@@ -208,6 +214,15 @@ impl Workspace {
         }
     }
 
+    fn silent_request(&self, provider: &str, project: &str, id: Option<&str>) -> bool {
+        self.sessions.iter().any(|s| {
+            !s.interactive()
+                && s.scope.provider.as_str() == provider
+                && s.scope.project == project
+                && s.remote_id.as_deref() == id
+        })
+    }
+
     fn visible_request(&self, provider: &str, project: &str, id: Option<&str>) -> bool {
         !self.window_background
             && !self.conversation_hidden
@@ -291,6 +306,7 @@ impl Workspace {
         let mut records = Vec::new();
         for (index, session) in self.sessions.iter_mut().enumerate() {
             if session.forgotten()
+                || session.detached()
                 || session.scope.project != path
                 || session.scope.provider != provider
             {
@@ -310,6 +326,7 @@ impl Workspace {
                 let recover =
                     first_disconnect && (session.working() || self.selected == Some(index));
                 if first_disconnect {
+                    session.attaching_events.clear();
                     session.cancel_history_read();
                     if provider == Provider::OpenCode {
                         session.shell_revision += 1;
@@ -334,6 +351,17 @@ impl Workspace {
                 continue;
             }
             if id.is_none() || session.remote_id.as_deref() != id {
+                continue;
+            }
+            if session.external == Some(super::ExternalSession::Connecting) {
+                if session.loading() {
+                    session
+                        .attaching_events
+                        .push((method.to_owned(), data.clone()));
+                }
+                continue;
+            }
+            if session.external.is_some() && session.disconnected {
                 continue;
             }
             if (outcome == Some("failed") || (outcome.is_some() && session.is_subagent()))
@@ -577,6 +605,9 @@ impl Workspace {
             self.discover_session_pull_requests(index);
         }
         for (index, finished) in focus_updates {
+            if self.sessions[index].external.is_some() {
+                continue;
+            }
             if finished && self.focus_model(&self.sessions[index].scope).is_none() {
                 self.refresh_title(index);
             } else {

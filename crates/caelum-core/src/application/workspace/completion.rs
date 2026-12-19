@@ -347,6 +347,12 @@ impl Workspace {
                                     session.invalidate_history();
                                 }
                                 session.remote_id = saved.remote_id;
+                                if saved.external
+                                    && session.scope.provider == Provider::OpenCode
+                                    && session.remote_id.is_some()
+                                {
+                                    session.external = Some(super::ExternalSession::Detached);
+                                }
                                 session.title = saved.title;
                                 session.focus.saved = saved.brief;
                                 session.last_activity = saved.last_activity;
@@ -496,6 +502,16 @@ impl Workspace {
                 if stale {
                     self.agents_updated(scope);
                 }
+            }
+            (
+                Pending::Resume(index),
+                Reply::Attached {
+                    summary,
+                    history,
+                    interactive,
+                },
+            ) => {
+                self.complete_attachment(request, index, summary, history, interactive);
             }
             (Pending::Resume(index), Reply::Session(summary)) => {
                 self.complete_resume(request, index, summary, None);

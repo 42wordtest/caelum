@@ -64,27 +64,27 @@ impl ProviderRuntime {
         }))
     }
 
+    pub(super) fn attach_opencode(&self, key: &SessionKey) -> Result<Reply, String> {
+        if key.scope.provider != Provider::OpenCode {
+            return Err("External attachment requires OpenCode".into());
+        }
+        let (session, history, interactive) = self
+            .opencode
+            .attach_session(&key.scope.project, &key.id)
+            .map_err(|e| e.to_string())?;
+        Ok(Reply::Attached {
+            summary: summary(key, session),
+            history,
+            interactive,
+        })
+    }
+
     pub(super) fn resume_opencode(&self, key: &SessionKey) -> Result<Reply, String> {
         match self
             .opencode
             .resume_with_history(&key.scope.project, &key.id)
         {
-            Ok((info, page)) => Ok(Reply::Resumed(
-                Summary {
-                    key: key.clone(),
-                    title: info.session.title.unwrap_or_default(),
-                    updated_at: info.session.updated_at,
-                    working: info.session.is_working,
-                    parent_id: info.session.parent_id,
-                    options: Options {
-                        model: info.session.model,
-                        effort: info.session.effort,
-                        agent: info.session.agent,
-                        permissions: None,
-                    },
-                },
-                page,
-            )),
+            Ok((info, page)) => Ok(Reply::Resumed(summary(key, info.session), page)),
             Err(OpenCodeError::SessionNotInProject) => {
                 if self.vm.is_some() {
                     return Err("The session moved outside its verified VM checkout.".into());
@@ -117,5 +117,21 @@ impl ProviderRuntime {
             }
             Err(error) => Err(error.to_string()),
         }
+    }
+}
+
+fn summary(key: &SessionKey, session: caelum_protocol::OpenCodeSession) -> Summary {
+    Summary {
+        key: key.clone(),
+        title: session.title.unwrap_or_default(),
+        updated_at: session.updated_at,
+        working: session.is_working,
+        parent_id: session.parent_id,
+        options: Options {
+            model: session.model,
+            effort: session.effort,
+            agent: session.agent,
+            permissions: None,
+        },
     }
 }

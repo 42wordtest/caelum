@@ -428,12 +428,24 @@ esac
         "{:?}",
         choices.models
     );
+    let key = scope.external_session("ses_external").unwrap();
+    let attach = |desktop: &mut Desktop| {
+        let Reply::Attached {
+            summary,
+            history,
+            interactive,
+        } = desktop.request(Command::Attach(key.clone()))
+        else {
+            panic!("expected attachment through the host service");
+        };
+        assert_eq!(summary.key, key);
+        assert!(summary.working && interactive);
+        assert_eq!(history.data[0]["id"], "msg_external");
+    };
+    attach(&mut desktop);
     drop(desktop);
     assert_eq!(fs::read_to_string(&starts).unwrap(), "start\n");
-    assert!(matches!(
-        connect().request(Command::Choices(scope.clone())),
-        Reply::Choices(_)
-    ));
+    attach(&mut connect());
     assert_eq!(
         fs::read_to_string(&starts).unwrap(),
         "start\n",

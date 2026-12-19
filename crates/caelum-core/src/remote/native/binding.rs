@@ -85,6 +85,7 @@ impl Binding {
             | Command::Fork(k, _)
             | Command::EditBranch(k, ..)
             | Command::Resume(k)
+            | Command::Attach(k)
             | Command::History(k, _)
             | Command::HandoffChat(k)
             | Command::CodexControlHistory(k, _)
@@ -190,7 +191,9 @@ impl Binding {
                     self.bind(&mut s.key.scope.project)?;
                 }
             }
-            Reply::Session(s) | Reply::Resumed(s, _) => self.bind(&mut s.key.scope.project)?,
+            Reply::Session(s) | Reply::Resumed(s, _) | Reply::Attached { summary: s, .. } => {
+                self.bind(&mut s.key.scope.project)?
+            }
             Reply::Forked { source, child } | Reply::EditableBranch { source, child, .. } => {
                 self.bind(&mut source.scope.project)?;
                 self.bind(&mut child.key.scope.project)?;

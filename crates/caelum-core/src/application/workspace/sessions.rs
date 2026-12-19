@@ -541,6 +541,7 @@ impl Workspace {
                     session.scope.provider == Provider::OpenCode
                         && crate::remote::native::checkout_id(&session.scope.project).is_none()
                         && session.scope != *scope
+                        && !session.detached()
                         && !session.forgotten()
                         && session.remote_id.as_deref() == Some(&summary.key.id)
                 }) {
@@ -572,7 +573,7 @@ impl Workspace {
                     continue;
                 }
                 session.observe_archive(archived, request);
-                if session.revision == 0 {
+                if session.revision == 0 && session.external.is_none() {
                     session.conversation.set_working(summary.working);
                     update_summary(session, summary, request);
                 }

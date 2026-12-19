@@ -48,6 +48,7 @@ use workspace::ArchiveFixture;
 pub use workspace::AutoResume;
 pub use workspace::AutoResumePoll;
 pub use workspace::AutoResumeReason;
+pub use workspace::ExternalSession;
 pub use workspace::FilePreview;
 pub use workspace::ForkBoundary;
 pub use workspace::ForkPicker;

@@ -7,6 +7,7 @@ mod completion;
 mod composer;
 mod controls;
 mod events;
+mod external;
 mod focus;
 mod fork;
 mod history;
@@ -40,6 +41,7 @@ pub use auto_resume::AutoResumePoll;
 pub use auto_resume::AutoResumeReason;
 pub use auto_resume::QueueState;
 pub use auto_resume::WaitingResume;
+pub use external::ExternalSession;
 pub use fork::FilePreview;
 pub use fork::ForkBoundary;
 pub use fork::ForkPicker;
@@ -75,6 +77,8 @@ pub struct Session {
     native_handoff: Option<crate::remote::Continuation>,
     pub scope: Scope,
     pub remote_id: Option<String>,
+    external: Option<ExternalSession>,
+    attaching_events: Vec<(String, serde_json::Value)>,
     relocation: relocation::Relocation,
     pub title: String,
     title_state: titles::TitleState,
@@ -169,6 +173,8 @@ impl Session {
             native_handoff: None,
             scope,
             remote_id: None,
+            external: None,
+            attaching_events: Vec::new(),
             relocation: Default::default(),
             title: "New session".into(),
             title_state: Default::default(),
@@ -282,6 +288,7 @@ impl Session {
 
     pub fn can_send(&self) -> bool {
         self.scope.provider_available()
+            && self.interactive()
             && !self.rewinding()
             && !self.relocation.pending()
             && !self.working()
@@ -299,6 +306,7 @@ impl Session {
     /// Whether a draft may be submitted, including to the queue while working.
     pub fn can_submit(&self) -> bool {
         self.scope.provider_available()
+            && self.interactive()
             && !self.rewinding()
             && !self.relocation.pending()
             && !self.archived()
@@ -314,6 +322,7 @@ impl Session {
     /// lifecycle operation that would discard the reply.
     pub fn can_answer_request(&self) -> bool {
         self.scope.provider_available()
+            && self.interactive()
             && self.remote_id.is_some()
             && !self.rewinding()
             && !self.relocation.pending()

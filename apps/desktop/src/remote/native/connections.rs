@@ -264,6 +264,7 @@ impl Connections {
                 | Command::Start(_, _)
                 | Command::Details(_)
                 | Command::Resume(_)
+                | Command::Attach(_)
                 | Command::List(_)
                 | Command::ListArchived(_)
                 | Command::Archive(..)

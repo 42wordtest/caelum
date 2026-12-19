@@ -176,6 +176,7 @@ fn shutdown_terminates_and_unregisters_the_owned_server_process() {
     let client = Client::builder().build().unwrap();
     let project_path = PathBuf::from(env!("CARGO_MANIFEST_DIR"));
     let server = Arc::new(OpenCodeServer {
+        registered_pid: None,
         attachment: None,
         process_id: Some(process_id),
         base_url: "http://127.0.0.1:1".to_owned(),
@@ -185,7 +186,8 @@ fn shutdown_terminates_and_unregisters_the_owned_server_process() {
         alive: Arc::new(AtomicBool::new(true)),
         orchestrator_checked: AtomicBool::new(false),
         session_ids: Mutex::new(HashSet::new()),
-        pending_permission_ids: Arc::new(Mutex::new(HashSet::new())),
+        pending_permission_ids: Mutex::new(HashSet::new()),
+        permission_revision: Mutex::default(),
     });
     let slot = Arc::new(ServerSlot::default());
     slot.connect(&processes, |_| Ok(server.clone())).unwrap();
