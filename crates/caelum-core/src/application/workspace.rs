@@ -7,6 +7,7 @@ mod completion;
 mod composer;
 mod controls;
 mod events;
+mod focus;
 mod fork;
 mod history;
 mod home;
@@ -77,6 +78,7 @@ pub struct Session {
     relocation: relocation::Relocation,
     pub title: String,
     title_state: titles::TitleState,
+    focus: focus::State,
     controls: controls::Status,
     /// Last meaningful activity in Unix milliseconds; selection and token deltas do not bump it.
     pub last_activity: Option<u64>,
@@ -167,6 +169,7 @@ impl Session {
             relocation: Default::default(),
             title: "New session".into(),
             title_state: Default::default(),
+            focus: Default::default(),
             controls: Default::default(),
             last_activity: None,
             conversation: Conversation::default(),
@@ -333,6 +336,7 @@ enum Pending {
     Control(usize),
     Generate(usize),
     RegenerateTitle(usize),
+    SessionFocus(usize),
     Notify,
     Load,
     Save,

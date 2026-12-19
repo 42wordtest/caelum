@@ -502,7 +502,9 @@ fn session_row(
             let detail = if bucket != SessionBucket::Settled {
                 local_excerpt(s, *index, k)
             } else {
-                None
+                session
+                    .focus_progress()
+                    .map(|text| (text.to_owned(), k.c.text_muted))
             };
             let quick = if app.has_question(session) {
                 let target = id.clone();

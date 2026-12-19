@@ -13,6 +13,12 @@ pub fn excerpt(value: &str) -> String {
 }
 
 pub(super) fn message_excerpt(value: &str) -> Option<String> {
+    let text = excerpt(&message_head(value));
+    (!text.is_empty()).then_some(text)
+}
+
+/// Only the visible part of a bounded message, even if the cutoff lands in an image.
+pub(in crate::application) fn message_head(value: &str) -> std::borrow::Cow<'_, str> {
     let head = &value[..value.floor_char_boundary(value.len().min(4096))];
     let head = [
         "\n\n<caelum-file-context>",
@@ -28,12 +34,11 @@ pub(super) fn message_excerpt(value: &str) -> Option<String> {
         Some((text, image)) if !image.contains(')') => text,
         _ => head,
     };
-    let text = if head.contains(['<', '!']) {
-        excerpt(&markdown_parts(head, true).0)
+    if head.contains(['<', '!']) {
+        markdown_parts(head, true).0.into()
     } else {
-        excerpt(head)
-    };
-    (!text.is_empty()).then_some(text)
+        head.into()
+    }
 }
 
 /// A bounded, single-line preview of the latest visible exchange; tool output,

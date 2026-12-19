@@ -140,6 +140,8 @@ pub struct Checkout {
 pub struct ProviderDefaults {
     pub(crate) provider: crate::application::Provider,
     pub(crate) options: BTreeMap<String, crate::application::Options>,
+    #[serde(skip_serializing_if = "BTreeMap::is_empty")]
+    pub(crate) focus_models: BTreeMap<String, String>,
     pub(crate) favorites: BTreeMap<String, Vec<String>>,
 }
 

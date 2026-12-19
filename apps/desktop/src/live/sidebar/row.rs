@@ -183,7 +183,13 @@ impl Card<'_> {
                 .role("status")
                 .label(label);
             // Let the parent title yield to a short status before truncating both.
-            let status = if show_parent {
+            let status = if key.is_some() {
+                status
+                    .min_w(0.)
+                    .shrink()
+                    .truncate()
+                    .help_when_truncated(label)
+            } else if show_parent {
                 status
             } else {
                 status.max_w(128.0).truncate().help_when_truncated(label)

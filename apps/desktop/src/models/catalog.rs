@@ -117,6 +117,7 @@ pub(super) fn all(s: &Workspace) -> Vec<Model> {
         )
     });
     let (default_name, default_detail) = match owner {
+        Owner::Focus(_) => ("Provider titles", "No extra background model calls"),
         Owner::Subagent(..) => (
             "Inherit parent model",
             "Use the orchestrator session’s model",

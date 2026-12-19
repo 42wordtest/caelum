@@ -17,6 +17,11 @@ interactions = {
     "window-chrome": ("inspector", []),
     "window-chrome-collapsed": ("inspector", [{"t": 0.25, "key": "sidebar-toggle"}]),
     "thread-switcher": ("thread-tabs", [{"t": 0.35, "key": "thread-switcher-trigger"}]),
+    "recent-threads": ("thread-tabs", [
+        {"t": 0.20, "hold": "ctrl"},
+        {"t": 0.30, "type": "key", "name": "Tab", "ctrl": True},
+    ]),
+    "session-focus-model": ("provider-agents", [{"t": 0.25, "key": "settings-focus-model-trigger"}]),
     "thread-groups": ("thread-groups", []),
     "thread-groups-open": ("thread-groups", [{"t": 0.35, "key": "t-project-/projects/caelum"}]),
     "thread-pins": ("thread-groups", [
@@ -527,6 +532,8 @@ EXPECTATIONS = {
     ),
     "thread-catchup": Expect(texts=("New since 19:42", "Review", "2m ago", "Build · 14.0s")),
     "thread-switcher": Expect((("menu", "Open threads"), ("menuitemcheckbox", "Keep keyboard focus in the editor"))),
+    "recent-threads": Expect((("listbox", "Recent sessions"),), texts=("Checking chart contrast in dark mode",)),
+    "session-focus-model": Expect((("dialog", "Choose model"),), texts=("Provider titles",)),
     "thread-preview": Expect((("tooltip", "Ship the refreshed landing page"),), texts=("Thinking…",)),
     "split-switcher": Expect((("menu", "Split panes"), ("menuitemcheckbox", "Review keyboard navigation"), ("menuitemcheckbox", "Keep keyboard focus in the editor"))),
     "split-overview": Expect((("region", "Overview"), ("region", "Conversation")), texts=("review", "Review keyboard navigation")),

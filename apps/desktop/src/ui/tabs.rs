@@ -8,6 +8,7 @@ mod groups;
 mod layout;
 mod pins;
 mod preview;
+pub(crate) mod recent;
 mod switching;
 
 pub(crate) use switching::{menu_row, shortcut};
@@ -121,6 +122,7 @@ enum Preview {
 pub struct State {
     open: Vec<Open>,
     recent: Vec<FeedSession>,
+    pub(crate) cycling: recent::State,
     groups: groups::Groups,
     drag: TabDragState,
     drop_slot: Option<usize>,

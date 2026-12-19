@@ -33,6 +33,7 @@ pub enum Command {
     ),
     RemoveQueued(SessionKey, String),
     Generate(SessionKey, String),
+    SessionFocus(SessionKey, String, String),
     #[serde(skip)]
     SideTurn(SessionKey, crate::side_questions::Turn),
     RegenerateTitle(SessionKey),

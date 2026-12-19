@@ -36,6 +36,268 @@ fn succeeded(app: &mut Workspace, index: usize, turn: usize) {
     ));
 }
 
+fn focus_request(app: &mut Workspace) -> (u64, String) {
+    let mut requests = app
+        .commands()
+        .into_iter()
+        .filter_map(|(id, command)| match command {
+            Command::SessionFocus(key, model, text) => {
+                assert_eq!(key.id, "one");
+                assert_eq!(model, "local/mini");
+                Some((id, text))
+            }
+            Command::RegenerateTitle(_) => panic!("two title generators"),
+            _ => None,
+        });
+    let request = requests.next().expect("one focus request");
+    assert!(requests.next().is_none());
+    request
+}
+
+fn start(id: &str) -> Event {
+    event("/a", "one", id, "session.execution.started", json!({}))
+}
+
+fn generated(id: u64, label: serde_json::Value) -> Event {
+    Event::Completed(id, Ok(Reply::Generated(label.to_string())))
+}
+
+fn begin_focus(app: &mut Workspace) -> (usize, u64) {
+    let index = connected(app, Provider::OpenCode, "/a", "one");
+    let scope = app.sessions[index].scope.clone();
+    app.set_focus_model(&scope, Some("local/mini".into()));
+    app.sessions[index].options.model = Some("local/main".into());
+    assert!(app.send(
+        index,
+        "Polish slider\n\n<caelum-file-context>private file".into()
+    ));
+    let send = app
+        .commands()
+        .into_iter()
+        .find(|(_, c)| matches!(c, Command::Send(..)))
+        .unwrap()
+        .0;
+    app.apply(start("start"));
+    app.apply(Event::Completed(send, Ok(Reply::Done)));
+    let (request, text) = focus_request(app);
+    assert!(text.contains("Polish slider") && !text.contains("private file"));
+    (index, request)
+}
+
+#[test]
+fn focus_follows_the_current_task_across_tabs_and_reuses_the_saved_outcome() {
+    let mut app = Workspace::default();
+    let (index, request) = begin_focus(&mut app);
+    let other = connected(&mut app, Provider::Codex, "/a", "one");
+    assert!(app.focus_model(&app.sessions[other].scope).is_none());
+    let label = json!({"title":"Reasoning slider", "progress":"Testing compact layouts"});
+    app.apply(generated(request, label));
+    let rename = app
+        .commands()
+        .into_iter()
+        .find(|(_, c)| {
+            matches!(c, Command::Rename(k, title)
+                if k.scope == app.sessions[index].scope && title == "Reasoning slider")
+        })
+        .unwrap()
+        .0;
+    app.apply(Event::Completed(rename, Ok(Reply::Done)));
+    assert_eq!(
+        app.sessions[index].focus_progress(),
+        Some("Testing compact layouts")
+    );
+    assert_eq!(
+        app.sessions[index].options.model.as_deref(),
+        Some("local/main")
+    );
+    assert_eq!(app.sessions[other].title, "Original title");
+    assert_eq!(app.selected, Some(other));
+    app.apply(event(
+        "/a",
+        "one",
+        "update",
+        "session.text.ended",
+        json!({"assistantMessageID":"answer","text":"Checks passed. Review #724."}),
+    ));
+    assert!(!app
+        .commands()
+        .iter()
+        .any(|(_, c)| matches!(c, Command::SessionFocus(..))));
+    succeeded(&mut app, index, 1);
+    let (request, prompt) = focus_request(&mut app);
+    assert!(prompt.contains("Review #724"));
+    let label = json!({"title":null, "progress":"Checks passed", "next":"Review #724"});
+    app.apply(generated(request, label));
+    assert!(app.session_matches(&app.sessions[index], "slider #724"));
+    let mut restored = Workspace::default();
+    restored.enable_store("/unused-in-reducer-test".into());
+    let load = restored.commands().pop().unwrap().0;
+    restored.apply(Event::Completed(
+        load,
+        Ok(Reply::Snapshot(Some(Box::new(app.snapshot())))),
+    ));
+    let session = &restored.sessions[index];
+    assert_eq!(session.title, "Reasoning slider");
+    assert_eq!(session.focus_progress(), Some("Checks passed"));
+    assert_eq!(session.focus_next(), Some("Review #724"));
+    assert_eq!(restored.focus_model(&session.scope), Some("local/mini"));
+    assert!(!restored
+        .commands()
+        .iter()
+        .any(|(_, c)| matches!(c, Command::SessionFocus(..))));
+}
+
+#[test]
+fn focus_coalesces_completion_and_preserves_manual_titles_and_newer_settings() {
+    let mut app = Workspace::default();
+    let (index, request) = begin_focus(&mut app);
+    let owner = app.sessions[index].key().unwrap();
+    assert!(app.rename_session(index, &owner, "My slider"));
+    let rename = app
+        .commands()
+        .into_iter()
+        .find(|(_, c)| matches!(c, Command::Rename(..)))
+        .unwrap()
+        .0;
+    app.apply(Event::Completed(rename, Ok(Reply::Done)));
+    succeeded(&mut app, index, 1);
+    assert!(!app
+        .commands()
+        .iter()
+        .any(|(_, c)| matches!(c, Command::SessionFocus(..))));
+    app.apply(Event::Completed(request, Err("timeout".into())));
+    let (request, _) = focus_request(&mut app);
+    let label = json!({"title":"Another title", "progress":"Updated colours"}).to_string();
+    app.apply(Event::Completed(
+        request,
+        Ok(Reply::Generated(label.clone())),
+    ));
+    assert_eq!(
+        app.sessions[index].focus_progress(),
+        Some("Updated colours")
+    );
+    assert_eq!(app.sessions[index].title, "My slider");
+    assert!(!app
+        .commands()
+        .iter()
+        .any(|(_, c)| matches!(c, Command::Rename(..))));
+    app.apply(start("next"));
+    let (late, _) = focus_request(&mut app);
+    app.set_focus_model(&owner.scope, None);
+    app.apply(Event::Completed(late, Ok(Reply::Generated(label))));
+    assert_eq!(app.sessions[index].focus_progress(), None);
+    assert!(app.sessions[index].error.is_none());
+}
+
+#[test]
+fn focus_ignores_retries_invalid_output_and_previous_turn_results() {
+    let mut app = Workspace::default();
+    let (index, request) = begin_focus(&mut app);
+    app.apply(start("retry"));
+    app.apply(Event::Completed(
+        request,
+        Ok(Reply::Generated("not JSON".into())),
+    ));
+    assert!(!app
+        .commands()
+        .iter()
+        .any(|(_, c)| matches!(c, Command::SessionFocus(..) | Command::Rename(..))));
+    assert!(app.sessions[index].error.is_none());
+    let entries = &mut app.sessions[index].conversation.entries;
+    for i in 0..8 {
+        entries.push(Entry::new(
+            format!("answer-{i}"),
+            EntryKind::Assistant,
+            format!("Updated file {i}"),
+            true,
+        ));
+    }
+    for (kind, text) in [
+        (EntryKind::Tool, "tool output"),
+        (EntryKind::Reasoning, "internal reasoning"),
+    ] {
+        entries.push(Entry::new(text.into(), kind, text.into(), true));
+    }
+    succeeded(&mut app, index, 1);
+    let (late, prompt) = focus_request(&mut app);
+    assert!(prompt.contains("Polish slider") && prompt.contains("Updated file 7"));
+    for hidden in [
+        "Updated file 0",
+        "private file",
+        "tool output",
+        "internal reasoning",
+    ] {
+        assert!(!prompt.contains(hidden));
+    }
+    app.apply(start("new"));
+    let (current, _) = focus_request(&mut app);
+    let old = json!({"progress":"Old outcome","title":"Old task"});
+    app.apply(generated(late, old));
+    assert!(app.sessions[index].focus_progress().is_none());
+    let update = json!({"progress":"Preparing release"});
+    app.apply(generated(current, update));
+    assert_eq!(
+        app.sessions[index].focus_progress(),
+        Some("Preparing release")
+    );
+    assert!(!app
+        .commands()
+        .iter()
+        .any(|(_, c)| matches!(c, Command::Rename(..))));
+}
+
+#[test]
+fn focus_survives_antigravity_replay_but_not_newer_history() {
+    let mut app = Workspace::default();
+    let index = connected(&mut app, Provider::Antigravity, "/a", "one");
+    let scope = app.sessions[index].scope.clone();
+    app.set_focus_model(&scope, Some("local/mini".into()));
+    app.sessions[index]
+        .conversation
+        .optimistic("local-1".into(), "Ship release".into());
+    app.apply(antigravity_event(
+        "/a",
+        "one",
+        "agent_message_chunk",
+        json!({"content":{"type":"text","text":"Shipped."}}),
+    ));
+    antigravity_succeeded(&mut app, index);
+    let mut pending = app.commands();
+    let request = pending
+        .iter()
+        .find(|(_, c)| matches!(c, Command::SessionFocus(..)))
+        .unwrap()
+        .0;
+    for (turn, prompt, expected) in [
+        (1, "Ship release", Some("Release shipped")),
+        (2, "Ship hotfix", None),
+    ] {
+        let resume = pending
+            .iter()
+            .find(|(_, c)| matches!(c, Command::Resume(_)))
+            .unwrap()
+            .0;
+        let data = vec![
+            json!({"id":format!("acp-user-{}", 2*turn-1),"type":"user","text":prompt}),
+            json!({"id":format!("acp-assistant-{}", 2*turn),"type":"assistant","text":"Shipped."}),
+        ];
+        let Reply::History(page) = page(data, false) else {
+            unreachable!()
+        };
+        let reply = Reply::Resumed(summary(scope.clone(), "one"), page);
+        app.apply(Event::Completed(resume, Ok(reply)));
+        if expected.is_some() {
+            app.apply(generated(request, json!({"progress":"Release shipped"})));
+        }
+        assert_eq!(app.sessions[index].focus_progress(), expected);
+        app.refresh(index);
+        pending = app.commands();
+        assert!(!pending
+            .iter()
+            .any(|(_, c)| matches!(c, Command::SessionFocus(..))));
+    }
+}
+
 fn requests(app: &mut Workspace) -> Vec<(u64, SessionKey)> {
     let mut titles = Vec::new();
     loop {
@@ -685,13 +947,14 @@ fn codex_regenerate_title_is_admitted_on_vm_checkouts() {
         checkout_root: "/home/user/caelum".into(),
     };
     let binding = crate::remote::native::Binding::new("checkout-1", &target).unwrap();
-    let command = Command::RegenerateTitle(SessionKey {
+    let key = SessionKey {
         scope: Scope {
             project: crate::remote::native::project_key("checkout-1"),
             provider: Provider::Codex,
         },
         id: "thread-vm-1".into(),
-    });
+    };
+    let command = Command::RegenerateTitle(key.clone());
     let bound = binding
         .outgoing(command)
         .expect("VM must admit Codex RegenerateTitle");
@@ -702,4 +965,9 @@ fn codex_regenerate_title_is_admitted_on_vm_checkouts() {
                 && key.scope.provider == Provider::Codex
                 && key.id == "thread-vm-1"
     ));
+    let focus = Command::SessionFocus(key, "vm-mini".into(), "Label this".into());
+    assert!(
+        matches!(binding.outgoing(focus), Ok(Command::SessionFocus(key, model, _))
+        if key.scope.project == "/home/user/caelum" && model == "vm-mini")
+    );
 }

@@ -44,6 +44,10 @@ fn every_persisted_field_participates_in_change_detection() {
         ("title", json!("New title")),
         ("title_refresh_turns", json!(2)),
         ("manual_title", json!(true)),
+        (
+            "brief",
+            json!({"entry":"turn-1", "progress":"Updated docs"}),
+        ),
         ("options", json!({"model":"new-model"})),
         ("draft", json!("edited draft")),
         ("attachments", json!([])),
@@ -81,6 +85,7 @@ fn every_persisted_field_participates_in_change_detection() {
         ("worktreeDirectory", json!("checkouts")),
         ("worktreeExpanded", json!({"/a":true})),
         ("providers", json!({"codex":{"model":"new-model"}})),
+        ("focusModels", json!({"codex":"mini"})),
         ("favoriteModels", json!({"codex":["new-model"]})),
         ("notifications", json!(false)),
         ("notificationMode", json!("always")),
