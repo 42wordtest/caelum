@@ -229,6 +229,11 @@ pub(crate) const SCENES: &[Scene] = &[
     ("thread-subagents", |s| scene(s, "thread-subagents")),
     ("thread-catchup", super::feed::catchup),
     ("messages", |s| scene(s, "messages")),
+    ("context-warning", |s| {
+        scene(s, "thread-tabs");
+        let session = &mut crate::live::live_mut(s).app.sessions[0];
+        session.conversation.used_tokens = Some(150_000);
+    }),
     ("session-cost", |s| {
         scene(s, "messages");
         let l = crate::live::live_mut(s);

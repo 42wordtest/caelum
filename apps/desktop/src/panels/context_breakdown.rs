@@ -114,29 +114,22 @@ pub fn context_pill(s: &Workspace, k: &Kit, index: usize, wide: bool) -> Option<
         .label("Context usage")
         .build(k)
         .opacity(if state.reported { 1.0 } else { 0.85 });
-    let pill = if show_label && let Some(label) = &state.compact_label {
-        row()
-            .h(28.0)
+    let meter = row()
+        .h(28.0)
+        .center_y()
+        .fill(fill)
+        .border(1.0, border)
+        .child(ring);
+    let meter = if show_label && let Some(label) = &state.compact_label {
+        meter
             .px(8.0)
             .gap(5.0)
-            .center_y()
-            .radius(14.0)
-            .fill(fill)
-            .border(1.0, border)
-            .child(ring)
             .child(text(label).font(k.ty.small_medium).color(fg))
     } else {
-        row()
-            .size(28.0, 28.0)
-            .center_y()
-            .justify_center()
-            .radius(14.0)
-            .fill(fill)
-            .border(1.0, border)
-            .child(ring)
+        meter.w(28.0).justify_center()
     };
     Some(
-        k.interactive(pill)
+        k.interactive(meter)
             .key("context-usage")
             .role("button")
             .label(state.summary)
