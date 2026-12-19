@@ -563,6 +563,29 @@ fn native_question_forms_send_scoped_values_and_keep_invalid_answers_editable() 
 }
 
 #[test]
+fn model_statistics_sort_by_cost_in_both_directions() {
+    let mut rt = design_runtime("stats", (1280., 900.));
+    let first_cost = |rt: &Runtime<Workspace>| {
+        rt.elements()
+            .into_iter()
+            .filter(|e| !e.exiting && matches!(e.text.as_deref(), Some("$10.14" | "$4.14")))
+            .min_by(|a, b| a.rect[1].total_cmp(&b.rect[1]))
+            .unwrap()
+            .text
+            .unwrap()
+    };
+    click(&mut rt, "stats-sort-Cost");
+    advance(&mut rt, 0.3);
+    assert_eq!(first_cost(&rt), "$10.14");
+    click(&mut rt, "stats-sort-Cost");
+    advance(&mut rt, 0.3);
+    assert_eq!(first_cost(&rt), "$4.14");
+    click(&mut rt, "stats-sort-Steps");
+    advance(&mut rt, 0.3);
+    assert_eq!(first_cost(&rt), "$10.14");
+}
+
+#[test]
 fn statistics_keyboard_readout_follows_the_displayed_range() {
     let mut rt = design_runtime("stats", (800., 620.));
     rt.update(|s, tx| {
@@ -591,7 +614,7 @@ fn statistics_keyboard_readout_follows_the_displayed_range() {
                 }));
         }
         stats.steps = 1930;
-        tx.focus("stats-provider-All", true);
+        tx.focus("stats-refresh", true);
     });
     advance(&mut rt, 0.2);
     let readout = |rt: &Runtime<Workspace>| element(rt, "stats-activity-readout").text.unwrap();
@@ -642,7 +665,8 @@ fn codex_side_questions_and_stats_provider_filters_dispatch_expected_commands() 
     key(&mut rt, Key::Enter, Mods::default());
     advance(&mut rt, 0.25);
     let _ = rt.state.live.as_mut().unwrap().app.commands();
-    click(&mut rt, "stats-provider-Codex");
+    click(&mut rt, "stats-provider-trigger");
+    click(&mut rt, "option1");
     assert!(
         rt.state
             .live
@@ -653,7 +677,8 @@ fn codex_side_questions_and_stats_provider_filters_dispatch_expected_commands() 
             .iter()
             .any(|(_, c)| matches!(c, Command::Task(Task::Stats { filter, .. }) if filter.provider == Some(StatsProvider::Codex)))
     );
-    click(&mut rt, "stats-provider-Boat");
+    click(&mut rt, "stats-provider-trigger");
+    click(&mut rt, "option4");
     assert!(
         rt.state
             .live
