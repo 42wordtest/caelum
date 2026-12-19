@@ -137,18 +137,7 @@ fn collect_edits(entry: &Entry, files: &mut Vec<TurnFile>) {
         return;
     }
 
-    let mut patches = Vec::new();
-    let mut paths = Vec::new();
-    if let Ok(input) = serde_json::from_str::<Value>(&entry.input) {
-        gather_edit_value(&input, &mut patches, &mut paths);
-    } else if looks_like_patch(&entry.input) {
-        patches.push(entry.input.clone());
-    }
-    for key in ["changes", "files", "edits"] {
-        if let Some(value) = entry.metadata.get(key) {
-            gather_edit_value(value, &mut patches, &mut paths);
-        }
-    }
+    let (mut patches, mut paths) = edit_data(entry);
     if patches.is_empty() && paths.is_empty() {
         let tool = Tool::from_entry(entry, 0);
         paths = tool.paths;
@@ -184,6 +173,40 @@ fn collect_edits(entry: &Entry, files: &mut Vec<TurnFile>) {
             merge_file(files, file);
         }
     }
+}
+
+fn edit_data(entry: &Entry) -> (Vec<String>, Vec<String>) {
+    let mut patches = Vec::new();
+    let mut paths = Vec::new();
+    if let Ok(input) = serde_json::from_str::<Value>(&entry.input) {
+        gather_edit_value(&input, &mut patches, &mut paths);
+    } else if looks_like_patch(&entry.input) {
+        patches.push(entry.input.clone());
+    }
+    for key in ["changes", "files", "edits"] {
+        if let Some(value) = entry.metadata.get(key) {
+            gather_edit_value(value, &mut patches, &mut paths);
+        }
+    }
+    (patches, paths)
+}
+
+/// Warnings require a successful write and an explicit path or patch header.
+/// A tool's free-form output and generic file metadata can also describe reads.
+pub(super) fn written_paths(entry: &Entry) -> Vec<String> {
+    if entry.kind() != EntryKind::Tool
+        || !is_edit_name(&entry.name)
+        || entry_outcome(entry) != Outcome::Success
+    {
+        return Vec::new();
+    }
+    let (patches, mut paths) = edit_data(entry);
+    if paths.is_empty() {
+        for patch in patches {
+            paths.extend(parse_patch(&patch, None).into_iter().map(|file| file.path));
+        }
+    }
+    paths
 }
 
 fn gather_edit_value(value: &Value, patches: &mut Vec<String>, paths: &mut Vec<String>) {
@@ -307,7 +330,9 @@ fn parse_patch(patch: &str, fallback: Option<&str>) -> Vec<TurnFile> {
         if let Some(path) = marker {
             flush(&mut files, &mut current);
             current = Some(TurnFile {
-                path: clean_path(path),
+                // Native patch markers name the real path. Only unified diff
+                // headers use the synthetic a/ and b/ prefixes.
+                path: path.trim().to_owned(),
                 additions: Some(0),
                 deletions: Some(0),
                 patch: String::new(),

@@ -112,8 +112,7 @@ impl Conversation {
                     continue;
                 }
                 if message["type"] == "compaction" && message["status"] == "completed" {
-                    self.used_tokens = None;
-                    self.token_usage = None;
+                    self.clear_context_usage();
                     self.usage_at = at;
                     break;
                 }
@@ -340,6 +339,7 @@ impl Conversation {
     fn codex(&mut self, method: &str, data: &Value) {
         match method {
             "thread/tokenUsage/updated" => self.apply_codex_usage(&data["tokenUsage"]),
+            "thread/compacted" => self.clear_context_usage(),
             "turn/plan/updated" => {
                 let at = data["_created"]
                     .as_u64()
@@ -365,6 +365,9 @@ impl Conversation {
                         .iter()
                         .any(|e| e.id == entry.id && e.complete());
                     if !already_complete || entry.complete() {
+                        if !already_complete && context::successful_compaction(&entry) {
+                            self.clear_context_usage();
+                        }
                         if !entry.complete() {
                             self.set_working(true);
                         }

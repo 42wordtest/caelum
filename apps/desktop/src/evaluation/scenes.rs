@@ -123,6 +123,10 @@ pub(crate) const SCENES: &[Scene] = &[
     ("tools-collapsed", |s| scene(s, "tools-collapsed")),
     ("tool-running", |s| scene(s, "tool-running")),
     ("turn-timing", turns::timed_turn),
+    ("overlapping-edits", |s| turns::overlapping_edits(s, false)),
+    ("overlapping-edits-many", |s| {
+        turns::overlapping_edits(s, true)
+    }),
     ("turn-summary", |s| {
         turns::turn_summary(s, "patch-multi", true)
     }),
@@ -225,6 +229,28 @@ pub(crate) const SCENES: &[Scene] = &[
     ("thread-subagents", |s| scene(s, "thread-subagents")),
     ("thread-catchup", super::feed::catchup),
     ("messages", |s| scene(s, "messages")),
+    ("context-warning", |s| {
+        scene(s, "thread-tabs");
+        let session = &mut crate::live::live_mut(s).app.sessions[0];
+        session.conversation.used_tokens = Some(150_000);
+    }),
+    ("session-cost", |s| {
+        scene(s, "messages");
+        let l = crate::live::live_mut(s);
+        let session = &mut l.app.sessions[0];
+        session.remote_id = Some("session-cost".into());
+        session.conversation.used_tokens = Some(184_000);
+        session.conversation.context_window = Some(200_000);
+        l.preview_spend(
+            0,
+            caelum_core::telemetry::SessionSpend {
+                turns: 12,
+                priced: 10,
+                estimated: 2,
+                usd: Some(1.486),
+            },
+        );
+    }),
     ("translucent", |s| {
         scene(s, "messages");
         let prefs = &mut crate::live::live_mut(s).app.preferences;
@@ -429,6 +455,17 @@ pub(crate) const SCENES: &[Scene] = &[
             output: Some(1_000),
             ..Default::default()
         });
+        let l = crate::live::live_mut(s);
+        l.app.sessions[0].remote_id = Some("monitor-session".into());
+        l.preview_spend(
+            0,
+            caelum_core::telemetry::SessionSpend {
+                turns: 12,
+                priced: 10,
+                estimated: 2,
+                usd: Some(1.486),
+            },
+        );
         crate::monitor::preview(s, caelum_core::application::MonitorKind::Session);
     }),
     ("monitor-workspace", |s| {

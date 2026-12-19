@@ -81,6 +81,9 @@ interactions = {
     "checkpoint-restore": ("checkpoints", [{"t": 0.25, "key": "checkpoint-restore"}]),
     "handoff-review": ("handoff", [{"t": 0.25, "key": "handoff-generate"}]),
     "context-usage-details": ("messages", [{"t": 0.25, "key": "context-usage"}]),
+    "context-warning": ("context-warning", []),
+    "session-cost": ("session-cost", [{"t": 0.25, "key": "context-usage"}]),
+    "context-limit": ("session-cost", []),
     "vm-tool-output": ("remote-trace", []),
     "vm-work": ("remote-work", []),
     "vm-work-expanded": ("remote-work", [{"t": 0.25, "key": "vm-work-checkout-example-summary"}, {"t": 0.5, "type": "move", "x": 0, "y": 0}]),
@@ -273,7 +276,7 @@ interactions = {
     "ssh-stats-settings": ("ssh-machine-detail", [{"t": 0.25, "key": "ssh-show-stats"}]),
     "ssh-new-worktree": ("ssh-worktree", [{"t": 0.25, "key": "composer-target"}, {"t": 0.5, "key": "checkout-new"}]),
     "composer-agent": ("composer-options", [{"t": 0.25, "key": "agent-trigger"}]),
-    "composer-effort": ("composer-options", [{"t": 0.25, "key": "effort-trigger"}]),
+    "composer-effort": ("thread-tabs", [{"t": 0.25, "key": "effort-trigger"}]),
     "composer-queue-expanded": ("composer-queued", [
         {"t": 0.25, "key": "toggle-queued-messages"},
         {"t": 0.5, "type": "move", "x": 0, "y": 0},
@@ -298,6 +301,7 @@ interactions = {
         {"t": 0.25, "key": "output-details-0-reply"},
         {"t": 0.45, "type": "move", "x": 0, "y": 0},
     ]),
+    "overlapping-edits-open": ("overlapping-edits-many", [{"t": 0.25, "key": "edit-overlaps"}]),
     "turn-summary-files": ("turn-summary", [{"t": 0.25, "key": "turn-summary-toggle-0-reply"}]),
     "turn-summary-hover": ("turn-summary", [{"t": 0.25, "type": "move", "key": "turn-summary-review-0-reply"}]),
     "turn-summary-diff": ("turn-summary", [
@@ -426,6 +430,7 @@ scenes += ("merge-auto-enabled", "merge-auto-error")
 scenes += ("overview-cached", "overview-image")
 scenes += ("provider-timeout", "provider-rejection")
 scenes += ("turn-summary", "turn-summary-compact", "message-actions", "steering")
+scenes += ("overlapping-edits", "overlapping-edits-many")
 scenes += ("work-fold", "work-fold-expanded", "work-fold-live", "work-fold-failed", "work-fold-exit")
 scenes += ("composer-skills",)
 scenes += ("shells-collapsed", "vercel", "vercel-settings", "sidebar-projects")

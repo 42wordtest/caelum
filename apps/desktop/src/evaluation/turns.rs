@@ -58,6 +58,9 @@ pub(super) fn split_many(s: &mut Workspace) {
 
 pub(super) fn show(s: &mut Workspace, name: &str) -> bool {
     match name {
+        "overlapping-edits" | "overlapping-edits-many" => {
+            overlapping_edits(s, name.ends_with("-many"))
+        }
         "turn-summary" => turn_summary(s, "patch-multi", true),
         "turn-summary-compact" => turn_summary(s, "patch-short", false),
         "message-actions" => message_actions(s),
@@ -65,6 +68,43 @@ pub(super) fn show(s: &mut Workspace, name: &str) -> bool {
         _ => return false,
     }
     true
+}
+
+pub(super) fn overlapping_edits(s: &mut Workspace, many: bool) {
+    use caelum_core::application::Provider;
+    use serde_json::json;
+    scene(s, "messages");
+    let l = crate::live::live_mut(s);
+    let start = l.feed.displayed_at().saturating_sub(12_000);
+    l.app.sessions[1].title = "Adjust editor spacing".into();
+    for (i, session) in l
+        .app
+        .sessions
+        .iter_mut()
+        .take(if many { 3 } else { 2 })
+        .enumerate()
+    {
+        session.remote_id = Some(format!("editing-{i}"));
+        let c = &mut session.conversation;
+        c.begin_turn(None, start);
+        c.set_working(true);
+        for (n, path) in ["src/workspace.css", "src/editor.rs", "src/session.rs"]
+            .iter()
+            .enumerate()
+        {
+            if (!many && n > 0) || (i == 1 && n == 2) || (i == 2 && n != 2) {
+                continue;
+            }
+            c.apply(
+                Provider::Codex,
+                "item/completed",
+                &json!({
+                    "item":{"id":format!("change-{n}"),"type":"fileChange",
+                        "changes":[{"path":path,"diff":"@@ -1 +1 @@\n-old\n+new"}]}
+                }),
+            );
+        }
+    }
 }
 
 pub(super) fn timeline_clock() -> u64 {

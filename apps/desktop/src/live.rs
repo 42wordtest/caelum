@@ -21,6 +21,7 @@ mod reading;
 pub(crate) mod rows_cache;
 mod runtime;
 mod sidebar;
+pub(crate) mod spend;
 pub(crate) mod transcript;
 
 pub use composer::composer;
@@ -62,6 +63,7 @@ pub struct Live {
     pub(crate) native: crate::remote::native::Connections,
     pub latency: crate::latency::State,
     pub feed: sidebar::State,
+    pub spend: spend::State,
     pub context: crate::context::State,
     pub checkouts: crate::checkouts::State,
     pub completion: crate::completion::Menu,
@@ -141,6 +143,7 @@ impl Live {
             native: Default::default(),
             latency: Default::default(),
             feed: Default::default(),
+            spend: Default::default(),
             context: Default::default(),
             checkouts: Default::default(),
             completion: Default::default(),

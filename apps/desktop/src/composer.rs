@@ -1,5 +1,6 @@
 //! Session-owned editor position and previews of the exact context attached to a draft.
 pub(crate) mod chrome;
+pub(crate) mod overlap;
 mod paste;
 pub(crate) mod voice;
 
@@ -56,6 +57,8 @@ enum PreviewView {
 #[derive(Default)]
 pub struct State {
     pub editors: Vec<Editor>,
+    overlaps: std::cell::RefCell<caelum_core::application::presentation::EditOverlaps>,
+    expanded_overlap: Cell<Option<usize>>,
     selected: Option<usize>,
     menu: Option<chrome::Menu>,
     voice: Option<voice::Note>,

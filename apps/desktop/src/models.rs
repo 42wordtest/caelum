@@ -244,7 +244,7 @@ pub fn key(s: &mut Workspace, ev: &KeyEvent, tx: &mut Tx) -> bool {
         if ev.key == Key::Enter && tx.focused() == Some("effort-reset") {
             return false;
         }
-        return effort::key(s, ev);
+        return effort::key(s, ev, tx);
     }
     let Some((owner, source)) = live(s).models.browsing() else {
         return false;

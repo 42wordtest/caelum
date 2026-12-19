@@ -341,6 +341,14 @@ Those entries restore by message ID and support removal and admission/removal re
 queue with focus, dropdowns, dialogs, mentions, focused code selections and
 search surfaces consume Escape before it reaches session cancellation.
 
+When two active sessions edit the same file in one checkout on the same
+machine, the composer shows **Also editing** with a link to the other session.
+Expand grouped edits to see paths and open each session. The warning clears
+when either turn stops or finishes. Caelum uses successful edit tools with
+explicit paths or patch headers in the current turns. Shell writes, changes
+outside Caelum and providers that omit edit details can go undetected.
+Reads and shared Git status alone never trigger a warning.
+
 Failed submissions stay separate from newer typing. Recovery retries once;
 **Refresh session** explicitly retries again. Approvals and question
 forms belong to the requesting session, including when another session is selected.
@@ -419,7 +427,15 @@ attachments on the right. Hover or focus a prompt to copy its original text.
 Message and file context menus
 provide copy, reuse and attachment actions. Up in an empty composer recalls the
 last prompt; Shift+Tab cycles available OpenCode agents. The context meter shows
-reported token usage and model capacity when available.
+reported token usage and the selected model’s capacity when available. It shows
+the percentage even in narrow panes at the configured warning and critical
+thresholds. Compaction clears the previous reading until the next usage report.
+
+Open the meter to see **Session cost** for completed turns recorded on this
+device. **Reported** uses provider amounts in USD. **Estimated** includes local
+prices or older amounts whose source was not recorded. **Partial** counts the
+priced turns out of all recorded turns. **Unknown** means no price is available.
+Switching models or compacting the conversation keeps that running total.
 
 Use a `mermaid` fenced code block to show a diagram in a conversation or a
 Markdown file preview. An unlabelled fence can also start with a diagram
