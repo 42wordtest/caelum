@@ -1,8 +1,13 @@
+mod orbit;
+
 use crate::Workspace;
-use rune::{Cursor, Drag, El, Phase, Tx, col, el, row, text};
+use orbit::Orbit;
+pub(crate) use orbit::orbit_slider;
+use rune::{Color, Cursor, Drag, El, Phase, Tx, col, el, row, text};
 use rune_kit::Kit;
 
 const THUMB: f32 = 16.;
+const TRACK_HEIGHT: f32 = 24.;
 
 fn label(value: &str, k: &Kit) -> El {
     text(value).font(k.ty.small_medium).color(k.c.text_base)
@@ -46,31 +51,11 @@ pub(crate) fn stepped_slider(
         .child(labels)
 }
 
-pub(crate) fn stepped_slider_compact(
-    title: &'static str,
-    track_key: &'static str,
-    stops: &[Stop<'_>],
-    label_width: f32,
-    position: Position,
-    on_select: impl Fn(&mut Workspace, Option<usize>) + Clone + 'static,
-    k: &Kit,
-) -> El {
-    let (track, labels) = slider_controls(
-        title,
-        track_key,
-        stops,
-        position,
-        Some(label_width),
-        on_select,
-        k,
-    );
-    // Center the first and last ticks over their labels. The hit area follows the track.
-    let inset = (label_width - THUMB) / 2.;
-    col()
-        .w_full()
-        .gap(2.0)
-        .child(row().w_full().px(inset).child(track))
-        .child(labels)
+fn track_part(x: f32, width: f32, height: f32) -> El {
+    el().absolute(x, (TRACK_HEIGHT - height) / 2.)
+        .size(width, height)
+        .radius(height / 2.)
+        .a11y_hidden()
 }
 
 fn slider_controls(
@@ -78,7 +63,7 @@ fn slider_controls(
     track_key: &'static str,
     stops: &[Stop<'_>],
     position: Position,
-    label_width: Option<f32>,
+    orbit: Option<&Orbit>,
     on_select: impl Fn(&mut Workspace, Option<usize>) + Clone + 'static,
     k: &Kit,
 ) -> (El, El) {
@@ -90,15 +75,20 @@ fn slider_controls(
     let max_index = count.saturating_sub(1).max(1);
     let progress = selected.unwrap_or(0) as f32 / max_index as f32;
     let track_width = rune::memo::window_layout(track_key).map_or(320.0, |r| r[2].max(64.0));
-    let thumb = THUMB;
-    let inset = thumb / 2.0;
-    let usable = (track_width - thumb).max(1.0);
-    let thumb_x = progress * usable;
+    let (hit_size, rail_height) = match orbit {
+        Some(_) => (TRACK_HEIGHT, 2.),
+        None => (THUMB, 4.),
+    };
+    let inset = hit_size / 2.0;
+    let usable = (track_width - hit_size).max(1.0);
+    let filled = progress * usable;
+    let selected_color = orbit.map_or(k.c.text_base, |style| style.color_at(progress));
+    let active = track_part(inset, filled, rail_height);
 
     let mut track = el()
         .key(track_key)
         .w_full()
-        .h(24.0)
+        .h(TRACK_HEIGHT)
         .role("slider")
         .label(title)
         .a11y_value(
@@ -107,46 +97,42 @@ fn slider_controls(
                 .map_or("Default", |s| s.label),
         )
         .cursor(Cursor::Pointer)
-        .child(
-            el().absolute(inset, 10.0)
-                .w(usable)
-                .h(4.0)
-                .radius(2.0)
-                .fill(k.c.border_base)
-                .a11y_hidden(),
-        )
-        .child(
-            el().absolute(inset, 10.0)
-                .w(thumb_x.max(0.0))
-                .h(4.0)
-                .radius(2.0)
-                .fill(k.c.text_accent)
-                .a11y_hidden(),
-        );
+        .children(orbit.map(|style| style.sky(track_width, k)))
+        .child(track_part(inset, usable, rail_height).fill(k.c.border_base))
+        .child(match orbit {
+            Some(style) => style.fill(active, usable),
+            None => active.fill(k.c.text_accent),
+        });
     for i in 0..count {
-        let x = inset + (i as f32 / max_index as f32) * usable - 2.5;
-        track = track.child(
-            el().absolute(x, 9.5)
-                .size(5.0, 5.0)
-                .radius(2.5)
-                .fill(if selected.is_some_and(|selected| i <= selected) {
-                    k.c.text_accent
-                } else {
-                    k.c.border_strong
-                })
-                .a11y_hidden(),
-        );
+        let t = i as f32 / max_index as f32;
+        let center = inset + t * usable;
+        let lit = selected.is_some_and(|selected| i <= selected);
+        track = track.child(match orbit {
+            Some(style) => style.star(center, t, lit, k),
+            None => track_part(center - 2.5, 5., 5.).fill(if lit {
+                k.c.text_accent
+            } else {
+                k.c.border_strong
+            }),
+        });
     }
     let drag_select = on_select.clone();
     track = track
         .children(selected.map(|_| {
-            el().absolute(thumb_x, 4.0)
-                .size(thumb, thumb)
-                .radius(thumb / 2.0)
-                .fill(k.c.layer_01)
-                .border(2.0, k.c.text_accent)
-                .shadow(0.0, 2.0, k.alpha(rune::Color::BLACK, 0.25))
-                .a11y_hidden()
+            let thumb = track_part(filled + (hit_size - THUMB) / 2., THUMB, THUMB);
+            if orbit.is_some() {
+                thumb
+                    .key("orbit-thumb")
+                    .fill(selected_color)
+                    .border(2., k.c.layer_01)
+                    .shadow(0., 6., k.alpha(selected_color, 0.45))
+            } else {
+                thumb.fill(k.c.layer_01).border(2., k.c.text_accent).shadow(
+                    0.,
+                    2.,
+                    k.alpha(Color::BLACK, 0.25),
+                )
+            }
         }))
         .on_drag(
             move |s: &mut Workspace, d: &mut Drag, tx: &mut Tx| match d.phase {
@@ -158,7 +144,7 @@ fn slider_controls(
                         };
                     }
                     tx.instant();
-                    let next = (((d.x - inset) / (d.w - thumb).max(1.)).clamp(0., 1.)
+                    let next = (((d.x - inset) / (d.w - hit_size).max(1.)).clamp(0., 1.)
                         * count.saturating_sub(1) as f32)
                         .round() as usize;
                     drag_select(s, Some(next));
@@ -199,7 +185,7 @@ fn slider_controls(
                                 k.ty.small
                             })
                             .color(if is_selected {
-                                k.c.text_base
+                                selected_color.mix(k.c.text_base, 0.3)
                             } else {
                                 k.c.text_muted
                             }),
@@ -216,8 +202,8 @@ fn slider_controls(
         if let Some(description) = stop.description {
             item = item.description(description);
         }
-        if let Some(width) = label_width {
-            item = item.w(width);
+        if let Some(style) = orbit {
+            item = item.w(style.label_width);
             if selected.unwrap_or(0) == i {
                 item = item.autofocus();
             }
