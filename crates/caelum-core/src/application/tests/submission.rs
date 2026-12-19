@@ -132,6 +132,40 @@ fn submission_trace_conforms_to_spock_spec() {
 }
 
 #[test]
+fn provider_interruptions_without_error_details_hold_queued_work_after_refresh() {
+    for status in ["interrupted", "cancelled", "failed"] {
+        let mut app = Workspace::default();
+        let sc = scope(Provider::Codex, "/a");
+        let i = started(&mut app, sc.clone(), "thread");
+        assert!(app.send(i, "only after success".into()));
+        app.apply(codex(
+            "/a",
+            "thread",
+            "turn/completed",
+            json!({"turn":{"status":status}}),
+        ));
+        let (resume, _) = app
+            .commands()
+            .into_iter()
+            .find(|(_, c)| matches!(c, Command::Resume(_)))
+            .unwrap();
+        let Reply::History(idle) = page(vec![], false) else {
+            unreachable!()
+        };
+        app.apply(Event::Completed(
+            resume,
+            Ok(Reply::Resumed(summary(sc, "thread"), idle)),
+        ));
+        assert!(app.sessions[i].queue_paused(), "{status}");
+        assert_eq!(app.sessions[i].queue.len(), 1);
+        assert!(!app
+            .commands()
+            .iter()
+            .any(|(_, c)| matches!(c, Command::Send(..))));
+    }
+}
+
+#[test]
 fn queues_wait_for_reconciled_idle_and_stop_requires_explicit_resume() {
     let mut app = Workspace::default();
     let sc = scope(Provider::Codex, "/a");

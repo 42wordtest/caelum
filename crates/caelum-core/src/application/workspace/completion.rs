@@ -356,6 +356,8 @@ impl Workspace {
                                     session.queue.insert(0, pending);
                                 }
                                 session.queue_state = match saved.auto_resume {
+                                    // Pause recovered work, not prompts added after startup.
+                                    _ if session.queue.is_empty() => super::QueueState::Active,
                                     super::AutoResume::Waiting(waiting) => {
                                         super::QueueState::Waiting(waiting)
                                     }

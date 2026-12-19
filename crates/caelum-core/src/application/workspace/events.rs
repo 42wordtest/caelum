@@ -281,6 +281,11 @@ impl Workspace {
                 continue;
             }
             if disconnected {
+                // A draft has no thread to resume. A pending Start resolves
+                // through its own completion, including provider failures.
+                if session.remote_id.is_none() {
+                    continue;
+                }
                 session.usage = Default::default();
                 session.interrupt_side_question("Provider disconnected.");
                 let first_disconnect = !session.disconnected;
@@ -430,16 +435,18 @@ impl Workspace {
             if turn_succeeded {
                 session.title_state.completed_turn();
                 titles_completed.push(index);
-            }
-            session.unread |= activity != session.conversation.activity;
-            if matches!(
-                method,
-                "session.execution.failed" | "session.execution.interrupted"
-            ) || (method == "turn/completed" && !data["turn"]["error"].is_null())
-                || (method == "antigravity/turnCompleted" && !data["error"].is_null())
+            } else if !awaiting_question
+                && matches!(
+                    method,
+                    "session.execution.failed"
+                        | "session.execution.interrupted"
+                        | "turn/completed"
+                        | "antigravity/turnCompleted"
+                )
             {
                 session.pause_queue();
             }
+            session.unread |= activity != session.conversation.activity;
             if was_working && !session.working() && session.loaded() && !awaiting_question {
                 completed.push(index);
             }
