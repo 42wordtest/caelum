@@ -268,6 +268,9 @@ class Handler(BaseHTTPRequestHandler):
             FORMS.pop("frm_saved")
             self.send_response(204)
             self.end_headers()
+        elif path == "/api/experimental/generate/text":
+            assert body == {"model": {"providerID": "other", "id": "model/b"}, "prompt": "Label the work"}
+            self.send_json({"data": {"text": "Generated label"}})
         elif path == "/api/session":
             if body.get("model"):
                 assert body["model"]["providerID"] == "local" and body["model"]["id"] == "model/a"

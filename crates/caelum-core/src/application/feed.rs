@@ -265,6 +265,13 @@ impl Workspace {
             checkout.and_then(|c| c.root.as_deref()).unwrap_or_default(),
             checkout.map_or("", |c| &c.source.repository),
         );
+        for field in [session.focus_progress(), session.focus_next()]
+            .into_iter()
+            .flatten()
+        {
+            fields.push(' ');
+            fields.push_str(field);
+        }
         if let Some(source) = session.child_source() {
             fields.push_str(" child ");
             fields.push_str(&source);

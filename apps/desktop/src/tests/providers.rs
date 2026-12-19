@@ -3,6 +3,30 @@ use crate::live::{live, live_mut};
 use caelum_core::application::{Provider, Scope};
 
 #[test]
+fn background_model_picker_is_independent_of_chat_and_subagents() {
+    let mut rt = design_runtime("provider-agents", (800., 620.));
+    let mut scope = live(&rt.state).app.sessions[0].scope.clone();
+    scope.provider = Provider::OpenCode;
+    let defaults = live(&rt.state).app.provider_options(&scope).cloned();
+    let subagents = live(&rt.state).app.choices[&scope].subagents.clone();
+    let trigger = "settings-focus-model-trigger";
+    for (query, expected) in [
+        ("DeepSeek", Some("deepseek/flash")),
+        ("Provider titles", None),
+    ] {
+        click(&mut rt, trigger);
+        fill(&mut rt, "model-search", query);
+        key(&mut rt, Key::Enter, Mods::default());
+        advance(&mut rt, 0.3);
+        let app = &live(&rt.state).app;
+        assert_eq!(app.focus_model(&scope), expected);
+        assert_eq!(app.provider_options(&scope), defaults.as_ref());
+        assert!(element(&rt, trigger).focused);
+        assert_eq!(app.choices[&scope].subagents, subagents);
+    }
+}
+
+#[test]
 fn provider_settings_keep_main_and_subagent_choices_aligned_above_the_fold() {
     for size in [(704., 620.), (800., 620.), (1512., 982.)] {
         let mut rt = design_runtime("provider-agents", size);

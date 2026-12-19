@@ -52,6 +52,7 @@ pub(crate) fn archive_disabled(live: &Live, index: usize) -> bool {
 
 pub fn overlays(s: &Workspace, k: &Kit, layers: &mut Vec<El>) {
     let l = live(s);
+    crate::ui::tabs::recent::overlay(s, k, layers);
     if let Some(index) = l.app.last_archived() {
         let session = &l.app.sessions[index];
         let heading = session_machine(l, &session.scope.project).map_or_else(

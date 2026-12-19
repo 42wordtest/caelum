@@ -102,6 +102,7 @@ impl Workspace {
                         | Command::RecordUsage(_)
                         | Command::SideTurn(..)
                         | Command::Generate(..)
+                        | Command::SessionFocus(..)
                         | Command::Task(
                             Task::Updates
                                 | Task::Update(_)
@@ -302,6 +303,7 @@ impl Workspace {
                     title: s.title.clone(),
                     title_refresh_turns: s.title_state.turns(),
                     manual_title: s.title_state.manual(),
+                    brief: s.focus.saved.clone(),
                     options: s.options.clone(),
                     draft: s.draft.clone(),
                     attachments: s.attachments.clone(),

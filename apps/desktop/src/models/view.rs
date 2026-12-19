@@ -294,7 +294,7 @@ fn view(s: &Workspace, k: &Kit, owner: &Owner, source: &Source) -> (El, f32) {
     let filters = filters(s, &all, k);
     let default_name = source
         .default_model(&l.app)
-        .filter(|_| !matches!(owner, Owner::Subagent(..)))
+        .filter(|_| !matches!(owner, Owner::Subagent(..) | Owner::Focus(_)))
         .and_then(|id| all.iter().find(|m| m.available && m.id == id))
         .map(|m| m.name.clone());
     // Size the picker to the catalogue, so typing never moves the field under the pointer.
@@ -303,7 +303,10 @@ fn view(s: &Workspace, k: &Kit, owner: &Owner, source: &Source) -> (El, f32) {
         .enumerate()
         .filter(|(i, m)| m.group != Group::Default && (*i == 0 || all[*i - 1].group != m.group))
         .count();
-    let show_tabs = !matches!(owner, Owner::Defaults(_) | Owner::Subagent(..));
+    let show_tabs = !matches!(
+        owner,
+        Owner::Defaults(_) | Owner::Focus(_) | Owner::Subagent(..)
+    );
     let height = if source.notice(&l.app).is_some() {
         MAX_HEIGHT
     } else {
@@ -487,7 +490,10 @@ pub(super) fn overlay(
     owner: &Owner,
     source: &Source,
 ) {
-    let defaults = matches!(owner, Owner::Defaults(_) | Owner::Subagent(..));
+    let defaults = matches!(
+        owner,
+        Owner::Defaults(_) | Owner::Focus(_) | Owner::Subagent(..)
+    );
     let anchor = owner.model_trigger();
     let window = rune::memo::window_layout("shell");
     let (body, preferred_height) = view(s, k, owner, source);

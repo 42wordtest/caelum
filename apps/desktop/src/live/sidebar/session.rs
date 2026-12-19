@@ -184,6 +184,11 @@ pub(super) fn view(
     let crowded_pr = narrow
         && pull_request.is_some()
         && (!projects || personal.is_some() || child_source.is_some());
+    let focus = session.focus_progress().filter(|_| {
+        !session.archived()
+            && error.is_none()
+            && (progress || status.is_empty() || status == "Unread")
+    });
     let badge = if pending || waiting {
         Some((
             match activity.as_ref().and_then(|a| a.compact) {
@@ -205,6 +210,15 @@ pub(super) fn view(
         && (status.is_empty() || (progress && queue.is_some()))
     {
         Some((label, label, k.c.text_muted, None))
+    } else if let Some(text) = focus
+        && !crowded_pr
+    {
+        Some((
+            text,
+            text,
+            k.c.text_muted,
+            Some(format!("session-focus-{index}")),
+        ))
     } else if progress {
         let short = activity.as_ref().and_then(|a| a.compact).unwrap_or(status);
         (!crowded_pr).then_some((short, status, ink, None))
@@ -330,12 +344,15 @@ pub(super) fn view(
         None => format!("{location}, {provider}"),
     };
     let mut indicator_help = provider;
-    if detail.is_empty() && personal.is_none() && !session.unbound {
+    if (detail.is_empty() || focus.is_some()) && personal.is_none() && !session.unbound {
         indicator_help.push('\n');
         indicator_help.push_str(&location);
     }
+    let next = session.focus_next().map(|text| format!("Next: {text}"));
     for detail in [
         status,
+        focus.unwrap_or_default(),
+        next.as_deref().unwrap_or_default(),
         reminder.unwrap_or_default(),
         error.unwrap_or_default(),
     ] {

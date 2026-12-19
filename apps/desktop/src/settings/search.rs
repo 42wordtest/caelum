@@ -276,6 +276,13 @@ const SEARCH_ENTRIES: &[SearchEntry] = &[
     },
     SearchEntry {
         page: Page::Providers,
+        title: "Session titles and progress",
+        terms: "providers session title progress summary background model",
+        target: Target::Row("settings-focus-model-trigger"),
+        available: Some(project_open),
+    },
+    SearchEntry {
+        page: Page::Providers,
         title: "Reasoning effort",
         terms: "providers effort reasoning model default",
         target: Target::Row("Default effort-trigger"),

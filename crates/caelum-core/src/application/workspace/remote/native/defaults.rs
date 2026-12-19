@@ -69,6 +69,56 @@ impl Workspace {
         if let Some(options) = self.options_at(scope) {
             options.remove(scope.provider.as_str());
         }
+        self.set_focus_model(scope, None);
+    }
+
+    pub fn focus_model(&self, scope: &Scope) -> Option<&str> {
+        let models = match checkout_id(&scope.project) {
+            Some(id) => {
+                &self
+                    .remote
+                    .saved
+                    .checkouts
+                    .get(id)?
+                    .defaults
+                    .as_ref()?
+                    .focus_models
+            }
+            None => &self.preferences.focus_models,
+        };
+        models.get(scope.provider.as_str()).map(String::as_str)
+    }
+
+    pub fn set_focus_model(&mut self, scope: &Scope, model: Option<String>) {
+        if self.focus_model(scope) == model.as_deref() {
+            return;
+        }
+        let checkout = checkout_id(&scope.project);
+        let models = match checkout {
+            Some(id) => {
+                let Some(defaults) = self.vm_defaults_mut(id) else {
+                    return;
+                };
+                &mut defaults.focus_models
+            }
+            None => &mut self.preferences.focus_models,
+        };
+        if let Some(model) = model {
+            models.insert(scope.provider.as_str().into(), model);
+        } else {
+            models.remove(scope.provider.as_str());
+        }
+        for index in 0..self.sessions.len() {
+            let session = &mut self.sessions[index];
+            if session.scope.provider == scope.provider
+                && checkout_id(&session.scope.project) == checkout
+            {
+                session.focus = Default::default();
+                if session.conversation.working() {
+                    self.refresh_focus(index, false);
+                }
+            }
+        }
     }
 
     pub fn favorite_models(&self, scope: &Scope) -> Option<&[String]> {
