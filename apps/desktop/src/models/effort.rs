@@ -5,7 +5,7 @@ use crate::{
     select::choice_label,
     ui::{
         self,
-        slider::{Position, Stop, stepped_slider_compact},
+        slider::{Position, Stop, orbit_slider},
     },
 };
 use caelum_core::remote::ModelCatalogue;
@@ -293,17 +293,15 @@ pub(super) fn overlay(s: &Workspace, k: &Kit, layers: &mut Vec<El>, owner: &Owne
             .fold(24., f32::max);
         let width = label_width * stops.len() as f32 + 24.;
         if stops.len() > 1 && width <= available {
-            body = body
-                .w(width.max(280.).min(available))
-                .child(stepped_slider_compact(
-                    "Reasoning effort",
-                    "effort-slider",
-                    &stops,
-                    label_width,
-                    position,
-                    select,
-                    k,
-                ));
+            body = body.w(width.max(280.).min(available)).child(orbit_slider(
+                "Reasoning effort",
+                "effort-slider",
+                &stops,
+                label_width,
+                position,
+                select,
+                k,
+            ));
         } else {
             body = body
                 .w((label_width + 64.).max(280.).min(available))
@@ -313,11 +311,17 @@ pub(super) fn overlay(s: &Workspace, k: &Kit, layers: &mut Vec<El>, owner: &Owne
         body = body.child(ui::caption(detail, k));
     }
     layers.push(ui::popup_scrim("effort-scrim", close));
+    // Both edges must stay put if the popover flips alignment in a narrow pane.
+    // The effort label resizes during a drag and Stop joins Send during a turn.
+    let anchor = match owner {
+        Owner::Session(..) => "send",
+        _ => "composer-submit-actions",
+    };
     layers.push(popover::anchored(
         k,
         popover::raised(k, body, ui::POPUP_RADIUS),
-        owner.effort_trigger(),
-        Placement::TopStart,
+        anchor,
+        Placement::TopEnd,
         ui::POPUP_OFFSET,
     ));
 }
