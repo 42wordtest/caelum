@@ -141,12 +141,16 @@ fn widths(labels: &[Label], selected: Option<usize>, viewport: f32) -> Vec<f32> 
         }
     }
     let header = labels.iter().position(|l| l.slot.header && l.slot.expanded);
-    if let Some(header) = header {
-        let count = labels[header].slot.len;
-        let members = header + 1..header + 1 + count;
-        widths[header] = BADGE;
+    if let Some(first) = labels
+        .iter()
+        .position(|l| l.slot.expanded && !l.slot.header)
+    {
+        let members = first..first + labels[first].slot.len;
         let longest = widths[members.clone()].iter().copied().fold(132., f32::max);
         widths[members].fill(longest.min(200.));
+    }
+    if let Some(header) = header {
+        widths[header] = BADGE;
         room -= BADGE;
     }
     if let Some(i) = selected {
