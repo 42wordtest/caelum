@@ -377,6 +377,7 @@ impl Workspace {
                                     super::AutoResume::Idle => super::QueueState::Paused,
                                 };
                                 session.restore_archive(saved.archived, 0);
+                                session.local_visibility = saved.local_visibility;
                                 session.reading = saved.reading;
                                 session.unread = saved.unread;
                                 session.origin = saved.origin;
