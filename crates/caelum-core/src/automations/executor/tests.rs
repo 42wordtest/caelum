@@ -1,10 +1,56 @@
-use super::{prepare_checkout, worktree};
 use std::{
     fs,
     path::{Path, PathBuf},
     process::{Command, Output},
+    thread,
+    time::Duration,
 };
+
+use serde_json::Value;
 use tempfile::TempDir;
+
+use super::{execute_with, prepare_checkout, worktree, Policy};
+
+const THREAD_ID: &str = "11111111-1111-1111-1111-111111111111";
+
+const SERVER_TEMPLATE: &str = r#"#!/usr/bin/env python3
+import json, os, subprocess, sys, time
+directory = os.path.dirname(os.path.abspath(__file__))
+with open(os.path.join(directory, "args"), "w") as f:
+    f.write("\n".join(sys.argv[1:]))
+with open(os.path.join(directory, "cwd"), "w") as f:
+    f.write(os.getcwd())
+with open(os.path.join(directory, "env"), "w") as f:
+    f.write("\n".join(f"{key}={value}" for key, value in os.environ.items()))
+thread_id = "__THREAD_ID__"
+turn_id = "22222222-2222-2222-2222-222222222222"
+
+def send(value):
+    sys.stdout.write(json.dumps(value) + "\n")
+    sys.stdout.flush()
+
+def complete():
+    send({"method": "item/completed", "params": {"threadId": thread_id, "turnId": turn_id, "completedAtMs": 0, "item": {"id": "item-1", "type": "agentMessage", "text": "Automation complete."}}})
+    send({"method": "turn/completed", "params": {"threadId": thread_id, "turn": {"id": turn_id, "status": "completed", "items": [], "error": None}}})
+
+for line in sys.stdin:
+    message = json.loads(line)
+    method = message.get("method")
+    request_id = message.get("id")
+    if method == "initialize":
+        send({"id": request_id, "result": {"userAgent": "codex_cli_rs/0.174.0"}})
+    elif method == "initialized":
+        pass
+    elif method == "thread/start":
+        with open(os.path.join(directory, "thread"), "w") as f:
+            f.write(json.dumps(message.get("params")))
+__THREAD_BEHAVIOR__
+    elif method == "turn/start":
+        with open(os.path.join(directory, "turn"), "w") as f:
+            f.write(json.dumps(message.get("params")))
+        send({"id": request_id, "result": {"turn": {"id": turn_id, "status": "inProgress"}}})
+__TURN_BEHAVIOR__
+"#;
 
 struct TestRepo {
     _temp: TempDir,
@@ -101,6 +147,58 @@ fn git_text(directory: &Path, args: &[&str]) -> String {
     String::from_utf8_lossy(&git_output(directory, args).stdout)
         .trim()
         .to_owned()
+}
+
+fn write_fake_server(directory: &Path, scenario: &str) -> PathBuf {
+    let thread_behavior = if scenario == "no_session" {
+        r#"        send({"id": request_id, "result": {"thread": {}}})"#
+    } else {
+        r#"        send({"id": request_id, "result": {"thread": {"id": thread_id, "cwd": os.getcwd()}}})"#
+    };
+    let turn_behavior = match scenario {
+        "write" => {
+            r#"        open(os.path.join(os.getcwd(), "generated.txt"), "w").write("generated\n")
+        complete()"#
+        }
+        "ignored" => {
+            r#"        os.makedirs(os.path.join(os.getcwd(), "ignored"), exist_ok=True)
+        open(os.path.join(os.getcwd(), "ignored", "generated.txt"), "w").write("generated\n")
+        complete()"#
+        }
+        "fail" => {
+            r#"        send({"method": "turn/completed", "params": {"threadId": thread_id, "turn": {"id": turn_id, "status": "failed", "error": {"message": "model unavailable"}, "items": []}}})"#
+        }
+        "git_metadata" => {
+            r#"        open(os.path.join(os.getcwd(), ".git"), "w").write("gitdir: /tmp/elsewhere\n")
+        complete()"#
+        }
+        "timeout" => {
+            r#"        subprocess.Popen(["/bin/sh", "-c", "sleep 1; echo leaked > \"$1\"", "sh", os.path.join(directory, "leaked")])
+        time.sleep(30)"#
+        }
+        "request" => {
+            r#"        send({"method": "item/tool/requestUserInput", "id": 99, "params": {}})
+        time.sleep(30)"#
+        }
+        _ => "        complete()",
+    };
+    let script = SERVER_TEMPLATE
+        .replace("__THREAD_ID__", THREAD_ID)
+        .replace("__THREAD_BEHAVIOR__", thread_behavior)
+        .replace("__TURN_BEHAVIOR__", turn_behavior);
+    let executable = directory.join("fake-codex");
+    crate::test_support::write_executable(&executable, script);
+    executable
+}
+
+fn contains_pair(values: &[&str], first: &str, second: &str) -> bool {
+    values
+        .windows(2)
+        .any(|pair| pair[0] == first && pair[1] == second)
+}
+
+fn read_json(path: &Path) -> Value {
+    serde_json::from_str(&fs::read_to_string(path).unwrap()).unwrap()
 }
 
 #[test]
@@ -310,4 +408,349 @@ fn rejects_invalid_bases_and_unsafe_roots() {
 
     let not_repository = tempfile::tempdir().unwrap();
     assert!(prepare_checkout(not_repository.path(), "run", None, None, None).is_err());
+}
+
+#[test]
+fn executes_codex_through_app_server_with_explicit_unattended_arguments() {
+    let repo = TestRepo::new();
+    let fake = write_fake_server(repo._temp.path(), "complete");
+    let outcome = execute_with(
+        &repo.root,
+        "run-1",
+        "Summarize the repository.",
+        Policy::ReadOnly,
+        Some(&repo.base),
+        Some(&fake),
+        Duration::from_secs(5),
+    );
+    let checkout = outcome.checkout.clone().expect("managed checkout");
+    let _guard = CheckoutGuard::new(&repo.root, &checkout);
+
+    assert_eq!(outcome.result.as_deref(), Ok("Automation complete."));
+    assert_eq!(outcome.session_id.as_deref(), Some(THREAD_ID));
+    let args = fs::read_to_string(repo._temp.path().join("args")).unwrap();
+    let args: Vec<_> = args.lines().collect();
+    assert_eq!(args.first().copied(), Some("app-server"));
+    for required in ["--listen", "stdio://", "--session-source", "vscode"] {
+        assert!(args.contains(&required), "missing {required}");
+    }
+    assert!(args.contains(&"--strict-config"));
+    for (key, value) in [
+        ("approval_policy", "\"never\""),
+        ("mcp_servers", "{}"),
+        ("features.hooks", "false"),
+        ("web_search", "\"disabled\""),
+        ("model_providers", "{}"),
+    ] {
+        assert!(
+            contains_pair(&args, "-c", &format!("{key}={value}")),
+            "missing {key}"
+        );
+    }
+    assert!(!args.contains(&"--dangerously-bypass-approvals-and-sandbox"));
+    assert_eq!(
+        fs::read_to_string(repo._temp.path().join("cwd"))
+            .unwrap()
+            .trim(),
+        checkout.to_string_lossy()
+    );
+    let thread = read_json(&repo._temp.path().join("thread"));
+    assert_eq!(thread["sandbox"], "read-only");
+    assert_eq!(thread["approvalPolicy"], "never");
+    assert_eq!(thread["cwd"], checkout.to_string_lossy().as_ref());
+    assert_eq!(thread["historyMode"], "paginated");
+    assert_eq!(thread["environments"][0]["environmentId"], "local");
+    let turn = read_json(&repo._temp.path().join("turn"));
+    assert_eq!(turn["input"][0]["text"], "Summarize the repository.");
+    assert_eq!(turn["approvalPolicy"], "never");
+    assert_eq!(turn["sandboxPolicy"]["type"], "readOnly");
+    assert_eq!(turn["sandboxPolicy"]["networkAccess"], false);
+    let environment = fs::read_to_string(repo._temp.path().join("env")).unwrap();
+    assert!(environment
+        .lines()
+        .any(|line| line == "GIT_CONFIG_NOSYSTEM=1"));
+    assert!(environment
+        .lines()
+        .any(|line| line == "GIT_TERMINAL_PROMPT=0"));
+    let codex_home = environment
+        .lines()
+        .find_map(|line| line.strip_prefix("CODEX_HOME="))
+        .expect("isolated Codex home");
+    assert!(!codex_home.is_empty());
+    assert!(!Path::new(codex_home).join("config.toml").exists());
+    assert!(!environment.lines().any(|line| line.starts_with("GIT_DIR=")));
+    assert!(!environment
+        .lines()
+        .any(|line| line.starts_with("BASH_ENV=")));
+    assert!(!environment
+        .lines()
+        .any(|line| line.starts_with("NODE_OPTIONS=")));
+}
+
+#[test]
+fn model_and_effort_are_sent_to_the_codex_thread_and_turn() {
+    let repo = TestRepo::new();
+    let fake = write_fake_server(repo._temp.path(), "complete");
+    let outcome = super::execute_with_options(
+        &repo.root,
+        "run-model",
+        "Use the selected model.",
+        Policy::ReadOnly,
+        Some(&repo.base),
+        None,
+        None,
+        Some("gpt-6.1-sol"),
+        Some("high"),
+        Some(&fake),
+        Duration::from_secs(5),
+    );
+    let checkout = outcome.checkout.clone().expect("managed checkout");
+    let _guard = CheckoutGuard::new(&repo.root, &checkout);
+
+    assert_eq!(outcome.result.as_deref(), Ok("Automation complete."));
+    assert_eq!(
+        read_json(&repo._temp.path().join("thread"))["model"],
+        "gpt-6.1-sol"
+    );
+    assert_eq!(read_json(&repo._temp.path().join("turn"))["effort"], "high");
+}
+
+#[test]
+fn codex_rejects_repository_configuration_before_the_prompt() {
+    let repo = TestRepo::with_files(&[
+        ("tracked.txt", "tracked content\n"),
+        (".codex/config.toml", "model = \"custom\"\n"),
+    ]);
+    let fake = write_fake_server(repo._temp.path(), "complete");
+    let outcome = execute_with(
+        &repo.root,
+        "run-repo-config",
+        "Do work.",
+        Policy::ReadOnly,
+        Some(&repo.base),
+        Some(&fake),
+        Duration::from_secs(5),
+    );
+    let checkout = outcome.checkout.clone().expect("managed checkout");
+    let _guard = CheckoutGuard::new(&repo.root, &checkout);
+
+    assert!(outcome
+        .result
+        .as_ref()
+        .is_err_and(|error| error.contains("repository customization")));
+    assert!(outcome.session_id.is_none());
+}
+
+#[test]
+fn workspace_write_allows_changes_inside_the_managed_checkout() {
+    let repo = TestRepo::new();
+    let fake = write_fake_server(repo._temp.path(), "write");
+    let outcome = execute_with(
+        &repo.root,
+        "run-write",
+        "Generate a file.",
+        Policy::WorktreeWrite,
+        Some(&repo.base),
+        Some(&fake),
+        Duration::from_secs(5),
+    );
+    let checkout = outcome.checkout.clone().expect("managed checkout");
+    let _guard = CheckoutGuard::new(&repo.root, &checkout);
+
+    assert!(outcome.result.is_ok(), "{:?}", outcome.result);
+    assert_eq!(
+        fs::read_to_string(checkout.join("generated.txt")).unwrap(),
+        "generated\n"
+    );
+    let thread = read_json(&repo._temp.path().join("thread"));
+    assert_eq!(thread["sandbox"], "workspace-write");
+    let turn = read_json(&repo._temp.path().join("turn"));
+    assert_eq!(turn["sandboxPolicy"]["type"], "workspaceWrite");
+    assert_eq!(turn["sandboxPolicy"]["networkAccess"], false);
+    assert_eq!(turn["sandboxPolicy"]["excludeSlashTmp"], true);
+}
+
+#[test]
+fn workspace_write_rejects_changed_git_metadata() {
+    let repo = TestRepo::new();
+    let fake = write_fake_server(repo._temp.path(), "git_metadata");
+    let outcome = execute_with(
+        &repo.root,
+        "run-git-metadata",
+        "Rewrite the repository pointer.",
+        Policy::WorktreeWrite,
+        Some(&repo.base),
+        Some(&fake),
+        Duration::from_secs(5),
+    );
+    let checkout = outcome.checkout.clone().expect("managed checkout");
+    let _guard = CheckoutGuard::new(&repo.root, &checkout);
+
+    assert!(outcome
+        .result
+        .as_ref()
+        .is_err_and(|error| error.contains("Git metadata")));
+}
+
+#[test]
+fn read_only_policy_rejects_checkout_changes() {
+    let repo = TestRepo::with_files(&[
+        ("tracked.txt", "tracked content\n"),
+        (".gitignore", "ignored/\n"),
+    ]);
+    let fake = write_fake_server(repo._temp.path(), "ignored");
+    let outcome = execute_with(
+        &repo.root,
+        "run-read",
+        "Try to write.",
+        Policy::ReadOnly,
+        Some(&repo.base),
+        Some(&fake),
+        Duration::from_secs(5),
+    );
+    let checkout = outcome.checkout.clone().expect("managed checkout");
+    let _guard = CheckoutGuard::new(&repo.root, &checkout);
+
+    assert!(outcome
+        .result
+        .as_ref()
+        .is_err_and(|error| error.contains("Read-only Codex run")));
+    assert!(checkout.join("ignored/generated.txt").exists());
+}
+
+#[test]
+fn resolves_symlinked_projects_outside_the_primary_checkout() {
+    let repo = TestRepo::new();
+    let link = repo._temp.path().join("project-link");
+    std::os::unix::fs::symlink(&repo.root, &link).unwrap();
+    let checkout = prepare_checkout(&link, "run-link", None, None, None).unwrap();
+    let _guard = CheckoutGuard::new(&repo.root, &checkout);
+
+    assert!(!checkout.starts_with(&repo.root));
+    assert_eq!(
+        fs::read_to_string(checkout.join("tracked.txt")).unwrap(),
+        "tracked content\n"
+    );
+}
+
+#[test]
+fn failed_turn_keeps_the_checkout_and_session_for_reopening() {
+    let repo = TestRepo::new();
+    let fake = write_fake_server(repo._temp.path(), "fail");
+    let outcome = execute_with(
+        &repo.root,
+        "run-fail",
+        "Fail.",
+        Policy::WorktreeWrite,
+        None,
+        Some(&fake),
+        Duration::from_secs(5),
+    );
+    let checkout = outcome.checkout.clone().expect("managed checkout");
+    let _guard = CheckoutGuard::new(&repo.root, &checkout);
+
+    assert!(outcome
+        .result
+        .as_ref()
+        .is_err_and(|error| error.contains("model unavailable")));
+    assert_eq!(outcome.session_id.as_deref(), Some(THREAD_ID));
+}
+
+#[test]
+fn missing_session_id_fails_closed() {
+    let repo = TestRepo::new();
+    let fake = write_fake_server(repo._temp.path(), "no_session");
+    let outcome = execute_with(
+        &repo.root,
+        "run-no-session",
+        "Finish.",
+        Policy::ReadOnly,
+        None,
+        Some(&fake),
+        Duration::from_secs(5),
+    );
+    let checkout = outcome.checkout.clone().expect("managed checkout");
+    let _guard = CheckoutGuard::new(&repo.root, &checkout);
+
+    assert!(outcome
+        .result
+        .as_ref()
+        .is_err_and(|error| error.contains("session ID")));
+    assert!(outcome.session_id.is_none());
+}
+
+#[test]
+fn interactive_provider_requests_fail_closed() {
+    let repo = TestRepo::new();
+    let fake = write_fake_server(repo._temp.path(), "request");
+    let outcome = execute_with(
+        &repo.root,
+        "run-request",
+        "Ask a question.",
+        Policy::ReadOnly,
+        None,
+        Some(&fake),
+        Duration::from_secs(5),
+    );
+    let checkout = outcome.checkout.clone().expect("managed checkout");
+    let _guard = CheckoutGuard::new(&repo.root, &checkout);
+
+    assert!(outcome
+        .result
+        .as_ref()
+        .is_err_and(|error| error.contains("interactive")));
+    assert_eq!(outcome.session_id.as_deref(), Some(THREAD_ID));
+}
+
+#[test]
+fn timeout_reaps_the_entire_codex_process_group() {
+    let repo = TestRepo::new();
+    let fake = write_fake_server(repo._temp.path(), "timeout");
+    let outcome = execute_with(
+        &repo.root,
+        "run-timeout",
+        "Wait.",
+        Policy::WorktreeWrite,
+        None,
+        Some(&fake),
+        Duration::from_millis(200),
+    );
+    let checkout = outcome.checkout.clone().expect("managed checkout");
+    let _guard = CheckoutGuard::new(&repo.root, &checkout);
+
+    assert!(outcome
+        .result
+        .as_ref()
+        .is_err_and(|error| error.contains("timed out")));
+    thread::sleep(Duration::from_millis(1_500));
+    assert!(!repo._temp.path().join("leaked").exists());
+}
+
+#[test]
+fn missing_executable_and_empty_prompt_do_not_create_checkouts() {
+    let repo = TestRepo::new();
+    let missing = repo._temp.path().join("missing-codex");
+    let outcome = execute_with(
+        &repo.root,
+        "run-missing",
+        "Run.",
+        Policy::ReadOnly,
+        None,
+        Some(&missing),
+        Duration::from_secs(1),
+    );
+    assert!(outcome.result.is_err());
+    assert!(outcome.checkout.is_none());
+
+    let outcome = execute_with(
+        &repo.root,
+        "run-empty",
+        "   ",
+        Policy::ReadOnly,
+        None,
+        None,
+        Duration::from_secs(1),
+    );
+    assert!(outcome.result.is_err());
+    assert!(outcome.checkout.is_none());
 }
