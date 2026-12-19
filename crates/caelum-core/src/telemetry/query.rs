@@ -47,9 +47,9 @@ pub(super) fn read(
     let mut groups = db.prepare(&format!(
         "SELECT provider, model, sum(steps), sum(input_tokens), sum(output_tokens),
                 sum(reasoning_tokens), sum(cached_tokens), sum(cache_write_tokens),
-                coalesce(sum(estimated_cost_usd),0), sum(estimated_cost_usd IS NULL),
+                coalesce(sum(estimated_cost_usd),0), sum(estimated_cost_usd IS NULL OR unpriced_steps > 0),
                 sum(estimated_tokens), count(*),
-                sum(CASE WHEN estimated_cost_usd IS NULL THEN steps ELSE 0 END)
+                sum(CASE WHEN estimated_cost_usd IS NULL THEN steps ELSE unpriced_steps END)
          {included} GROUP BY provider,model ORDER BY sum(steps) DESC,provider,model"
     ))?;
     let mut rows = groups.query(bind)?;

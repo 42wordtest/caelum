@@ -63,10 +63,11 @@ pub(super) fn view(s: &Workspace, l: &Live, k: &Kit, prefs: &MonitorPreferences)
     }
     let status = activity::session_activity(s, i);
     let turn = session.turn_usage(now());
-    let cost = turn
-        .and_then(|t| t.cost_usd)
-        .filter(|_| !prefs.hidden_sections.contains("Cost"));
-    let show_tool_detail = status.is_none() || cost.is_none();
+    let spend = l.session_spend(i);
+    let turn_cost = turn.and_then(|t| t.cost_usd);
+    let show_cost =
+        !prefs.hidden_sections.contains("Cost") && (spend.turns > 0 || turn_cost.is_some());
+    let show_tool_detail = status.is_none() || !show_cost;
     let show_timing = !prefs.hidden_sections.contains("Timing");
     let latency = conversation
         .entries
@@ -121,8 +122,19 @@ pub(super) fn view(s: &Workspace, l: &Live, k: &Kit, prefs: &MonitorPreferences)
                 .child(ui::metadata(duration(ms), k).color(k.c.text_base)),
         );
     }
-    if let Some(cost) = cost {
-        activity = activity.child(metric("Est. cost", format!("${cost:.3}"), k));
+    if show_cost && spend.turns > 0 {
+        let mut help = format!("Session cost · {}", crate::live::spend::amount(spend));
+        if let Some(cost) = turn_cost {
+            help.push_str(&format!("\nTurn · ${cost:.3}"));
+        }
+        let label = if spend.usd.is_some() && spend.priced < spend.turns {
+            "Partial"
+        } else {
+            "Session"
+        };
+        activity = activity.child(metric(label, crate::live::spend::compact(spend), k).help(help));
+    } else if show_cost && let Some(cost) = turn_cost {
+        activity = activity.child(metric("Turn", format!("${cost:.3}"), k));
     } else if show_timing && timed > 1 && !session.working() {
         activity = activity.child(metric("Avg. tool", duration(tool_ms / timed), k));
     }

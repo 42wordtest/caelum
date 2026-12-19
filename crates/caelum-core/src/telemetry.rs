@@ -12,11 +12,13 @@ use std::{
 
 mod meter;
 mod query;
+mod session;
 #[cfg(test)]
 mod tests;
 mod turns;
 
 use meter::Meter;
+pub use session::SessionSpend;
 pub(crate) use turns::boat;
 pub(crate) use turns::Tracking;
 pub use turns::TurnUsage;
@@ -47,11 +49,12 @@ impl Record {
     }
     fn insert(&self, db: &Connection) -> rusqlite::Result<usize> {
         let m = &self.meter;
-        db.execute("INSERT INTO turns (project_path,provider,session_id,turn_id,model,timestamp,duration_ms,input_tokens,output_tokens,cached_tokens,cache_write_tokens,reasoning_tokens,estimated_cost_usd,estimated_tokens,steps)
-           VALUES (?1,?2,?3,?4,?5,?6,?7,?8,?9,?10,?11,?12,?13,?14,?15)
+        db.execute("INSERT INTO turns (project_path,provider,session_id,turn_id,model,timestamp,duration_ms,input_tokens,output_tokens,cached_tokens,cache_write_tokens,reasoning_tokens,estimated_cost_usd,estimated_tokens,steps,reported_cost,unpriced_steps)
+           VALUES (?1,?2,?3,?4,?5,?6,?7,?8,?9,?10,?11,?12,?13,?14,?15,?16,?17)
            ON CONFLICT(project_path,provider,session_id,turn_id) DO NOTHING",params![
             self.project,self.provider.name(),self.session,self.turn,self.model,self.timestamp,self.duration,
-             m.input,m.output,m.read,m.write,m.reasoning,m.cost.or_else(|| m.price(&self.model)),self.estimated,self.steps
+             m.input,m.output,m.read,m.write,m.reasoning,m.cost.or_else(|| m.price(&self.model)),self.estimated,self.steps,
+             m.cost.is_some() && !m.estimated_cost,m.unpriced_steps
         ])
     }
 }
@@ -169,6 +172,19 @@ fn open(path: &Path) -> rusqlite::Result<Connection> {
             "ALTER TABLE turns ADD COLUMN steps INTEGER NOT NULL DEFAULT 1",
             [],
         )?;
+    }
+    // Older rows mixed provider amounts and local estimates. Treat them conservatively.
+    for column in ["reported_cost", "unpriced_steps"] {
+        if !db
+            .prepare("SELECT * FROM turns LIMIT 0")?
+            .column_names()
+            .any(|name| name == column)
+        {
+            db.execute(
+                &format!("ALTER TABLE turns ADD COLUMN {column} INTEGER NOT NULL DEFAULT 0"),
+                [],
+            )?;
+        }
     }
     Ok(db)
 }

@@ -370,6 +370,13 @@ impl Workspace {
                 );
             }
             session.conversation.apply(provider, method, data);
+            if matches!(method, "thread/tokenUsage/updated" | "usage_update") {
+                session.conversation.usage_model = session
+                    .usage
+                    .active_model()
+                    .map(str::to_owned)
+                    .or_else(|| session.options.model.clone());
+            }
             if let Some(id) = finished_shell {
                 session.retire_shell(
                     &mut self.services,
