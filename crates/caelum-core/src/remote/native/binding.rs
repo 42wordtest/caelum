@@ -1,5 +1,6 @@
 use super::{commands, Host, NativeTarget};
-use crate::application::{Command, Event, Reply, Task, TaskReply};
+use crate::application::{Command, Event, Provider, Reply, Task, TaskReply};
+use base64::{engine::general_purpose::URL_SAFE_NO_PAD, Engine};
 
 /// The saved checkout ID names a machine and repository, or a personal SSH
 /// machine and physical root. A VM path alone cannot distinguish two machines
@@ -34,6 +35,25 @@ pub fn runner_project(project: &str) -> bool {
     lane(project).is_some_and(|p| p.ends_with("/opencode"))
 }
 
+/// A Boat worktree shares its VM's lifecycle, but has its own connection.
+/// Encode the physical path as one opaque lane component, never a local path.
+pub(crate) fn worktree_project(id: &str, root: &str) -> String {
+    project_key(&format!(
+        "{id}/worktree/{}/opencode",
+        URL_SAFE_NO_PAD.encode(root)
+    ))
+}
+
+pub(crate) fn worktree_root(project: &str) -> Option<String> {
+    let path = project.strip_prefix("boat://checkout/")?;
+    let (id, encoded) = path.strip_suffix("/opencode")?.split_once("/worktree/")?;
+    if id.is_empty() || id.contains('/') || encoded.len() > 5462 {
+        return None;
+    }
+    let root = String::from_utf8(URL_SAFE_NO_PAD.decode(encoded).ok()?).ok()?;
+    super::valid_root(&root).then_some(root)
+}
+
 pub struct Binding {
     pub project: String,
     root: String,
@@ -42,13 +62,17 @@ pub struct Binding {
 
 impl Binding {
     pub fn new(checkout: &str, target: &NativeTarget) -> Result<Self, String> {
+        let project = project_key(checkout);
         let id = checkout.strip_suffix("/opencode").unwrap_or(checkout);
+        let mut root = target.root()?;
         if id.is_empty() || id.contains('/') {
-            return Err("Invalid VM attachment identity.".into());
+            root = worktree_root(&project)
+                .filter(|_| target.machine.host == Host::Boat)
+                .ok_or("Invalid VM attachment identity.")?;
         }
         Ok(Self {
-            project: project_key(checkout),
-            root: target.root()?,
+            project,
+            root,
             host: target.machine.host,
         })
     }
@@ -113,6 +137,9 @@ impl Binding {
 
     pub fn outgoing(&self, mut command: Command) -> Result<Command, String> {
         self.unbind(Self::owner(&mut command).ok_or("Missing remote command owner.")?)?;
+        if let Command::VerifyOpenCodeMove { destination, .. } = &mut command {
+            self.unbind(destination)?;
+        }
         if !commands::admitted(
             &command,
             &self.root,
@@ -194,8 +221,19 @@ impl Binding {
                 self.bind(&mut source.scope.project)?;
                 self.bind(&mut child.key.scope.project)?;
             }
-            Reply::SessionMoved(_) => {
-                return Err("This session moved outside its VM checkout.".into())
+            Reply::SessionMoved(change) => {
+                if !runner_project(&self.project)
+                    || change.from.scope.provider != Provider::OpenCode
+                    || !super::valid_root(&change.project.path)
+                {
+                    return Err("Invalid remote OpenCode session location.".into());
+                }
+                self.bind(&mut change.from.scope.project)?;
+                // A destination verification owns this root already. A move
+                // from Resume still needs a same-machine checkout identity.
+                if change.project.path == self.root {
+                    self.bind(&mut change.project.path)?;
+                }
             }
             Reply::Task(TaskReply::Git(status, updates)) => {
                 self.bind(&mut status.project_path)?;

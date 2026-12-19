@@ -262,7 +262,18 @@ impl OpenCodeProvider {
                 "session location is not an absolute directory".into(),
             ));
         }
-        let destination = self.project(directory)?;
+        // This is metadata, not permission to use a different remote root.
+        // Only the destination's own verified connection can resume it.
+        let destination = if project.is_remote() {
+            if !crate::remote::valid_root(directory) {
+                return Err(OpenCodeError::Protocol(
+                    "Invalid remote OpenCode session directory".into(),
+                ));
+            }
+            Project::vm_path(Path::new(directory))
+        } else {
+            self.project(directory)?
+        };
         if destination.path() != project.path() {
             server.forget_session(session_id);
         } else {

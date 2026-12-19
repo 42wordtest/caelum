@@ -144,6 +144,11 @@ pub(crate) fn run() {
 }
 
 fn project_argument(value: &str) -> Result<String, String> {
+    // Update restarts pass the active checkout, which can be a saved
+    // remote identity. std::path::absolute would turn it into /ssh:/… .
+    if caelum_core::remote::native::checkout_id(value).is_some() && !value.contains('\0') {
+        return Ok(value.to_owned());
+    }
     let path = if value.starts_with("caelum:") {
         caelum_core::desktop::project_from_url(value)?
     } else {

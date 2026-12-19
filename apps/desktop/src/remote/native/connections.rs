@@ -149,7 +149,7 @@ impl Connections {
             None if checkout.is_personal(checkout_id) => {
                 Err("This SSH machine was removed.".into())
             }
-            None => Client::start(target, runner, Store::default_path(), move || wake()),
+            None => Client::start_boat(target, &binding, Store::default_path(), move || wake()),
         };
         let phase = match started {
             Ok(client) => Phase::Live(LiveConnection {
@@ -264,6 +264,7 @@ impl Connections {
                 | Command::Start(_, _)
                 | Command::Details(_)
                 | Command::Resume(_)
+                | Command::VerifyOpenCodeMove { .. }
                 | Command::List(_)
                 | Command::ListArchived(_)
                 | Command::Archive(..)

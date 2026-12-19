@@ -19,19 +19,29 @@ impl Workspace {
     /// displayed slot may be the secondary split pane, not `selected`.
     pub fn open_runner_lead_for(
         &mut self,
-        id: &str,
+        lane: &str,
         intent: SessionIntent,
         displayed: Option<usize>,
     ) -> Option<usize> {
+        let id = lane.split('/').next()?;
         let c = self.remote.saved.checkouts.get(id)?;
         if !c.opencode_runner || !self.can_open_vm_session(id) || self.remote.jobs.contains_key(id)
         {
             return None;
         }
-        let scope = Scope {
-            project: project_key(&format!("{id}/opencode")),
+        let primary = project_key(&format!("{id}/opencode"));
+        let mut scope = Scope {
+            project: primary.clone(),
             provider: Provider::OpenCode,
         };
+        if lane != id {
+            scope.project = project_key(lane);
+            if scope.project != primary
+                && crate::remote::native::worktree_root(&scope.project).is_none()
+            {
+                return None;
+            }
+        }
         if intent == SessionIntent::Reopen && c.thread.awaiting_native() {
             let c = self.remote.saved.checkouts.get_mut(id)?;
             let h = c.thread.take_native_continuation()?;
@@ -53,9 +63,12 @@ impl Workspace {
             return Some(self.new_thread(scope, displayed));
         }
         if let Some(i) = self
-            .sessions
-            .iter()
-            .rposition(|s| s.scope == scope && s.can_open_tab())
+            .remembered_native_session(&scope.project, scope.provider)
+            .or_else(|| {
+                self.sessions
+                    .iter()
+                    .rposition(|s| s.scope == scope && s.can_open_tab())
+            })
         {
             self.select(i);
             Some(i)
@@ -64,6 +77,9 @@ impl Workspace {
         }
     }
     pub fn checkout_directory<'a>(&'a self, project: &'a str) -> std::borrow::Cow<'a, str> {
+        if let Some(root) = crate::remote::native::worktree_root(project) {
+            return root.into();
+        }
         self.native_checkout(project)
             .and_then(|c| c.root.as_deref())
             .unwrap_or(project)
@@ -192,27 +208,35 @@ impl Workspace {
         Some(self.new_session(Scope { project, provider }))
     }
 
-    /// The last remembered native session for this exact checkout lane and
-    /// provider. A newer session in the list must not replace the thread the
-    /// user was actually using.
+    /// Reopening a Boat runner should follow its selected worktree. Keep
+    /// exact checkout memories separate so other lanes retain their owners.
+    pub(in crate::application::workspace) fn remember_native_session(&mut self, index: usize) {
+        let session = &self.sessions[index];
+        if session.can_open_tab() {
+            if let Some(primary) = primary_runner(&session.scope.project) {
+                self.remembered.insert(primary, index);
+            } else {
+                self.remember_personal_provider(index);
+            }
+        }
+    }
+
     pub fn remembered_native_session(&self, project: &str, provider: Provider) -> Option<usize> {
-        let usable = |index: usize| {
-            self.sessions.get(index).is_some_and(|session| {
-                session.scope.project == project
-                    && session.scope.provider == provider
-                    && session.can_open_tab()
+        [
+            self.remembered.get(project),
+            self.remembered_checkouts.get(project),
+        ]
+        .into_iter()
+        .flatten()
+        .copied()
+        .find(|&index| {
+            self.sessions.get(index).is_some_and(|s| {
+                s.can_open_tab()
+                    && s.scope.provider == provider
+                    && (s.scope.project == project
+                        || primary_runner(&s.scope.project).as_deref() == Some(project))
             })
-        };
-        self.remembered_checkouts
-            .get(project)
-            .copied()
-            .filter(|&index| usable(index))
-            .or_else(|| {
-                self.remembered
-                    .get(project)
-                    .copied()
-                    .filter(|&index| usable(index))
-            })
+        })
     }
 
     pub(super) fn inline_link(&self, link: &VmLink) -> Option<usize> {
@@ -430,4 +454,9 @@ impl Workspace {
         self.approvals.retain(|p| p.project_path != project);
         self.questions.retain(|p| p.project_path != project);
     }
+}
+
+fn primary_runner(project: &str) -> Option<String> {
+    crate::remote::native::worktree_root(project)?;
+    Some(project_key(&format!("{}/opencode", checkout_id(project)?)))
 }
