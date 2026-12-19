@@ -30,6 +30,7 @@ impl State {
     pub(super) fn cancel_live(&mut self) {
         self.pending = None;
         self.live = None;
+        self.last_update = None;
         self.finish_due = false;
     }
 }
@@ -43,18 +44,20 @@ impl Session {
         }
     }
 
-    pub fn focus_progress(&self) -> Option<&str> {
-        if self.working() {
-            if let Some(step) = self
-                .conversation
-                .tasks
-                .active_step()
-                .filter(|s| s.status == TaskStepStatus::InProgress && s.ended_at.is_none())
-            {
-                return Some(&step.title);
-            }
+    fn plan_progress(&self) -> Option<&str> {
+        if !self.working() {
+            return None;
         }
-        self.brief().map(|b| b.progress.as_str())
+        self.conversation
+            .tasks
+            .active_step()
+            .filter(|s| s.status == TaskStepStatus::InProgress && s.ended_at.is_none())
+            .map(|step| step.title.as_str())
+    }
+
+    pub fn focus_progress(&self) -> Option<&str> {
+        self.plan_progress()
+            .or_else(|| self.brief().map(|b| b.progress.as_str()))
     }
 
     pub fn focus_next(&self) -> Option<&str> {
@@ -80,8 +83,17 @@ impl Session {
             ),
             Provider::Antigravity => {
                 use sha2::{Digest, Sha256};
-                let digest =
-                    Sha256::digest(presentation::message_head(&entry.text).trim().as_bytes());
+                // Include the request so identical replies to different prompts
+                // (e.g. "Done") do not revive a previous task after reconnect.
+                let mut hash = Sha256::new();
+                if entry.kind() == EntryKind::Assistant {
+                    if let Some(user) = self.focus_entries().find(|e| e.kind() == EntryKind::User) {
+                        hash.update(presentation::message_head(&user.text).trim().as_bytes());
+                    }
+                }
+                hash.update([0]);
+                hash.update(presentation::message_head(&entry.text).trim().as_bytes());
+                let digest = hash.finalize();
                 let hash: String = digest.iter().map(|b| format!("{b:02x}")).collect();
                 Some(format!("acp-{:?}-{hash}", entry.kind()))
             }
@@ -133,7 +145,7 @@ impl Session {
             return None;
         }
         let data = json!({
-            "currentTitle": self.title.chars().take(160).collect::<String>(),
+            "currentTitle": presentation::message_head(&self.title).chars().take(160).collect::<String>(),
             "manualTitle": self.title_state.manual(),
             "turnFinished": finished,
             "messages": messages,
@@ -179,10 +191,9 @@ impl Workspace {
         }
         let now = presentation::now();
         if !finished
-            && session
-                .focus
-                .last_update
-                .is_some_and(|at| now.saturating_sub(at) < UPDATE_INTERVAL_MS)
+            && session.focus.last_update.is_some_and(|at| {
+                now.saturating_sub(at) < UPDATE_INTERVAL_MS || session.plan_progress().is_some()
+            })
         {
             return;
         }

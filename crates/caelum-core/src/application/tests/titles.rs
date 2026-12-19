@@ -252,6 +252,9 @@ fn focus_survives_antigravity_replay_but_not_newer_history() {
     let index = connected(&mut app, Provider::Antigravity, "/a", "one");
     let scope = app.sessions[index].scope.clone();
     app.set_focus_model(&scope, Some("local/mini".into()));
+    app.sessions[index]
+        .conversation
+        .optimistic("local-1".into(), "Ship release".into());
     app.apply(antigravity_event(
         "/a",
         "one",
@@ -265,16 +268,19 @@ fn focus_survives_antigravity_replay_but_not_newer_history() {
         .find(|(_, c)| matches!(c, Command::SessionFocus(..)))
         .unwrap()
         .0;
-    for (id, text, expected) in [
-        ("acp-assistant-2", "Shipped.", Some("Release shipped")),
-        ("acp-assistant-4", "New work", None),
+    for (turn, prompt, expected) in [
+        (1, "Ship release", Some("Release shipped")),
+        (2, "Ship hotfix", None),
     ] {
         let resume = pending
             .iter()
             .find(|(_, c)| matches!(c, Command::Resume(_)))
             .unwrap()
             .0;
-        let data = vec![json!({"id":id,"type":"assistant","text":text})];
+        let data = vec![
+            json!({"id":format!("acp-user-{}", 2*turn-1),"type":"user","text":prompt}),
+            json!({"id":format!("acp-assistant-{}", 2*turn),"type":"assistant","text":"Shipped."}),
+        ];
         let Reply::History(page) = page(data, false) else {
             unreachable!()
         };

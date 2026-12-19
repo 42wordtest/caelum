@@ -393,8 +393,9 @@ impl Workspace {
                 );
                 // Retries may report another start for the same running turn.
                 if !was_working {
-                    session.focus = Default::default();
+                    session.focus.cancel_live();
                 }
+                session.focus.saved = None;
                 focus_updates.push((index, false));
             }
             session.conversation.apply(provider, method, data);

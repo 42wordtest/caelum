@@ -1,5 +1,5 @@
 //! Hold Control to browse a snapshot of open tabs without activating them.
-use super::{Open, context, identity, preview, switching};
+use super::{Open, TabItemStatus, context, identity, preview, status, switching};
 use crate::{
     Workspace,
     live::{Live, live, live_mut},
@@ -157,6 +157,8 @@ pub(crate) fn overlay(s: &Workspace, k: &Kit, layers: &mut Vec<El>) {
         }
         let (title, _) = identity(&l.app, tab);
         let selected = i == cycle.cursor;
+        let unread = status(&l.app, tab, false) == Some(TabItemStatus::Unread);
+        let location = context(l, tab);
         let snippet = preview::snippet(s, tab, title, k, 1);
         let item = col()
             .key(format!("recent-{}", tab.id()))
@@ -166,6 +168,11 @@ pub(crate) fn overlay(s: &Workspace, k: &Kit, layers: &mut Vec<El>) {
             .justify_center()
             .role("option")
             .label(title)
+            .description(if unread {
+                format!("Unread, {location}")
+            } else {
+                location.clone()
+            })
             .position_in_set(i + 1, cycle.items.len())
             .focus_selected(selected)
             .child(
@@ -181,11 +188,8 @@ pub(crate) fn overlay(s: &Workspace, k: &Kit, layers: &mut Vec<El>) {
                             .min_w(0.)
                             .truncate(),
                     )
-                    .child(
-                        ui::caption(context(l, tab), k)
-                            .max_w(156.)
-                            .truncate_middle(),
-                    ),
+                    .children(unread.then(|| ui::status_dot(k.c.text_accent)))
+                    .child(ui::caption(location, k).max_w(156.).truncate_middle()),
             )
             .children(snippet)
             .on_press(move |s: &mut Workspace, tx: &mut Tx| {

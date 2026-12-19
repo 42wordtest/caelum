@@ -21,11 +21,27 @@ fn holding_control_previews_recent_threads_before_committing_or_cancelling() {
     assert!(element(&rt, "recent-local-0").item_selected);
     let list = element(&rt, "recent-threads");
     assert_eq!(list.rect, list.visible);
+    assert!(
+        element(&rt, "recent-local-3")
+            .description
+            .unwrap()
+            .contains("Unread")
+    );
     key(&mut rt, Key::Tab, ctrl);
     assert!(!element(&rt, "recent-local-0").item_selected);
+    key(
+        &mut rt,
+        Key::Tab,
+        Mods {
+            shift: true,
+            ..ctrl
+        },
+    );
+    assert!(element(&rt, "recent-local-0").item_selected);
     key(&mut rt, Key::Escape, ctrl);
     rt.update(|s, tx| modifiers(s, Mods::default(), tx));
     assert_eq!(live(&rt.state).app.selected, Some(4));
+    assert!(live(&rt.state).app.sessions[3].unread);
     rt.update(|s, tx| modifiers(s, ctrl, tx));
     key(&mut rt, Key::Tab, ctrl);
     rt.update(|s, tx| modifiers(s, Mods::default(), tx));

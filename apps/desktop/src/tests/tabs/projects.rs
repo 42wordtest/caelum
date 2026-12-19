@@ -519,19 +519,32 @@ fn tab_preview_shows_the_saved_outcome_and_next_step_without_opening_the_thread(
         let app = &mut live_mut(s).app;
         let scope = app.sessions[4].scope.clone();
         app.set_focus_model(&scope, Some("local/mini".into()));
-        app.sessions[4].conversation.apply(
-            Provider::OpenCode, "session.text.ended",
-            &json!({"assistantMessageID":"answer", "text":"Updated the hero. The mobile layout still needs a review."}),
-        );
+        let answer = json!({
+            "assistantMessageID": "answer",
+            "text": "Updated the hero. The mobile layout still needs a review."
+        });
+        app.sessions[4]
+            .conversation
+            .apply(Provider::OpenCode, "session.text.ended", &answer);
         app.apply(Event::OpenCode(caelum_protocol::OpenCodeEvent {
             project_path: scope.project,
             event_type: "session.execution.succeeded".into(),
-            id: None, created: None, location: None,
+            id: None,
+            created: None,
+            location: None,
             data: json!({"sessionID": "fixture-4"}),
         }));
-        let request = app.commands().into_iter().find(|(_, c)| matches!(c, Command::SessionFocus(..))).unwrap().0;
+        let request = app
+            .commands()
+            .into_iter()
+            .find(|(_, c)| matches!(c, Command::SessionFocus(..)))
+            .unwrap()
+            .0;
         let label = json!({"progress":"Hero updated","next":"Review mobile layout"});
-        app.apply(Event::Completed(request, Ok(Reply::Generated(label.to_string()))));
+        app.apply(Event::Completed(
+            request,
+            Ok(Reply::Generated(label.to_string())),
+        ));
     });
     let (x, y) = rt.find("t-local-4").unwrap();
     rt.pointer_move(x, y);
