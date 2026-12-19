@@ -94,6 +94,7 @@ pub fn composer(s: &Workspace, k: &Kit, padding: f32, wide: bool, layers: &mut V
         .variant(ButtonVariant::Contrast)
         .disabled(
             !crate::remote::native::ready(live)
+                || crate::composer::voice::busy(live)
                 || !session.can_submit()
                 || (!queued && !session.can_send())
                 || (draft.text.trim().is_empty() && session.attachments.is_empty()),

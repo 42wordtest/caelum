@@ -319,6 +319,7 @@ fn composer(s: &Workspace, k: &Kit, layers: &mut Vec<El>) -> El {
                 .variant(ButtonVariant::Contrast)
                 .disabled(
                     !crate::remote::native::ready(l)
+                        || crate::composer::voice::busy(l)
                         || l.app.home.opening()
                         || l.app.home.attaching > 0
                         || (l.home.editor.text.trim().is_empty()

@@ -135,7 +135,9 @@ pub(crate) fn send(s: &mut Workspace, tx: &mut Tx, owner: &str) {
     let Some(id) = l.app.remote.saved.selected.clone() else {
         return;
     };
-    if l.app.remote.saved.checkouts[&id].thread.editor_key(&id) != owner {
+    if l.app.remote.saved.checkouts[&id].thread.editor_key(&id) != owner
+        || crate::composer::voice::busy(l)
+    {
         return;
     }
     if l.remote.editors.get(owner).unwrap().draft.text.trim() == "/stats" {
@@ -161,6 +163,7 @@ pub(crate) fn send(s: &mut Workspace, tx: &mut Tx, owner: &str) {
             editors.before_command.clear();
             editors.draft.focused = true;
             editors.template_error = None;
+            crate::composer::voice::sent(l, crate::composer::chrome::Draft::Boat(id, owner.into()));
             tx.scroll_to_bottom(format!("remote-transcript-{owner}"));
             l.schedule();
         }
@@ -421,6 +424,7 @@ pub(super) fn view(
             .icon(&crate::SEND)
             .disabled(
                 c.thread.turn() != &Turn::Idle
+                    || crate::composer::voice::busy(l)
                     || !c.thread.can_prompt_provider()
                     || editors.draft.text.trim().is_empty()
                     || too_long

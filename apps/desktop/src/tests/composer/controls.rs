@@ -42,7 +42,10 @@ fn narrow_composer_wraps_all_options_and_keeps_queue_and_stop_reachable() {
         ((1280.0, 1000.0), true),
     ] {
         let mut rt = design_runtime("composer-options", size);
-        rt.update(|s, _| s.inspector.set_open(inspector));
+        rt.update(|s, _| {
+            s.live.as_mut().unwrap().composer.hex_available = true;
+            s.inspector.set_open(inspector);
+        });
         for working in [false, true] {
             rt.update(|s, _| {
                 s.live.as_mut().unwrap().app.sessions[0]
@@ -52,6 +55,7 @@ fn narrow_composer_wraps_all_options_and_keeps_queue_and_stop_reachable() {
             advance(&mut rt, 0.3);
             for name in [
                 "composer-add",
+                "voice-record",
                 "agent-trigger",
                 "model-trigger",
                 "effort-trigger",
@@ -79,8 +83,12 @@ fn narrow_composer_wraps_all_options_and_keeps_queue_and_stop_reachable() {
                     && rt.find("composer-branch").is_none()
             );
             let add = element(&rt, "composer-add").rect;
+            let mic = element(&rt, "voice-record").rect;
             let agent = element(&rt, "agent-trigger").rect;
-            assert!((add[0] + add[2] - agent[0]).abs() <= 5. && (add[1] - agent[1]).abs() <= 3.);
+            for (left, right) in [(add, mic), (mic, agent)] {
+                assert!((left[0] + left[2] - right[0]).abs() <= 5.);
+                assert!((left[1] - right[1]).abs() <= 3.);
+            }
             let target = element(&rt, "composer-target");
             assert!(target.path.contains("composer-controls"), "{target:?}");
             assert!(

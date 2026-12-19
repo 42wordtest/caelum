@@ -441,7 +441,7 @@ scenes += ("patch-short", "patch-long", "patch-multi", "vercel-patch-short", "ve
 scenes += ("about-checking", "about-current", "about-update", "about-release", "about-ahead", "about-error", "vercel-about", "vercel-about-update")
 scenes += ("tool-running", "tool-failure", "compaction", "compaction-running", "compaction-empty", "compaction-error", "compaction-interrupted", "vercel-compaction")
 scenes += ("tool-output-long", "vercel-tool-output-long", "tool-search", "vercel-tools")
-scenes += ("composer-empty", "composer-multiline", "composer-queued", "composer-queue-error", "composer-attachments")
+scenes += ("composer-empty", "composer-voice", "composer-multiline", "composer-queued", "composer-queue-error", "composer-attachments")
 scenes += ("composer-long", "composer-attachment-status", "composer-attachment-preview", "composer-image-preview")
 scenes += ("composer-paste", "performance", "monitor-session", "monitor-workspace", "monitor-delivery")
 scenes += ("models-settings", "provider-agents")
@@ -928,7 +928,12 @@ def main():
     parser.add_argument("--workers", type=int, choices=range(1, 5), default=min(4, os.cpu_count() or 1))
     parser.add_argument("--only", action="append", default=[], metavar="LABEL",
                         help="capture only this scene or interaction label (repeatable)")
+    parser.add_argument("--binary", type=Path, help="use a prebuilt desktop executable")
     args = parser.parse_args()
+    output = args.output.resolve()
+    if args.binary:
+        capture_all(capture_plan(args.binary.resolve(), output, args.only), output, args.workers)
+        return
     started = time.perf_counter()
     build = subprocess.run(
         ["cargo", "build", "--locked", "-p", "caelum-desktop", "--message-format=json-render-diagnostics"],
@@ -940,7 +945,6 @@ def main():
     binary = next(Path(item["executable"]) for item in artifacts
                   if item["reason"] == "compiler-artifact" and item.get("executable")
                   and item["target"]["name"] == "caelum-desktop")
-    output = args.output.resolve()
     plan = capture_plan(binary, output, args.only)
     capture_all(plan, output, args.workers, build_seconds=build_seconds)
 
