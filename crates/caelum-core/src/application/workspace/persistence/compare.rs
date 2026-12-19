@@ -101,6 +101,7 @@ impl Workspace {
             dim_inactive_split,
             session_scope,
             project_order,
+            pinned_projects,
             default_provider,
             worktree_directory,
             worktree_expanded,
@@ -134,6 +135,7 @@ impl Workspace {
             || *dim_inactive_split != saved.dim_inactive_split
             || *session_scope != saved.session_scope
             || *project_order != saved.project_order
+            || *pinned_projects != saved.pinned_projects
             || *default_provider != saved.default_provider
             || *worktree_directory != saved.worktree_directory
             || *worktree_expanded != saved.worktree_expanded
