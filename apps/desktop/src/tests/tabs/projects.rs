@@ -338,6 +338,22 @@ fn dragging_a_short_project_tab_tracks_the_pointer_to_the_last_slot() {
 }
 
 #[test]
+fn dropping_between_frames_uses_the_final_pointer_position() {
+    let mut rt = design_runtime("thread-tabs", (1512., 950.));
+    let (x, y) = rt.find("t-local-4").unwrap();
+    let (end, _) = rt.find("t-local-6").unwrap();
+    rt.pointer_down(x, y);
+    rt.pointer_move(x + 20., y);
+    advance(&mut rt, 0.1);
+    // The next frame receives both the move to the last tab and the drop.
+    rt.pointer_move(end, y);
+    rt.pointer_up(end, y);
+    advance(&mut rt, 0.5);
+    assert!(tab(&rt, 4).unwrap().rect[0] > tab(&rt, 6).unwrap().rect[0]);
+    assert_eq!(live(&rt.state).app.selected, Some(4));
+}
+
+#[test]
 fn project_labels_follow_selection_and_count_only_open_siblings() {
     let mut rt = design_runtime("thread-tabs", (1512., 950.));
     let (x, y) = rt.find("t-local-4").unwrap();
@@ -408,7 +424,8 @@ fn a_partly_visible_tab_reveals_after_the_pointer_leaves() {
         let mut rt = design_runtime("thread-tabs", (800., 620.));
         if home {
             click(&mut rt, "nav-home");
-            advance(&mut rt, 0.4);
+            rt.settle_all();
+            rt.frame(1.0 / 60.0);
         }
         let before = tab(&rt, 8).unwrap().rect;
         let plus = element(&rt, "thread-tabs-new").rect;
@@ -449,10 +466,12 @@ fn shortcuts_resume_the_selected_editor_or_keyboard_navigation_in_the_strip() {
         advance(&mut rt, 0.1);
         assert!(element(&rt, "live-draft-0").focused);
         rt.paste("First");
+        advance(&mut rt, 0.1);
         assert_eq!(live(&rt.state).drafts[0].text, "First draft");
         key(&mut rt, Key::Command('2'), cmd);
         advance(&mut rt, 0.1);
         rt.paste("Website");
+        advance(&mut rt, 0.1);
         key(&mut rt, Key::Tab, ctrl);
         advance(&mut rt, 0.1);
         key(&mut rt, Key::Command('z'), cmd);

@@ -25,6 +25,16 @@ pub(super) struct PointerLayout {
     pub viewport: Option<f32>,
 }
 
+impl State {
+    // Rune replaces the drag distance with a uniform slot on release.
+    // Resolve the last move against the same widths as the preview, even
+    // when that move and the release arrive before the next paint.
+    pub(super) fn track_drag(&mut self, widths: &[f32]) -> &mut TabDragState {
+        self.drop_slot = placement(&self.drag, widths).map(|p| p.to);
+        &mut self.drag
+    }
+}
+
 // Rune reveals partially visible tabs on press. Keep the tab under the
 // pointer for that commit; leaving the strip reveals the new selection.
 pub(super) fn keep_scroll(left: Option<f32>, tx: &mut rune::Tx) {
@@ -205,7 +215,7 @@ fn widths(labels: &[Label], selected: Option<usize>, viewport: f32) -> Vec<f32> 
 #[derive(Clone, Copy)]
 pub(super) struct Placement {
     from: usize,
-    pub to: usize,
+    to: usize,
     delta: f32,
     space: f32,
 }

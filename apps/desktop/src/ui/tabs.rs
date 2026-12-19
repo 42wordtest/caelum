@@ -12,7 +12,7 @@ mod switching;
 
 pub(crate) use switching::{menu_row, shortcut};
 
-use std::time::Duration;
+use std::{rc::Rc, time::Duration};
 
 use crate::{
     PLUS, Workspace,
@@ -123,6 +123,7 @@ pub struct State {
     recent: Vec<FeedSession>,
     groups: groups::Groups,
     drag: TabDragState,
+    drop_slot: Option<usize>,
     held: Option<layout::PointerLayout>,
     locked_widths: Vec<f32>,
     preview: Preview,
@@ -713,6 +714,8 @@ fn threads(s: &Workspace, k: &Kit, viewport: Option<f32>) -> El {
         plus(k)
     };
     let left = rune::memo::window_layout_with(layout::SCROLL, |r| r[0]);
+    let widths = Rc::new(layout.widths);
+    let close_widths = widths.clone();
     let strip = TabStrip::new("thread-tabs-bar", TabOrientation::Horizontal)
         .fill(ground)
         .label("Open threads")
@@ -723,7 +726,9 @@ fn threads(s: &Workspace, k: &Kit, viewport: Option<f32>) -> El {
         .overflow(layout.overflow)
         // Changing the selection also changes the labels and their widths.
         .select_on_drag_start(false)
-        .drag_state(&l.tabs.drag, |s: &mut Workspace| &mut live_mut(s).tabs.drag)
+        .drag_state(&l.tabs.drag, move |s: &mut Workspace| {
+            live_mut(s).tabs.track_drag(&widths)
+        })
         .close_icon(&glyphs::CLOSE)
         .busy_indicator(switching::ring)
         .close_tab_stop(true)
@@ -754,13 +759,13 @@ fn threads(s: &Workspace, k: &Kit, viewport: Option<f32>) -> El {
             }
         })
         .on_close(move |s: &mut Workspace, id: &str, _: &mut Tx| {
-            live_mut(s).tabs.locked_widths.clone_from(&layout.widths);
+            live_mut(s).tabs.locked_widths.clone_from(&close_widths);
             close(s, id);
         })
         .on_reorder(
             move |s: &mut Workspace, mut reorder: TabReorder, _: &mut Tx| {
-                if let Some(drag) = layout.drag {
-                    reorder.to = drag.to;
+                if let Some(slot) = live_mut(s).tabs.drop_slot.take() {
+                    reorder.to = slot;
                 }
                 if selected != Some(reorder.from) && !reorder.id.starts_with("project-") {
                     select(s, &reorder.id);
