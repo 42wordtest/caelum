@@ -6,6 +6,7 @@ pub enum LocalCommand {
     Fork,
     Edit,
     Export,
+    Handoff,
     Rename,
     Rewind,
     Checkpoints,
@@ -88,6 +89,11 @@ pub const COMMANDS: &[(&str, &str, LocalCommand)] = &[
         "export",
         "Save full provider history as Markdown or JSON",
         LocalCommand::Export,
+    ),
+    (
+        "handoff",
+        "Review context for a new session",
+        LocalCommand::Handoff,
     ),
 ];
 

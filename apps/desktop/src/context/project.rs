@@ -8,6 +8,36 @@ use caelum_core::application::{ProjectMove, Task};
 use rune::{El, PointerPress};
 use rune_kit::glyphs;
 
+pub(crate) fn project_tab(el: El, path: &str, origin: String) -> El {
+    let path = path.to_owned();
+    el.on_secondary_press(move |s: &mut Workspace, at, _| {
+        let path = path.clone();
+        let pinned = live(s).app.preferences.pinned_projects.contains(&path);
+        let label = if pinned {
+            "Unpin project"
+        } else {
+            "Pin project"
+        };
+        let menu = Menu::new().item(
+            Item::new("pin-project", label)
+                .key("pin-project")
+                .icon(&ui::PIN),
+        );
+        show(s, at, origin.clone(), menu, move |s, _, tx| {
+            let l = live_mut(s);
+            let pins = &mut l.app.preferences.pinned_projects;
+            if pinned {
+                pins.retain(|p| p != &path);
+            } else if !pins.contains(&path) {
+                pins.push(path.clone());
+                tx.scroll_into_view(format!("t-project-{path}"));
+            }
+            l.sync_tabs();
+            l.schedule();
+        });
+    })
+}
+
 pub(crate) fn remote_checkout(el: El, id: String, origin: String) -> El {
     el.on_secondary_press(move |s: &mut Workspace, at, _| {
         let id = id.clone();
@@ -121,6 +151,7 @@ pub(crate) fn project(el: El, project: String, origin: String) -> El {
         let menu = menu
             .item(Item::new("new", "New session").icon(&crate::PLUS))
             .item(Item::new("worktree", "Create worktree…").icon(&ui::BRANCH))
+            .item(Item::new("automations", "Automations…").icon(&crate::automations::SCHEDULE))
             .item(Item::new("remote", "Open on remote machine…").icon(&ui::SERVER));
         let menu = moves(
             menu.separator(),
@@ -170,6 +201,7 @@ pub(crate) fn project(el: El, project: String, origin: String) -> El {
                 let provider = crate::worktree::provider(live(s), &project);
                 crate::worktree::open(s, project.clone(), provider);
             }
+            "automations" => crate::automations::open(s, project.clone()),
             _ => {}
         });
     })

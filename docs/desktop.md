@@ -158,6 +158,11 @@ remaining conversations share the available width equally.
 Other projects show just their badge, name and activity. Click a project to
 return to its last active open thread, or click the current badge to fold or
 unfold its tabs.
+Right-click a project badge or conversation tab and choose **Pin project**.
+Pinned badges stay at the start of the titlebar while conversation tabs scroll.
+Worktrees share their project’s pin. Closing the last tab keeps the badge;
+select it to return to the project or start a draft if no conversation remains.
+Right-click the badge and choose **Unpin project** to keep just the open tabs.
 Chats without a project always keep their titles. Caelum restores open tabs in their
 last order on restart. A ring means work is running, a solid dot marks an
 unread reply and an amber dot means the agent needs your input.
@@ -363,6 +368,18 @@ An unacknowledged submission returns to the front of the paused queue; inspect
 provider history before resuming because it may have been accepted before a crash.
 
 ## Composer context and commands
+
+Voice notes are optional. Choose **+ → Set up voice notes…** to get
+[Hex](https://github.com/anomalyco/hex#downloads). Open Hex once to set up a
+local speech model. Caelum looks for `hex` in Hex.app or on your `PATH` when
+you return to the window. On Linux, install `alsa-utils` for recording and playback.
+
+Choose **Record voice note** beside **+**, allow microphone access, then choose
+**Stop recording**. **Play** lets you hear the recording while you review and
+edit the transcript in the prompt. **Send** or **Queue** uses the draft text;
+the recording stays on this computer, even for a VM session. **Discard voice
+note** removes the recording and its unedited transcript. Sending, discarding
+or switching drafts deletes the temporary recording. Notes stop after five minutes.
 
 Use project-file drag/drop, caret-aware `@query` suggestions, or **Add to prompt** in the file
 inspector to attach immutable text snapshots. Each message supports 16 snapshots,

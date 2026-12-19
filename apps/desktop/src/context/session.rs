@@ -107,6 +107,11 @@ fn open(s: &mut Workspace, anchor: Anchor, index: usize, place: Place) {
     if id.is_some() {
         menu = menu
             .item(Item::new("id", "Copy session ID").key("copy-session-id"))
+            .item(
+                Item::new("handoff", "Create handoff…")
+                    .key("create-handoff")
+                    .enabled(!session.unbound && !session.loading()),
+            )
             .item(Item::new("export-md", "Export Markdown…").key("export-session-markdown"))
             .item(Item::new("export-json", "Export JSON…").key("export-session-json"));
     }
@@ -149,6 +154,9 @@ fn open(s: &mut Workspace, anchor: Anchor, index: usize, place: Place) {
                 }
             }
             "id" => tx.copy(id.unwrap_or_default()),
+            "handoff" if owner.is_some() && live(s).app.sessions[index].key() == owner => {
+                crate::panels::handoff::open(s, index);
+            }
             "rename" if owner.is_some() && live(s).app.sessions[index].key() == owner => {
                 crate::commands::rename::from_row(s, index, place, tx);
             }

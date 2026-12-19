@@ -1,5 +1,6 @@
 mod activity;
 mod app;
+mod automations;
 mod checkouts;
 mod code_view;
 mod commands;
@@ -520,6 +521,8 @@ fn window(s: &Workspace, cx: &mut Cx<Workspace>, k: Kit, glass: bool) -> El {
             cx.is_reduced_motion(),
             &mut layers,
         )
+    } else if automations::active(s) {
+        automations::view(s, &k, &mut layers)
     } else if overview::is_overview(s) {
         let mut pane = col()
             .w_full()
@@ -570,6 +573,7 @@ fn window(s: &Workspace, cx: &mut Cx<Workspace>, k: Kit, glass: bool) -> El {
             !matches!(
                 live.panels.screen,
                 panels::Screen::Home
+                    | panels::Screen::Automations
                     | panels::Screen::Overview
                     | panels::Screen::Review
                     | panels::Screen::Remote

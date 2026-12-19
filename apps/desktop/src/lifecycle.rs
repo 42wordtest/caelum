@@ -18,6 +18,7 @@ pub fn configure(app: App<Workspace>) -> App<Workspace> {
                 let live = live::live_mut(s);
                 live.app.window_background = !focused;
                 if focused && !live.fixture && !live.evaluation {
+                    crate::composer::voice::refresh(live);
                     live.app.refresh_files();
                 }
             }

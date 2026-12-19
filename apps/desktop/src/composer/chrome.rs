@@ -1,5 +1,6 @@
 //! The floating dock measures the editor card and its branch and execution controls together.
 mod actions;
+pub(super) use actions::edit;
 mod menu;
 mod targets;
 
@@ -366,6 +367,7 @@ pub(crate) fn toolbar(s: &Workspace, k: &Kit, actions: El, status: Option<El>) -
                 .radius(16.)
                 .key("composer-add"),
         )
+        .children(super::voice::trigger(live(s), k))
         .child(crate::models::agent_trigger(s, k))
         .children(target_chip(s, k));
     let submit = row()
@@ -382,7 +384,7 @@ pub(crate) fn toolbar(s: &Workspace, k: &Kit, actions: El, status: Option<El>) -
                 .child(actions),
         );
     // The spacer has a gap on each side: leave 6pt total before wrapping the groups.
-    row()
+    let controls = row()
         .key("composer-controls")
         .w_full()
         .min_w(0.)
@@ -392,7 +394,11 @@ pub(crate) fn toolbar(s: &Workspace, k: &Kit, actions: El, status: Option<El>) -
         .justify_end()
         .child(tools)
         .child(rune::el().grow(1.).min_w(0.))
-        .child(submit)
+        .child(submit);
+    match super::voice::review(live(s), k) {
+        Some(note) => col().w_full().gap(4.).child(note).child(controls),
+        None => controls,
+    }
 }
 
 pub(crate) fn dock(

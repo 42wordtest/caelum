@@ -1,6 +1,7 @@
 //! Session-owned editor position and previews of the exact context attached to a draft.
 pub(crate) mod chrome;
 mod paste;
+pub(crate) mod voice;
 
 pub(crate) use paste::attachment_symbol;
 pub(crate) use paste::edit_span;
@@ -57,6 +58,8 @@ pub struct State {
     pub editors: Vec<Editor>,
     selected: Option<usize>,
     menu: Option<chrome::Menu>,
+    voice: Option<voice::Note>,
+    pub(crate) hex_available: bool,
 }
 
 pub fn editor(s: &Workspace, index: usize, input: El, strip_space: f32) -> El {
@@ -120,6 +123,7 @@ pub(crate) fn open_snapshot(
 
 pub fn sync(l: &mut crate::live::Live, tx: &mut Tx) -> bool {
     let mut changed = chrome::sync(l);
+    changed |= voice::sync(l, tx);
     let selected = crate::split::composer_target(l).filter(|&index| {
         l.panels.screen == Screen::Conversation
             && l.panels.placement(l.window_width.get()) != Some(crate::panels::Placement::Page)
