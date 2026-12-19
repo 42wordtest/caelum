@@ -81,3 +81,33 @@ I built both layouts in the desktop app. Each pair uses the same project, data, 
 **43–45 · Use the wider pane.** Manage separates trigger and last activity once the execution line fits. Inbox adds provider and target beside the project. The two template groups move alongside each other. At intermediate widths the three-line Manage layout stays in use until **Write worktree** fits in the wider layout.
 
 The [native preview scenes](../../apps/desktop/preview/capture.py) and [interaction tests](../../apps/desktop/src/tests/automations.rs) cover the main paths. Two issues surfaced only in replay: the last expanded row initially hid its session below the window, and focused text fields swallowed the editor shortcuts. The revised page reveals the expanded row and handles shortcuts before the field, while an open menu gets first use of Escape. Discoverability of the read dot and the history chevron still needs observation with users.
+
+## Control audit
+
+The [first implementation](https://github.com/caelurium/caelum/tree/20d49d97) makes the important information visible, but the visual weight of a control often has little to do with what it does. Seven gray boxes compete for attention in the editor, while **Retry** is styled like a timestamp. This is a design judgment. I captured 54 native states at both sizes in both themes, including pointer and keyboard interactions. The original 2× frames and element trees are separate from these crops.
+
+Scores use the same 1–5 scale as above. Frequency and impact are estimates. Confidence is about the evidence in these fixtures, not measured user preference.
+
+| Task | Frequency | Severity | Comprehension cost | Effort | Inconsistency | Confidence | Potential | Priority |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | --- |
+| Choose a schedule and permission | 4 | 4 | 4 | 3 | 4 | 5 | 5 | P1 |
+| Tell an action from a result | 5 | 4 | 4 | 3 | 4 | 5 | 5 | P1 |
+| Recognise a filtered view | 5 | 3 | 4 | 3 | 4 | 5 | 4 | P1 |
+| Run a definition or open its history | 3 | 4 | 4 | 3 | 3 | 4 | 4 | P2 |
+| Read an unavailable action | 2 | 3 | 3 | 2 | 3 | 5 | 4 | P2 |
+
+![46–52: weekday editor, compact menu, pointer and keyboard states, Create enabled and disabled, wide keyboard focus](previews/automations-controls-fields.png)
+
+**46–47, 52 · Choose a schedule.** Each selector has a fill, an outline and a pair of arrows. The adjacent time field has just the outline. The 144 pt Repeat control opens a 200 × 350 pt menu at y=14, overlapping both the titlebar and part of Create. Keep the aligned columns and 34 pt targets. Compare a quiet filled surface with an outlined field, each with a single chevron. Test a menu sized to the choices. Success: every day is reachable, the menu clears the titlebar and the UTC time and permission still fit.
+
+**48–49 · Move without committing.** Hovering Mondays paints a second shaded row under the checked Weekdays. Down after opening by mouse puts the keyboard ring on Weekdays. Preserve the check and keyboard navigation; try reserving the row fill for the current pointer or keyboard position. Success: distinguish the saved value from the next choice, choose Sundays with End and Return, or Escape back to Repeat without changing the draft.
+
+**50–51 · Read Create.** The disabled control fades its whole surface to 40% opacity. In the captures its label-to-fill contrast falls to 2.55:1 in light and 3.29:1 in dark. Keep the fixed position, the connection action and the disabled semantics. Test muted ink on an opaque neutral surface. Aim for at least 4.5:1 in both previews with a clearly stronger enabled action.
+
+![53–59: default and filtered Inbox, Run before and during hover, Archive, Restore and wide result actions](previews/automations-controls-actions.png)
+
+**53–54, 59 · Identify the current filter.** An automation name replaces “All automations” in the same muted ink. The three 28 pt controls look like a line of captions. A user arriving from Manage could interpret the three visible runs as the whole Inbox. Compare individual outlined filters with quieter controls that emphasise only a restriction. Keep the existing row and direct history route. Success: a restricted value is identifiable after the pointer leaves, with room for the other two filters.
+
+**55–56 · Start a run.** The history chevron, play triangle and ellipsis are three small marks in a row. Only the middle one starts work. The play target is 24 × 24 pt; its surface appears on hover. Compare a framed play glyph with a labelled Run button. Keep the name, next run, permission and history in place. Success: distinguish Run from history before hover, without another click or loss of the compact title.
+
+**53, 57–59 · Act on a result.** Retry and Cancel use the same muted colour as the project and time. Restore looks like Back. Their alignment and one-press access are worth keeping. Try small labelled secondary buttons in the existing 74 pt action column. Success: preserve the six rows, two-line failure cause, keyboard focus and distinct Archive and Restore actions. Whether people recognise them faster needs observation with users.
