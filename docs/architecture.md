@@ -8,6 +8,9 @@ serializable boundary shared by the [CLI](../apps/cli/src) and
 [desktop](../apps/desktop/src). Rune, focus and native editor identity belong
 on the desktop side of that boundary.
 
+The [local control API](api.md) runs alongside the desktop. Its listener wakes
+the desktop to dispatch bounded requests against the same live workspace.
+
 ## Application runtime
 
 Follow a user action from the
