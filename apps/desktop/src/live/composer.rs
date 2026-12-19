@@ -138,19 +138,27 @@ pub fn composer(s: &Workspace, k: &Kit, padding: f32, wide: bool, layers: &mut V
         }))
         .child(submit);
     let shells = crate::shells::view(s, k, index);
+    let strip = crate::subagents::composer_strip(s, k, index);
+    let has_queue = !session.queue.is_empty() || !session.inbox.items.is_empty();
     let activity = activity(session, live.app.needs_input(session))
         .filter(|a| {
-            a.kind != ActivityKind::Input
+            // Task counts already describe the generic working state. The
+            // queue has its own header; preserve its progress and any foreground work.
+            let redundant = strip.is_some()
+                && !has_queue
+                && !session.submitting()
+                && a.kind == ActivityKind::Working
+                && session.conversation.foreground_entry().is_none();
+            !redundant
+                && a.kind != ActivityKind::Input
                 && (a.kind != ActivityKind::Background || shells.is_none())
         })
         .map(|a| crate::activity::indicator(&a, session.options.agent.as_deref(), k));
-    let has_queue = !session.queue.is_empty() || !session.inbox.items.is_empty();
     let status = if has_queue {
         Some(crate::panels::queue_section(s, k, index, activity))
     } else {
         activity.map(El::w_full)
     };
-    let strip = crate::subagents::composer_strip(s, k, index);
     let strip_gap = 4.0;
     let strip_space = strip
         .as_ref()
@@ -168,11 +176,15 @@ pub fn composer(s: &Workspace, k: &Kit, padding: f32, wide: bool, layers: &mut V
         .gap(6.0)
         .children(crate::split::composer_target_bar(s, k))
         .children(crate::worktree::setup_banner(s, k, &session.scope.project))
+        .children(crate::composer::overlap::warning(live, index, k))
         .children(status)
         .children(shells)
         .child(crate::panels::composer_context(s, k, index));
     let pinned = crate::remote::pinned_for_project(s, k, &session.scope.project);
-    let meter = crate::panels::context_pill(s, k, index, wide);
+    let meter = crate::panels::context_pill(s, k, index, wide).map(|meter| {
+        let left = if pinned.is_none() { k.radius.md } else { 0. };
+        meter.corners([left, 0., 0., left])
+    });
     let usage = (pinned.is_some() || meter.is_some())
         .then(|| row().center_y().gap(5.).children(pinned).children(meter));
     let card = ui::composer_card(

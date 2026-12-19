@@ -49,6 +49,25 @@ impl Session {
         }
     }
 
+    /// Provider thread IDs belong to one backend, even when both machines
+    /// run the same provider. Keep the transcript in this Caelum session.
+    pub(super) fn detach_backend(&mut self) {
+        if let Some(key) = self.key() {
+            self.retain_thread(key);
+        }
+        self.reset_backend();
+        if let Some(last) = self.provider_switch.threads.last() {
+            self.provider_switch.needs_context = !last.context.messages.is_empty();
+            self.title_state = super::titles::TitleState::Manual;
+        }
+        self.remote_id = None;
+        self.details = None;
+        self.history = Default::default();
+        self.inbox = Default::default();
+        self.seen_events.clear();
+        self.controls = Default::default();
+    }
+
     pub fn previous_scope(&self, entry: &Entry) -> Option<&Scope> {
         Some(
             &self
@@ -79,16 +98,44 @@ impl Session {
         }
     }
 
-    pub(super) fn previous_cursor(&self) -> Option<&str> {
+    fn previous_gap(&self) -> Option<usize> {
         self.provider_switch
             .pages
             .iter()
-            .rev()
-            .find_map(|page| match page {
-                Page::Ready(cursor) => Some(cursor.as_str()),
-                Page::Unread => Some(""),
-                _ => None,
-            })
+            .rposition(|page| !matches!(page, Page::Done))
+    }
+
+    pub(super) fn previous_cursor(&self) -> Option<&str> {
+        match &self.provider_switch.pages[self.previous_gap()?] {
+            Page::Ready(cursor) => Some(cursor),
+            Page::Reading(_, cursor) => Some(cursor.as_deref().unwrap_or("")),
+            Page::Unread => Some(""),
+            Page::Done => None,
+        }
+    }
+
+    /// Earlier providers can load independently of the active thread.
+    pub fn loading_transcript(&self) -> bool {
+        self.loading()
+            || self
+                .provider_switch
+                .pages
+                .iter()
+                .any(|p| matches!(p, Page::Reading(..)))
+    }
+
+    /// Offsets from the tail are stable only up to the newest gap. Loading
+    /// another page inserts rows *between* threads, not before the whole chat.
+    pub fn contiguous_history(&self) -> &[Entry] {
+        let rows = &self.conversation.entries;
+        let start = if self.active_cursor().is_some() {
+            self.conversation.handoff_len(rows)
+        } else if let Some(segment) = self.previous_gap() {
+            rows.partition_point(|row| row.previous_thread.is_some_and(|i| i < segment))
+        } else {
+            0
+        };
+        &rows[start..]
     }
 
     pub(super) fn retain_thread(&mut self, key: SessionKey) {
@@ -198,6 +245,15 @@ impl Workspace {
     }
 
     pub fn can_switch_provider(&self, index: usize) -> bool {
+        self.can_switch_backend(index) && {
+            let s = &self.sessions[index];
+            self.composer_scopes(&s.scope.project)
+                .iter()
+                .any(|scope| scope.provider != s.scope.provider)
+        }
+    }
+
+    pub(super) fn can_switch_backend(&self, index: usize) -> bool {
         let Some(s) = self.sessions.get(index) else {
             return false;
         };
@@ -210,10 +266,7 @@ impl Workspace {
             | Pending::Fork(super::fork::Request::Create { index: i, .. }) => *i == index,
             _ => false,
         });
-        self.composer_scopes(&s.scope.project)
-            .iter()
-            .any(|scope| scope.provider != s.scope.provider)
-            && s.can_send()
+        s.can_send()
             && !s.commanding()
             && !s.control_busy()
             && !s.generating_side_answer()
@@ -254,23 +307,10 @@ impl Workspace {
                 .and_then(|c| c.default_model.clone());
         }
         let s = &mut self.sessions[index];
-        if let Some(key) = s.key() {
-            s.retain_thread(key);
-        }
-        s.reset_backend();
-        if let Some(last) = s.provider_switch.threads.last() {
-            s.provider_switch.needs_context = !last.context.messages.is_empty();
-            s.title_state = super::titles::TitleState::Manual;
-        }
-        s.remote_id = None;
+        s.detach_backend();
         s.scope = scope.clone();
         s.options = options;
         s.options_dirty = true;
-        s.details = None;
-        s.history = Default::default();
-        s.inbox = Default::default();
-        s.seen_events.clear();
-        s.controls = Default::default();
         s.error = None;
         s.revision += 1;
         if changed_lane {
@@ -292,12 +332,7 @@ impl Workspace {
     }
 
     pub(super) fn read_previous_page(&mut self, index: usize) {
-        if let Some(segment) = self.sessions[index]
-            .provider_switch
-            .pages
-            .iter()
-            .rposition(|p| matches!(p, Page::Ready(_) | Page::Unread))
-        {
+        if let Some(segment) = self.sessions[index].previous_gap() {
             self.request_previous_page(index, segment);
         }
     }

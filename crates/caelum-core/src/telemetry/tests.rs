@@ -216,6 +216,7 @@ fn store_persists_deduplicates_filters_and_merges_opencode_history() {
             write: 0,
             reasoning: 100,
             cost: None,
+            ..Default::default()
         },
         estimated: false,
     };
@@ -238,6 +239,7 @@ fn store_persists_deduplicates_filters_and_merges_opencode_history() {
             write: 0,
             reasoning: 0,
             cost: Some(0.15),
+            ..Default::default()
         },
         estimated: false,
     });
@@ -339,4 +341,165 @@ fn boat_managed_turn_creates_estimated_record() {
     assert_eq!(row.duration, 2500);
     assert!(row.estimated);
     assert!(row.meter.input > 0 && row.meter.output > 0);
+}
+
+#[test]
+fn session_spend_is_scoped_deduplicated_and_restored_across_models() {
+    use crate::application::SessionKey;
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("workspace.json");
+    let store = Store::default();
+    store.open(&path);
+    let key = SessionKey {
+        scope: Scope {
+            project: "/repo".into(),
+            provider: Provider::Codex,
+        },
+        id: "thread".into(),
+    };
+    let load = |store: &Store, key: &SessionKey| {
+        store
+            .session_spend(key.clone(), Arc::new(|| {}))
+            .recv_timeout(std::time::Duration::from_secs(5))
+            .unwrap()
+    };
+    let mut row = Record {
+        project: key.scope.project.clone(),
+        provider: StatsProvider::Codex,
+        session: key.id.clone(),
+        turn: "1".into(),
+        model: "unknown".into(),
+        timestamp: 100,
+        duration: 1,
+        steps: 1,
+        estimated: false,
+        meter: Meter {
+            input: 1000,
+            cost: Some(0.),
+            ..Default::default()
+        },
+    };
+    assert_eq!(load(&store, &key), SessionSpend::default());
+    store.record(row.clone());
+    assert_eq!(load(&store, &key).usd, Some(0.));
+    row.turn = "2".into();
+    row.meter.cost = Some(0.5);
+    store.record(row.clone());
+    store.record(row.clone());
+    store.record(Record {
+        project: "/elsewhere".into(),
+        ..row.clone()
+    });
+    store.record(Record {
+        session: "other".into(),
+        ..row.clone()
+    });
+    store.record(Record {
+        provider: StatsProvider::OpenCode,
+        ..row.clone()
+    });
+    row.model = "gpt-5".into();
+    row.meter.cost = None;
+    row.turn = "3".into();
+    store.record(row.clone());
+    row.model = "unknown".into();
+    row.turn = "4".into();
+    store.record(row.clone());
+    row.model = "gpt-5".into();
+    row.turn = "5".into();
+    row.estimated = true;
+    row.meter = Meter::default();
+    store.record(row);
+    let total = load(&store, &key);
+    assert_eq!((total.turns, total.priced, total.estimated), (5, 3, 1));
+    assert!((total.usd.unwrap() - 0.50125).abs() < 1e-8);
+    let reopened = Store::default();
+    reopened.open(&path);
+    assert_eq!(load(&reopened, &key), total);
+    assert_eq!(load(&reopened, &key), total);
+}
+
+#[test]
+fn spend_migration_never_labels_legacy_estimates_as_reported() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("usage-v1.sqlite3");
+    let db = open(&path).unwrap();
+    let key = crate::application::SessionKey {
+        scope: Scope {
+            project: "/repo".into(),
+            provider: Provider::Codex,
+        },
+        id: "thread".into(),
+    };
+    Record {
+        project: key.scope.project.clone(),
+        provider: StatsProvider::Codex,
+        session: key.id.clone(),
+        turn: "1".into(),
+        model: "custom".into(),
+        timestamp: 1,
+        duration: 1,
+        steps: 1,
+        estimated: false,
+        meter: Meter {
+            cost: Some(0.03),
+            ..Default::default()
+        },
+    }
+    .insert(&db)
+    .unwrap();
+    db.execute("ALTER TABLE turns DROP COLUMN reported_cost", [])
+        .unwrap();
+    drop(db);
+    let store = Store::default();
+    store.open(&dir.path().join("workspace.json"));
+    let spend = store
+        .session_spend(key, Arc::new(|| {}))
+        .recv_timeout(std::time::Duration::from_secs(5))
+        .unwrap();
+    assert_eq!(spend.estimated, 1);
+    assert_eq!(spend.usd, Some(0.03));
+}
+
+#[test]
+fn mixed_model_steps_keep_reported_amounts_and_mark_partial_prices() {
+    let scope = Scope {
+        project: "/repo".into(),
+        provider: Provider::OpenCode,
+    };
+    let mut tracking = Tracking::default();
+    let conversation = Conversation::default();
+    let mut event =
+        |method, data| tracking.event(&scope, "chat", None, method, &data, &conversation);
+    event("session.execution.started", json!({"executionID":"t"}));
+    for (model, cost) in [("custom", Some(0.25)), ("gpt-5", None), ("unknown", None)] {
+        event(
+            "session.step.ended",
+            json!({
+                "executionID":"t", "modelID":model, "tokens":{"input":1000,"output":0}, "cost":cost
+            }),
+        );
+    }
+    let row = event("session.execution.succeeded", json!({"executionID":"t"})).unwrap();
+    assert_eq!(row.meter.unpriced_steps, 1);
+    assert!(row.meter.estimated_cost);
+    assert!((row.meter.cost.unwrap() - 0.25125).abs() < 1e-8);
+    let dir = tempfile::tempdir().unwrap();
+    let store = Store::default();
+    store.open(&dir.path().join("workspace.json"));
+    store.record(row);
+    let (stats, _) = store.read(&OpenCodeStatsFilter::default(), false).unwrap();
+    assert_eq!((stats.unpriced, stats.models[0].unpriced), (1, 1));
+    let spend = store
+        .session_spend(
+            crate::application::SessionKey {
+                scope,
+                id: "chat".into(),
+            },
+            Arc::new(|| {}),
+        )
+        .recv()
+        .unwrap();
+    assert_eq!((spend.priced, spend.turns, spend.estimated), (0, 1, 1));
+    assert_eq!(spend.usd, Some(stats.cost));
 }

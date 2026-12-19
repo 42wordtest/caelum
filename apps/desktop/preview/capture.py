@@ -84,6 +84,9 @@ interactions = {
     "checkpoint-restore": ("checkpoints", [{"t": 0.25, "key": "checkpoint-restore"}]),
     "handoff-review": ("handoff", [{"t": 0.25, "key": "handoff-generate"}]),
     "context-usage-details": ("messages", [{"t": 0.25, "key": "context-usage"}]),
+    "context-warning": ("context-warning", []),
+    "session-cost": ("session-cost", [{"t": 0.25, "key": "context-usage"}]),
+    "context-limit": ("session-cost", []),
     "vm-tool-output": ("remote-trace", []),
     "vm-work": ("remote-work", []),
     "vm-work-expanded": ("remote-work", [{"t": 0.25, "key": "vm-work-checkout-example-summary"}, {"t": 0.5, "type": "move", "x": 0, "y": 0}]),
@@ -277,7 +280,7 @@ interactions = {
     "ssh-stats-settings": ("ssh-machine-detail", [{"t": 0.25, "key": "ssh-show-stats"}]),
     "ssh-new-worktree": ("ssh-worktree", [{"t": 0.25, "key": "composer-target"}, {"t": 0.5, "key": "checkout-new"}]),
     "composer-agent": ("composer-options", [{"t": 0.25, "key": "agent-trigger"}]),
-    "composer-effort": ("composer-options", [{"t": 0.25, "key": "effort-trigger"}]),
+    "composer-effort": ("thread-tabs", [{"t": 0.25, "key": "effort-trigger"}]),
     "composer-queue-expanded": ("composer-queued", [
         {"t": 0.25, "key": "toggle-queued-messages"},
         {"t": 0.5, "type": "move", "x": 0, "y": 0},
@@ -302,6 +305,7 @@ interactions = {
         {"t": 0.25, "key": "output-details-0-reply"},
         {"t": 0.45, "type": "move", "x": 0, "y": 0},
     ]),
+    "overlapping-edits-open": ("overlapping-edits-many", [{"t": 0.25, "key": "edit-overlaps"}]),
     "turn-summary-files": ("turn-summary", [{"t": 0.25, "key": "turn-summary-toggle-0-reply"}]),
     "turn-summary-hover": ("turn-summary", [{"t": 0.25, "type": "move", "key": "turn-summary-review-0-reply"}]),
     "turn-summary-diff": ("turn-summary", [
@@ -430,6 +434,7 @@ scenes += ("merge-auto-enabled", "merge-auto-error")
 scenes += ("overview-cached", "overview-image")
 scenes += ("provider-timeout", "provider-rejection")
 scenes += ("turn-summary", "turn-summary-compact", "message-actions", "steering")
+scenes += ("overlapping-edits", "overlapping-edits-many")
 scenes += ("work-fold", "work-fold-expanded", "work-fold-live", "work-fold-failed", "work-fold-exit")
 scenes += ("composer-skills",)
 scenes += ("shells-collapsed", "vercel", "vercel-settings", "sidebar-projects")
@@ -590,17 +595,17 @@ EXPECTATIONS = {
         texts=("caelum · build-box · Codex", "/home/dev/.caelum/worktrees/ssh-"),
     ),
     "approval-floating": Expect(
-        (("alertdialog", "Approval needed"), ("button", "Approve"), ("button", "Deny"))
+        (("alertdialog", "Approval needed"), ("button", "Allow once"), ("button", "Deny"))
     ),
     "approval-floating-approve": Expect(
-        (("alertdialog", "Approval needed"), ("button", "Approve"), ("button", "Deny")),
+        (("alertdialog", "Approval needed"), ("button", "Allow once"), ("button", "Deny")),
         texts=("cargo clippy -p rune --lib -- -D warnings",),
     ),
     "approval-floating-decided": Expect(
         (
             ("region", "Overview"),
             ("alertdialog", "Approval needed"),
-            ("button", "Approve"),
+            ("button", "Allow once"),
             ("button", "Deny"),
         ),
         texts=(
@@ -679,10 +684,10 @@ EXPECTATIONS = {
     "work-fold-expanded": Expect((("button", "1 thought · 1 read · 2 tool calls"), ("button", "Read src/retry.rs"))),
     "work-fold-live": Expect((("button", "1 thought · 2 reads · 3 tool calls"),), texts=("Running cargo test --workspace",), collapsed=WORK_GROUP),
     "work-fold-live-hover": Expect((("button", "1 thought · 2 reads · 3 tool calls"), ("button", "Read src/retry.rs")), texts=("Running cargo test --workspace",)),
-    "work-fold-failed": Expect((("button", "1 thought · 1 read · 3 tool calls"),), texts=("59.0s",)),
+    "work-fold-failed": Expect((("button", "1 thought · 1 read · 3 tool calls"),), texts=("2 failed", "59.0s")),
     "work-fold-off": Expect((("button", "Run cargo test --workspace"),), texts=("Running retry tests",)),
     "settings-search-grouping": Expect((("switch", "Group tool calls and thoughts"),)),
-    "work-fold-exit": Expect((("button", "1 thought · 1 read · 2 tool calls"),), collapsed=WORK_GROUP),
+    "work-fold-exit": Expect((("button", "1 thought · 1 read · 2 tool calls"),), texts=("1 failed",), collapsed=WORK_GROUP),
     "work-fold-exit-peaceful": Expect((("button", "Run python3 -c …"),), texts=("Failed · exit 1", "48.0s")),
     "vm-work": Expect((("button", "1 thought · 1 read · 1 tool call"),), collapsed="vm-work-checkout-example-summary"),
     "vm-work-expanded": Expect((("button", "Reasoning summary"), ("button", "Bash · Completed"))),

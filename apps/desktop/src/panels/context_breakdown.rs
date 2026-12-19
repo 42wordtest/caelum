@@ -69,7 +69,7 @@ fn meter_state(s: &Workspace, index: usize) -> MeterState {
         (_, Some(n)) => Some(compact_tokens(n)),
         _ => None,
     };
-    let details = match usage.used_tokens {
+    let mut details = match usage.used_tokens {
         Some(n) => format!(
             "Context window\n{}{} tokens\n{}\nClick to inspect breakdown and manage context.",
             format_tokens(n),
@@ -83,6 +83,13 @@ fn meter_state(s: &Workspace, index: usize) -> MeterState {
         None => "Context usage has not been reported yet.\nClick to inspect estimated transcript breakdown."
             .into(),
     };
+    let spend = l.session_spend(index);
+    if spend.turns > 0 {
+        details.push_str(&format!(
+            "\nSession cost · {}",
+            crate::live::spend::amount(spend)
+        ));
+    }
     MeterState {
         percent,
         level,
@@ -102,34 +109,27 @@ pub fn context_pill(s: &Workspace, k: &Kit, index: usize, wide: bool) -> Option<
         return None;
     }
     let (fill, border, fg) = meter_colors(state.level, open, k);
-    let show_label = wide && (state.reported || state.level != ContextLevel::Normal);
+    let show_label = (wide && state.reported) || state.level != ContextLevel::Normal;
     let ring = ProgressCircle::new(state.percent.unwrap_or(0.0).min(100.0) as f32 / 100.0)
         .label("Context usage")
         .build(k)
         .opacity(if state.reported { 1.0 } else { 0.85 });
-    let pill = if show_label && let Some(label) = &state.compact_label {
-        row()
-            .h(28.0)
+    let meter = row()
+        .h(28.0)
+        .center_y()
+        .fill(fill)
+        .border(1.0, border)
+        .child(ring);
+    let meter = if show_label && let Some(label) = &state.compact_label {
+        meter
             .px(8.0)
             .gap(5.0)
-            .center_y()
-            .radius(14.0)
-            .fill(fill)
-            .border(1.0, border)
-            .child(ring)
             .child(text(label).font(k.ty.small_medium).color(fg))
     } else {
-        row()
-            .size(28.0, 28.0)
-            .center_y()
-            .justify_center()
-            .radius(14.0)
-            .fill(fill)
-            .border(1.0, border)
-            .child(ring)
+        meter.w(28.0).justify_center()
     };
     Some(
-        k.interactive(pill)
+        k.interactive(meter)
             .key("context-usage")
             .role("button")
             .label(state.summary)
@@ -212,10 +212,13 @@ pub(super) fn view(s: &Workspace, k: &Kit) -> El {
     let limit = resolved_limit(s, index);
     let model_name = resolved_model(s, index)
         .map(|m| m.name.as_str())
-        .or(session.conversation.usage_model.as_deref())
-        .or(session.options.model.as_deref());
+        .or(session.options.model.as_deref())
+        .or(session.conversation.usage_model.as_deref());
     let thresholds = l.app.preferences.context_thresholds();
-    let breakdown = session.conversation.context_breakdown(limit, thresholds);
+    let breakdown = session
+        .conversation
+        .context_breakdown_for_limit(limit, thresholds);
+    let spend = l.session_spend(index);
 
     let subtitle = match model_name {
         Some(name) => format!("{name} · {}", session.scope.provider.name()),
@@ -232,6 +235,27 @@ pub(super) fn view(s: &Workspace, k: &Kit) -> El {
                 .wrap(),
         )
         .child(ui::caption(subtitle, k).wrap())
+        .child(
+            row()
+                .key("session-spend")
+                .w_full()
+                .px(8.)
+                .gap(6.)
+                .center_y()
+                .justify_between()
+                .flex_wrap()
+                .child(
+                    text("Session cost")
+                        .font(k.ty.small_medium)
+                        .color(k.c.text_base),
+                )
+                .child(ui::caption(crate::live::spend::amount(spend), k).wrap())
+                .help(format!(
+                    "{} completed turns recorded on this device",
+                    spend.turns
+                )),
+        )
+        .child(ui::divider(k))
         .child(totals_section(&breakdown, k))
         .child(categories_section(&breakdown, k));
 
@@ -267,9 +291,11 @@ fn totals_section(breakdown: &ContextBreakdown, k: &Kit) -> El {
         None => "No usage yet".into(),
     };
     let source_label = if breakdown.reported.is_some() {
-        "Exact provider total"
+        breakdown
+            .percent
+            .map_or_else(|| "Reported".into(), |p| format!("Reported · {p:.0}%"))
     } else {
-        "Estimated from transcript"
+        "Estimated from transcript".into()
     };
 
     let mut section = col().w_full().px(8.0).gap(6.0).child(
@@ -277,7 +303,8 @@ fn totals_section(breakdown: &ContextBreakdown, k: &Kit) -> El {
             .w_full()
             .center_y()
             .justify_between()
-            .gap(8.0)
+            .flex_wrap()
+            .gap(6.0)
             .child(
                 text(total_label)
                     .font(k.ty.mono)
@@ -285,7 +312,7 @@ fn totals_section(breakdown: &ContextBreakdown, k: &Kit) -> El {
                     .truncate()
                     .min_w(0.0),
             )
-            .child(ui::caption(source_label, k)),
+            .child(ui::caption(source_label, k).color(meter_colors(breakdown.level, false, k).2)),
     );
 
     if let Some(usage) = breakdown.reported.filter(TokenUsage::has_breakdown) {
@@ -620,23 +647,29 @@ fn jump_to_entry(s: &mut Workspace, index: usize, entry_id: &str, tx: &mut Tx) {
 fn resolved_model(s: &Workspace, index: usize) -> Option<&caelum_protocol::ProviderModelChoice> {
     let l = live(s);
     let session = &l.app.sessions[index];
+    let choices = l.app.choices.get(&session.scope)?;
     let target = session
-        .conversation
-        .usage_model
+        .options
+        .model
         .as_ref()
-        .or(session.options.model.as_ref());
-    l.app
-        .choices
-        .get(&session.scope)
-        .and_then(|c| c.models.iter().find(|m| Some(&m.id) == target))
+        .or(session.conversation.usage_model.as_ref())
+        .or(choices.default_model.as_ref());
+    choices.models.iter().find(|m| Some(&m.id) == target)
 }
 
 pub(crate) fn resolved_limit(s: &Workspace, index: usize) -> Option<u64> {
     let l = live(s);
     let session = &l.app.sessions[index];
-    session
-        .conversation
+    let usage = &session.conversation;
+    let switched = session
+        .options
+        .model
+        .as_ref()
+        .zip(usage.usage_model.as_ref())
+        .is_some_and(|(next, last)| next != last);
+    usage
         .context_window
+        .filter(|_| !switched)
         .or_else(|| resolved_model(s, index).and_then(|m| m.context_window))
         .filter(|&n| n > 0)
 }

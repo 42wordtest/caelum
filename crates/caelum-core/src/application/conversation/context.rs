@@ -140,6 +140,11 @@ pub struct ContextBreakdown {
 }
 
 impl Conversation {
+    pub(super) fn clear_context_usage(&mut self) {
+        self.used_tokens = None;
+        self.token_usage = None;
+    }
+
     pub(super) fn apply_codex_usage(&mut self, usage: &Value) {
         let last = &usage["last"];
         if let Some(used) = last["totalTokens"].as_u64() {
@@ -176,7 +181,16 @@ impl Conversation {
         context_window: Option<u64>,
         thresholds: ContextThresholds,
     ) -> ContextBreakdown {
-        let limit = self.context_window.or(context_window).filter(|&n| n > 0);
+        self.context_breakdown_for_limit(self.context_window.or(context_window), thresholds)
+    }
+
+    /// Use the capacity of the next model, which may differ from the last request.
+    pub fn context_breakdown_for_limit(
+        &self,
+        context_window: Option<u64>,
+        thresholds: ContextThresholds,
+    ) -> ContextBreakdown {
+        let limit = context_window.filter(|&n| n > 0);
         let reported = self.token_usage.or_else(|| {
             self.used_tokens.map(|total| TokenUsage {
                 total,
@@ -442,16 +456,15 @@ fn approx_tokens(bytes: usize) -> u64 {
     }
 }
 
+pub(super) fn successful_compaction(e: &Entry) -> bool {
+    e.kind() == EntryKind::Compaction
+        && e.complete()
+        && e.error.is_empty()
+        && !matches!(e.status(), "failed" | "error" | "interrupted" | "cancelled")
+}
+
 fn active_window_start(entries: &[Entry]) -> usize {
-    entries
-        .iter()
-        .rposition(|e| {
-            e.kind() == EntryKind::Compaction
-                && e.complete()
-                && e.error.is_empty()
-                && !matches!(e.status(), "failed" | "error" | "interrupted" | "cancelled")
-        })
-        .unwrap_or(0)
+    entries.iter().rposition(successful_compaction).unwrap_or(0)
 }
 
 fn scale_buckets(raw: [u64; 4], target: u64) -> [u64; 4] {

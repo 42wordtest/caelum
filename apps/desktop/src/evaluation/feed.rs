@@ -304,11 +304,13 @@ pub(super) fn scene(state: &mut Workspace, name: &str) -> bool {
         session.options.effort = Some("max".into());
         session.conversation.used_tokens = Some(50_000);
         session.conversation.context_window = Some(200_000);
+        let efforts = ["low", "medium", "high", "xhigh", "max", "ultra", "personal"]
+            .map(|id| json!({"id": id, "name": id}));
         l.app.choices.insert(
             session.scope.clone(),
             serde_json::from_value(json!({
                 "models": [{"id": session.options.model, "name": "GPT-6.3 Astra Fast",
-                            "efforts": [{"id": "max", "name": "Maximum"}]}],
+                            "efforts": efforts}],
                 "agents": [{"id": "build", "name": "Build"}]
             }))
             .unwrap(),
