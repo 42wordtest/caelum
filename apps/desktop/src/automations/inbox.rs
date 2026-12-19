@@ -4,9 +4,9 @@ use caelum_core::{
     automations::{ExecutionTarget, RunView},
 };
 use rune::{El, col, icon, row, text};
-use rune_kit::{ButtonVariant, Kit};
+use rune_kit::Kit;
 
-use super::{State, choices, format};
+use super::{State, choices, controls, format};
 use crate::{
     Workspace,
     live::{live, live_mut},
@@ -216,7 +216,7 @@ fn disclosure(run: &RunView, expanded: bool, k: &Kit) -> El {
                 row()
                     .size(20., 22.)
                     .center()
-                    .child(ui::disclosure(expanded, k).size(14., 14.)),
+                    .child(controls::disclosure(expanded, k)),
             )
             .child(preview.pt(3.)),
         k,
@@ -267,7 +267,7 @@ fn read_toggle(run: &RunView, k: &Kit) -> El {
     .key(format!("automation-read-{id}"))
     .label(format!("{label}: {}", run.name))
     .help(label)
-    .focus_ring(1.5, 0., k.c.border_focus)
+    .focus_ring(1.5, -1.5, k.c.border_focus)
     .on_press(move |s: &mut Workspace| super::mark(s, &id, !read, false))
 }
 
@@ -276,47 +276,52 @@ fn actions(run: &RunView, k: &Kit) -> El {
     if !run.terminal {
         let id = run.id.clone();
         return actions.child(
-            Button::new("Cancel")
-                .variant(ButtonVariant::GhostMuted)
-                .on_press(move |s: &mut Workspace| {
+            controls::action(
+                Button::new("Cancel").on_press(move |s: &mut Workspace| {
                     if let Some(service) = live(s).automations.service() {
                         service.cancel(&id);
                     }
-                })
-                .build(k)
-                .h(26.)
-                .key(format!("automation-cancel-{}", run.id)),
+                }),
+                k,
+            )
+            .key(format!("automation-cancel-{}", run.id)),
         );
     }
-    if run.status == "failed" && !run.archived {
+    if run.archived {
+        let id = run.id.clone();
+        return actions.child(
+            controls::action(
+                Button::new("Restore")
+                    .on_press(move |s: &mut Workspace| super::mark(s, &id, true, false)),
+                k,
+            )
+            .label("Restore result")
+            .key(format!("automation-archive-{}", run.id)),
+        );
+    }
+    if run.status == "failed" {
         let id = run.id.clone();
         actions = actions.child(
-            Button::new("Retry")
-                .variant(ButtonVariant::GhostMuted)
-                .on_press(move |s: &mut Workspace| {
+            controls::action(
+                Button::new("Retry").on_press(move |s: &mut Workspace| {
                     if let Some(service) = live(s).automations.service() {
                         service.retry(&id);
                     }
-                })
-                .build(k)
-                .h(26.)
-                .px(8.)
-                .key(format!("automation-retry-{}", run.id)),
+                }),
+                k,
+            )
+            .key(format!("automation-retry-{}", run.id)),
         );
     }
     let id = run.id.clone();
-    let archived = run.archived;
     actions.child(
-        quiet_button(
-            if archived { &ui::BACK } else { &ui::ARCHIVE },
-            if archived {
-                "Restore result"
-            } else {
-                "Archive result"
-            },
-        )
-        .on_press(move |s: &mut Workspace| super::mark(s, &id, true, !archived))
-        .build(k)
-        .key(format!("automation-archive-{}", run.id)),
+        quiet_button(&ui::ARCHIVE, "Archive result")
+            .help("Archive result")
+            .side(26.)
+            .on_press(move |s: &mut Workspace| super::mark(s, &id, true, true))
+            .build(k)
+            .focus_ring(1.5, -1.5, k.c.border_focus)
+            .press_on_return()
+            .key(format!("automation-archive-{}", run.id)),
     )
 }

@@ -111,3 +111,33 @@ Scores use the same 1–5 scale as above. Frequency and impact are estimates. Co
 **55–56 · Start a run.** The history chevron, play triangle and ellipsis are three small marks in a row. Only the middle one starts work. The play target is 24 × 24 pt; its surface appears on hover. Compare a framed play glyph with a labelled Run button. Keep the name, next run, permission and history in place. Success: distinguish Run from history before hover, without another click or loss of the compact title.
 
 **53, 57–59 · Act on a result.** Retry and Cancel use the same muted colour as the project and time. Restore looks like Back. Their alignment and one-press access are worth keeping. Try small labelled secondary buttons in the existing 74 pt action column. Success: preserve the six rows, two-line failure cause, keyboard focus and distinct Archive and Restore actions. Whether people recognise them faster needs observation with users.
+
+## Comparing the controls
+
+I built two versions in the desktop app and replayed the same 74 states in each, in light and dark at 800 × 620 and 1280 × 1000. Each pair below uses the same window, crop, data and interaction. The first two pairs isolate the selector surface. The others compare combinations of controls, so they support a visual choice rather than a claim about which individual change helps people work faster.
+
+![60–69: two treatments for the weekday editor, target menu, history filter, Run and disabled Create](previews/automations-controls-comparison.png)
+
+**60–63 · Set up a schedule.** A makes every dropdown easy to find, but the fills separate Repeat from the time it controls. I chose B's outline. Trigger, Repeat and Time read as one row. A single chevron distinguishes the two menus from the editable time. The same distinction works for Target beside the other execution fields.
+
+**64–65 · Check the scope of a result.** A outlines every filter. In B the selected automation is the only filled value, even after the pointer leaves. I chose B for the filters and the inset Inbox/Manage switch. For repeated actions I preferred A's quiet fill: it gives Retry and Cancel a visible surface without adding a border to every row.
+
+**66–67 · Run or inspect.** A's framed triangle takes 28 pt. B's **Run** takes 55 pt, but the verb separates starting work from following the history chevron. I kept the label and used the same fill as Retry. The longest fixture name, *Nightly dependency audit*, still fits at 800 pt.
+
+**68–69 · Save a draft.** A still faded the label to 2.03:1 in light mode. The button applied opacity to the entire control after resolving its colours. I chose B's muted text on a solid neutral background and its outlined Cancel. The title supplies the context for **Create** and **Save**. Both occupy the same 76 × 32 pt slot, with the full action name and shortcut in the tooltip.
+
+## Controls in the running app
+
+![70–78: compact Repeat before and after, keyboard focus, custom schedule placement, disabled Create in both themes and wide Target](previews/automations-controls-menus.png)
+
+**70–73 · Change a day.** The compact menu measures 144 × 277 pt and opens at y=87 in this draft. All ten choices fit. Weekdays keeps the check while the pointer or keyboard moves to Mondays. Escape returns focus to Repeat without changing the day. Return reopens the menu; End then Return selects Sundays.
+
+**74–75 · Switch back from Custom cron.** A second pass caught a problem when reopening the menu. Moving the expression to its own line widened Repeat to 222 pt. In the editor for an existing schedule its menu covered both Cancel and Save. Keeping Repeat in the middle column leaves the expression the full width and both buttons visible. The menu starts at y=49, just below the 48 pt titlebar.
+
+**76–78 · Check availability.** In the VM draft, Create now measures 5.37:1 in light mode and 7.17:1 in dark, sampled from the label and fill. The enabled button exceeds 17:1 in both. Disabled Create skips keyboard focus and has no hover response. In the wide editor the three execution controls stay 232 pt wide. The menu matches the field unless its choices need more space, up to 340 pt.
+
+![79–85: Inbox before and after, keyboard focus on history, hover on Run, applied filters, Restore and wide Manage](previews/automations-controls-results.png)
+
+**79–80 · Triage.** The first name stays at y=153 and the sixth row ends at y=573. The two-line checkout failure is still readable. Retry and Archive fit side by side in the same 74 pt column. The inset focus rings stay visible at the scroll area's edges, including on Cancel and Restore.
+
+**81–85 · Inspect or act.** The latest activity opens history in one press. Adding Failed to *Nightly dependency audit* leaves one result, with both restrictions visible in the toolbar. In Archived, *Fix failing CI* has a labelled Restore in place of the back arrow. Run remains a separate action in both layouts. These are native fixture interactions; recognition and task time still need observation with users.

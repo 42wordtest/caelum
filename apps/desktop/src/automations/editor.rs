@@ -1,10 +1,10 @@
 //! Shared setup for new, duplicated and existing automations.
 use caelum_core::{automations::ExecutionTarget, remote::Connection};
 use rune::{El, Tx, col, el, row, text_input};
-use rune_kit::{ButtonVariant, Kit, SelectAppearance};
+use rune_kit::Kit;
 
 use super::{
-    choices,
+    choices, controls,
     form::{self, Editor, Menu, PolicyChoice, TriggerKind, provider_choices, target_label},
     format::provider as provider_label,
 };
@@ -26,10 +26,10 @@ pub(super) fn view(
     let a = &l.automations;
     let barrier = form::barrier(l, a.project.as_deref().unwrap_or(""), editor);
     let editing = editor.id.is_some();
-    let title = if editing {
-        "Edit automation"
+    let (title, action, label) = if editing {
+        ("Edit automation", "Save", "Save changes")
     } else {
-        "New automation"
+        ("New automation", "Create", "Create automation")
     };
     let header = row()
         .w_full()
@@ -38,25 +38,21 @@ pub(super) fn view(
         .child(super::view::title(title, compact, k))
         .child(el().min_w(0.).grow(1.))
         .child(
-            Button::new("Cancel")
-                .variant(ButtonVariant::GhostMuted)
-                .on_press_tx(super::cancel_editor)
-                .build(k)
+            controls::secondary(Button::new("Cancel").on_press_tx(super::cancel_editor), k)
                 .key("automation-cancel"),
         )
         .child(
-            Button::new(if editing {
-                "Save changes"
-            } else {
-                "Create automation"
-            })
-            .variant(ButtonVariant::Contrast)
-            .disabled(barrier.is_some())
-            .on_press_tx(super::save)
-            .build(k)
+            controls::primary(
+                Button::new(action).on_press_tx(super::save),
+                barrier.is_some(),
+                k,
+            )
+            .label(label)
+            .help(format!("{label} ({})", ui::shortcut("⌘S")))
             .key("automation-save"),
         );
     let page = col()
+        .key("automation-editor")
         .w_full()
         .max_w(720.)
         .grow(1.)
@@ -90,10 +86,12 @@ pub(super) fn view(
             && !matches!(l.app.remote.connection, Connection::Loading(_))
         {
             line = line.child(
-                Button::new("Check Boat connection")
-                    .on_press(|s: &mut Workspace| live_mut(s).app.list_machines())
-                    .build(k)
-                    .key("automation-check-boat"),
+                controls::secondary(
+                    Button::new("Check Boat connection")
+                        .on_press(|s: &mut Workspace| live_mut(s).app.list_machines()),
+                    k,
+                )
+                .key("automation-check-boat"),
             );
         }
         feedback = Some(line);
@@ -207,16 +205,18 @@ fn prompt(editor: &Editor, k: &Kit) -> El {
 fn trigger(s: &Workspace, k: &Kit, layers: &mut Vec<El>, editor: &Editor) -> El {
     let values = TriggerKind::ALL.map(TriggerKind::label);
     let select = choices::select(s, Menu::Trigger, &values, Some(editor.trigger.label()))
-        .appearance(SelectAppearance::Field)
         .on_choose(|s: &mut Workspace, value, _| {
             if let Some(kind) = TriggerKind::ALL.into_iter().find(|v| v.label() == value) {
                 choose(s).trigger = kind;
             }
         })
         .build(k, layers)
-        .w_full()
         .help(editor.trigger.detail());
-    let controls = row().w_full().gap(12.).child(field("Trigger", select, k));
+    let controls = row()
+        .key("automation-trigger-row")
+        .w_full()
+        .gap(12.)
+        .child(field("Trigger", select, k));
     match editor.trigger {
         TriggerKind::Cron => {
             let schedule = &editor.schedule;
@@ -226,12 +226,10 @@ fn trigger(s: &Workspace, k: &Kit, layers: &mut Vec<El>, editor: &Editor) -> El 
                 &super::schedule::options(),
                 Some(schedule.repeat),
             )
-            .appearance(SelectAppearance::Field)
             .on_choose(|s: &mut Workspace, value, _| {
                 choose(s).schedule.select(value);
             })
-            .build(k, layers)
-            .w_full();
+            .build(k, layers);
             let (label, key, placeholder) = if schedule.custom() {
                 ("Cron (UTC)", "automation-cron", "0 9 * * 1-5")
             } else {
@@ -242,26 +240,37 @@ fn trigger(s: &Workspace, k: &Kit, layers: &mut Vec<El>, editor: &Editor) -> El 
                 |s| Some(&mut editor_mut(s).schedule.input),
                 changed,
             );
-            let controls = controls.child(field("Repeat", repeat, k));
+            let controls =
+                controls.child(field("Repeat", repeat, k).key("automation-repeat-field"));
             if schedule.custom() {
-                col().w_full().gap(10.).child(controls).child(field(
-                    "Cron (UTC) · Minute, hour, day, month, weekday",
-                    input,
-                    k,
-                ))
+                col()
+                    .key("automation-custom-cron")
+                    .w_full()
+                    .gap(10.)
+                    // Keep Repeat in the same column when the cron input moves
+                    // below it, so the menu still clears the header actions.
+                    .child(controls.child(el().min_w(0.).grow(1.)))
+                    .child(field(
+                        "Cron (UTC) · Minute, hour, day, month, weekday",
+                        input,
+                        k,
+                    ))
             } else {
-                controls.child(field(label, input, k))
+                controls.child(field(label, input, k).key("automation-time-field"))
             }
         }
-        TriggerKind::IssueLabeled => controls.child(field(
-            "Issue label",
-            ui::field(&editor.label, "Issue label", "automation", k).edit_menu_changed(
-                "automation-label",
-                |s| Some(&mut editor_mut(s).label),
-                changed,
-            ),
-            k,
-        )),
+        TriggerKind::IssueLabeled => controls.child(
+            field(
+                "Issue label",
+                ui::field(&editor.label, "Issue label", "automation", k).edit_menu_changed(
+                    "automation-label",
+                    |s| Some(&mut editor_mut(s).label),
+                    changed,
+                ),
+                k,
+            )
+            .key("automation-issue-field"),
+        ),
         _ => controls,
     }
 }
@@ -274,7 +283,6 @@ fn execution(s: &Workspace, k: &Kit, layers: &mut Vec<El>, editor: &Editor) -> E
         &providers,
         Some(provider_label(editor.provider)),
     )
-    .appearance(SelectAppearance::Field)
     .on_choose(|s: &mut Workspace, value, _| {
         if let Some(provider) = provider_choices()
             .into_iter()
@@ -283,8 +291,7 @@ fn execution(s: &Workspace, k: &Kit, layers: &mut Vec<El>, editor: &Editor) -> E
             choose(s).provider = provider;
         }
     })
-    .build(k, layers)
-    .w_full();
+    .build(k, layers);
     let targets = [ExecutionTarget::LocalWorktree, ExecutionTarget::FreshVm];
     let target = choices::select(
         s,
@@ -292,15 +299,13 @@ fn execution(s: &Workspace, k: &Kit, layers: &mut Vec<El>, editor: &Editor) -> E
         &targets.map(target_label),
         Some(target_label(editor.target)),
     )
-    .appearance(SelectAppearance::Field)
     .display(super::format::target(editor.target))
     .on_choose(move |s: &mut Workspace, value, _| {
         if let Some(target) = targets.into_iter().find(|t| target_label(*t) == value) {
             choose(s).target = target;
         }
     })
-    .build(k, layers)
-    .w_full();
+    .build(k, layers);
     let policies = [PolicyChoice::ReadOnly, PolicyChoice::WorktreeWrite];
     let policy = choices::select(
         s,
@@ -308,14 +313,12 @@ fn execution(s: &Workspace, k: &Kit, layers: &mut Vec<El>, editor: &Editor) -> E
         &policies.map(PolicyChoice::label),
         Some(editor.policy.label()),
     )
-    .appearance(SelectAppearance::Field)
     .on_choose(move |s: &mut Workspace, value, _| {
         if let Some(policy) = policies.into_iter().find(|p| p.label() == value) {
             choose(s).policy = policy;
         }
     })
     .build(k, layers)
-    .w_full()
     .help(editor.policy.detail());
     col()
         .w_full()

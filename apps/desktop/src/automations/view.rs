@@ -3,7 +3,7 @@ use caelum_core::automations::AutomationView;
 use rune::{El, Icon, ScrollSpec, col, el, row, text};
 use rune_kit::{ButtonVariant, Kit, ScrollBar};
 
-use super::{State, choices, format, inbox};
+use super::{State, choices, controls, format, inbox};
 use crate::{
     Workspace,
     live::{live, live_mut},
@@ -45,13 +45,15 @@ pub fn view(s: &Workspace, k: &Kit, layers: &mut Vec<El>) -> El {
         header = header.child(tabs(a, k));
     }
     header = header.child(el().min_w(0.).grow(1.)).child(
-        Button::new("New automation")
-            .icon(&crate::PLUS)
-            .variant(ButtonVariant::Contrast)
-            .on_press(super::new)
-            .build(k)
-            .key("automation-new")
-            .label("New automation"),
+        controls::primary(
+            Button::new("New automation")
+                .icon(&crate::PLUS)
+                .on_press(super::new),
+            false,
+            k,
+        )
+        .key("automation-new")
+        .label("New automation"),
     );
     content = content.child(header);
     if !first_visit {
@@ -90,11 +92,12 @@ pub fn view(s: &Workspace, k: &Kit, layers: &mut Vec<El>) -> El {
                         .help(error),
                 )
                 .child(
-                    Button::new("Dismiss")
-                        .variant(ButtonVariant::GhostMuted)
-                        .on_press(|s: &mut Workspace| live_mut(s).automations.error = None)
-                        .build(k)
-                        .key("automation-dismiss"),
+                    controls::action(
+                        Button::new("Dismiss")
+                            .on_press(|s: &mut Workspace| live_mut(s).automations.error = None),
+                        k,
+                    )
+                    .key("automation-dismiss"),
                 ),
         );
     }
@@ -104,7 +107,7 @@ pub fn view(s: &Workspace, k: &Kit, layers: &mut Vec<El>) -> El {
         inbox::rows(a, k, compact)
     } else {
         // Give the permission its own line until the execution column fits.
-        manage(a, k, pane < 764.)
+        manage(s, k, pane < 764.)
     };
     page.child(
         content.child(
@@ -150,10 +153,22 @@ pub(super) fn scroll(key: &str, rows: El, k: &Kit) -> El {
 }
 
 fn tabs(a: &State, k: &Kit) -> El {
+    let active = if k.dark { k.c.layer_03 } else { k.c.page };
     ui::segmented_track()
+        .key("automation-tabs")
+        .px(3.)
+        .radius(8.)
+        .fill(k.c.layer_01)
         .label("Automations")
         .children([("Inbox", true), ("Manage", false)].map(|(name, inbox)| {
-            ui::segment(name, a.inbox == inbox, k)
+            let selected = a.inbox == inbox;
+            let tab = ui::segment(name, selected, k);
+            let tab = if selected {
+                tab.fill(active).border(1., k.c.border_base)
+            } else {
+                tab
+            };
+            tab.press_on_return()
                 .key(if inbox {
                     "automation-inbox"
                 } else {
@@ -181,21 +196,23 @@ pub(super) fn empty(message: &str, filtered: bool, k: &Kit) -> El {
                 .role("status"),
         )
         .children(filtered.then(|| {
-            Button::new("Clear filters")
-                .on_press(|s: &mut Workspace| {
+            controls::secondary(
+                Button::new("Clear filters").on_press(|s: &mut Workspace| {
                     let a = &mut live_mut(s).automations;
                     a.project_filter = None;
                     a.definition_filter = None;
                     a.status = None;
                     a.expanded_run = None;
-                })
-                .build(k)
-                .key("automation-clear")
-                .self_center()
+                }),
+                k,
+            )
+            .key("automation-clear")
+            .self_center()
         }))
 }
 
-fn manage(a: &State, k: &Kit, compact: bool) -> El {
+fn manage(s: &Workspace, k: &Kit, compact: bool) -> El {
+    let a = &live(s).automations;
     let mut rows = col().w_full();
     let mut last = None;
     for d in &a.definitions {
@@ -218,7 +235,7 @@ fn manage(a: &State, k: &Kit, compact: bool) -> El {
         } else {
             rows = rows.child(ui::divider(k));
         }
-        rows = rows.child(definition(a, k, d, compact));
+        rows = rows.child(definition(s, k, d, compact));
     }
     if last.is_none() {
         return empty("No automations in this project", true, k);
@@ -226,7 +243,8 @@ fn manage(a: &State, k: &Kit, compact: bool) -> El {
     rows
 }
 
-fn definition(a: &State, k: &Kit, d: &AutomationView, compact: bool) -> El {
+fn definition(s: &Workspace, k: &Kit, d: &AutomationView, compact: bool) -> El {
+    let a = &live(s).automations;
     let id = &d.id;
     let name = &d.spec.name;
     let spec = &d.spec;
@@ -245,6 +263,7 @@ fn definition(a: &State, k: &Kit, d: &AutomationView, compact: bool) -> El {
                 .min_w(0.)
                 .grow(1.)
                 .py(6.)
+                .px(8.)
                 .gap(3.)
                 .radius(6.)
                 .child(
@@ -259,7 +278,7 @@ fn definition(a: &State, k: &Kit, d: &AutomationView, compact: bool) -> El {
         .role("button")
         .focusable(true)
         .press_on_return()
-        .focus_ring(1.5, 0., k.c.border_focus)
+        .focus_ring(1.5, -1.5, k.c.border_focus)
         .label(format!("Edit {name}"))
         .help(format!(
             "{name}\n{}\n{execution}",
@@ -268,22 +287,35 @@ fn definition(a: &State, k: &Kit, d: &AutomationView, compact: bool) -> El {
         .on_press(move |s: &mut Workspace| super::edit(s, &edit_id));
     let run_id = id.clone();
     let actions_id = id.clone();
+    let actions_key = format!("automation-actions-{id}");
     let controls = row()
         .center_y()
-        .gap(2.)
+        .gap(4.)
         .child(
-            quiet_button(&PLAY, &format!("Run {name} now"))
-                .on_press(move |s: &mut Workspace| super::run_now(s, &run_id))
-                .build(k)
-                .key(format!("automation-run-{id}")),
+            controls::action(
+                Button::new("Run")
+                    .icon(&PLAY)
+                    .on_press(move |s: &mut Workspace| super::run_now(s, &run_id)),
+                k,
+            )
+            .gap(3.)
+            .label(format!("Run {name} now"))
+            .help("Run now")
+            .key(format!("automation-run-{id}")),
         )
         .child(
             quiet_button(&ui::MORE, "Automation actions")
+                .side(26.)
+                .expanded(crate::context::is_open_for(s, &actions_key))
+                .help("Automation actions")
                 .on_press(move |s: &mut Workspace| {
                     crate::context::automation::button(s, actions_id.clone())
                 })
                 .build(k)
-                .key(format!("automation-actions-{id}")),
+                .focus_ring(1.5, -1.5, k.c.border_focus)
+                .press_on_return()
+                .has_popup(rune::HasPopup::Menu)
+                .key(actions_key),
         );
     let main = row()
         .w_full()
@@ -293,7 +325,7 @@ fn definition(a: &State, k: &Kit, d: &AutomationView, compact: bool) -> El {
         .children((!compact).then(|| {
             col()
                 .gap(3.)
-                .w(214.)
+                .w(192.)
                 .child(
                     text(&trigger)
                         .font(k.ty.ui)
@@ -324,7 +356,12 @@ fn definition(a: &State, k: &Kit, d: &AutomationView, compact: bool) -> El {
         .label(name)
         .description(format!("{trigger} · {due} · {execution}"));
     if compact {
-        body = body.child(ui::caption(&execution, k).truncate().help(&execution));
+        body = body.child(
+            ui::caption(&execution, k)
+                .pl(8.)
+                .truncate()
+                .help(&execution),
+        );
     }
     if a.pending_delete.as_ref() == Some(id) {
         body = body.child(confirm(d, k).pt(8.));
@@ -348,9 +385,9 @@ fn history(a: &State, d: &AutomationView, due: Option<&str>, k: &Kit) -> El {
         row()
             .center_y()
             .gap(6.)
-            .w(138.)
+            .w(if due.is_some() { 138. } else { 122. })
             .hover_group()
-            .py(6.)
+            .padding(6.)
             .radius(6.)
             .child(
                 col()
@@ -360,7 +397,7 @@ fn history(a: &State, d: &AutomationView, due: Option<&str>, k: &Kit) -> El {
                     .child(text(&status).font(k.ty.ui).color(tone).truncate())
                     .child(ui::caption(second, k).truncate()),
             )
-            .child(ui::disclosure(false, k).size(14., 14.)),
+            .child(controls::disclosure(false, k)),
     )
     .role("button")
     .focusable(true)
@@ -410,10 +447,7 @@ fn confirm(d: &AutomationView, k: &Kit) -> El {
             .wrap_anywhere(),
         )
         .child(
-            Button::new("Cancel")
-                .variant(ButtonVariant::GhostMuted)
-                .on_press_tx(super::cancel_delete)
-                .build(k)
+            controls::secondary(Button::new("Cancel").on_press_tx(super::cancel_delete), k)
                 .key("automation-cancel-delete"),
         )
         .child(
@@ -421,6 +455,9 @@ fn confirm(d: &AutomationView, k: &Kit) -> El {
                 .variant(ButtonVariant::Danger)
                 .on_press(move |s: &mut Workspace| super::delete(s, &id))
                 .build(k)
+                .radius(7.)
+                .focus_ring(1.5, -1.5, k.c.border_focus)
+                .press_on_return()
                 .key(format!("automation-confirm-delete-{}", d.id)),
         )
 }

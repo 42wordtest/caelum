@@ -134,6 +134,39 @@ fn the_last_result_reveals_its_session_without_scrolling_the_filters_away() {
 }
 
 #[test]
+fn compact_repeat_reopens_from_the_keyboard_without_covering_save() {
+    let mut rt = design_runtime("automations", (800., 620.));
+    click(&mut rt, "automation-edit-nightly-audit");
+    click(&mut rt, "automation-repeat-trigger");
+    click(&mut rt, "option0");
+    click(&mut rt, "automation-repeat-trigger");
+    key(&mut rt, Key::End, Mods::default());
+    key(&mut rt, Key::Escape, Mods::default());
+    advance(&mut rt, 0.2);
+    assert!(element(&rt, "automation-repeat-trigger").focused);
+    assert_eq!(
+        element(&rt, "automation-cron").text.as_deref(),
+        Some("0 7 * * 1-5")
+    );
+
+    key(&mut rt, Key::Enter, Mods::default());
+    advance(&mut rt, 0.2);
+    let [x, y, w, _] = element(&rt, "automation-repeat-content").rect;
+    let [left, top, _, h] = element(&rt, "automation-cancel").rect;
+    assert!(y >= element(&rt, "main-pane").rect[1]);
+    assert!(x + w <= left || y >= top + h);
+    key(&mut rt, Key::End, Mods::default());
+    key(&mut rt, Key::Enter, Mods::default());
+    advance(&mut rt, 0.2);
+    let state = &rt.state.live.as_ref().unwrap().automations;
+    assert_eq!(
+        state.editor.as_ref().unwrap().spec().trigger,
+        caelum_core::automations::Trigger::Cron("0 7 * * 0".into())
+    );
+    assert!(element(&rt, "automation-repeat-trigger").focused);
+}
+
+#[test]
 fn editing_a_schedule_keeps_the_draft_on_an_invalid_custom_expression() {
     let mut rt = design_runtime("automations", (800., 620.));
     click(&mut rt, "automation-edit-nightly-audit");
@@ -321,6 +354,8 @@ fn global_attention_entry_includes_only_completed_runs() {
 #[test]
 fn fresh_vm_gate_checks_boat_without_hiding_local_provider_choices() {
     let rt = design_runtime("automations-gate", (800.0, 620.0));
+    let create = element(&rt, "automation-save");
+    assert!(create.disabled && !create.focusable);
     let barrier = element(&rt, "automation-barrier");
     let text = barrier.text.as_deref().unwrap_or_default();
     assert!(text.contains("Connect Boat"), "{text:?}");

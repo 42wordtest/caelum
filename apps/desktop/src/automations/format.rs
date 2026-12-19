@@ -35,9 +35,11 @@ pub fn trigger(trigger: &Trigger) -> String {
     }
 }
 
+pub(super) const MANUAL_HELP: &str = "Starts only when you choose Run in Manage.";
+
 pub fn trigger_help(trigger: &Trigger) -> String {
     match trigger {
-        Trigger::Manual => "Runs only when you choose Run now.".into(),
+        Trigger::Manual => MANUAL_HELP.into(),
         Trigger::Cron(value) => format!("Five-field UTC schedule: {value}"),
         Trigger::CheckFailure => "Runs when a check fails on an open pull request.".into(),
         Trigger::ReviewComment => {

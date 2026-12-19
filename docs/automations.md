@@ -11,7 +11,7 @@ Open **Automations** in the workspace sidebar. On the first visit, choose a
 scheduled or GitHub template to open a draft, or **New automation** to start
 from scratch. Templates also appear in the new automation editor. Select a
 project or **Choose folder…** and review the prompt, trigger and permission
-before choosing **Create automation**.
+before choosing **Create**.
 
 Press **⌘S** (**Ctrl+S** on Linux) to save. **Escape** closes an open menu
 first, then cancels the draft and returns focus to the control that opened it.
@@ -26,18 +26,19 @@ your filters. If nothing matches, **Clear filters** returns to all current runs.
   Opening the result marks it read. If the files are missing, dismiss the message
   to continue in the same list.
 - A filled dot marks an unread result. Select the dot to toggle it. Archiving
-  marks a result read; select **Archived** in the status menu to restore it.
+  marks a result read. To bring it back, select **Archived** in the status
+  menu and choose **Restore** on the result.
   The sidebar dot means at least one unarchived result is unread.
 
 **Manage** groups automations by project. Select a name to edit it, its latest
-status to see its run history, or the play button to run it now. The actions
+status to see its run history, or **Run** to start it now. The actions
 menu offers pause/resume, duplication and deletion. The project menu opens
 **Manage** filtered to that project.
 
 Each definition has a name, prompt, trigger, provider, execution target,
 permission policy and optional model and reasoning effort.
 
-- **Manual** runs only with **Run now**.
+- **Manual** starts only when you choose **Run**.
 - **Schedule** runs daily, on weekdays or on a chosen day of the week at a
   specified UTC time. Choose **Repeat → Custom cron** for other schedules.
 - **Check failure** watches open pull requests for failed checks or commit
@@ -46,7 +47,7 @@ permission policy and optional model and reasoning effort.
 - **Issue label** watches issues that receive one exact label.
 
 Pausing stops new scheduled or event launches and removes queued scheduled/event runs;
-it does not cancel a run already executing. **Run now** remains available while
+it does not cancel a run already executing. **Run** remains available while
 paused, and manually queued runs continue. Editing the trigger resets event
 cursors and removes queued scheduled/event runs; editing only the prompt,
 provider, target, model or effort preserves them.

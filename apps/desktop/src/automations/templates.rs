@@ -2,7 +2,10 @@
 use rune::{El, col, icon, row, text};
 use rune_kit::Kit;
 
-use super::form::{Editor, PolicyChoice, TriggerKind};
+use super::{
+    controls,
+    form::{Editor, PolicyChoice, TriggerKind},
+};
 use crate::{Workspace, live::live_mut, theme, ui};
 
 pub(super) struct Template {
@@ -154,6 +157,7 @@ fn starter_group(scheduled: bool, k: &Kit) -> El {
                     .px(10.)
                     .py(12.)
                     .radius(7.)
+                    .hover_group()
                     .child(
                         col()
                             .grow(1.)
@@ -168,7 +172,7 @@ fn starter_group(scheduled: bool, k: &Kit) -> El {
                             .child(ui::caption(&trigger, k).truncate()),
                     )
                     .child(ui::caption(template.policy.label(), k))
-                    .child(ui::disclosure(false, k).size(14., 14.)),
+                    .child(controls::disclosure(false, k)),
             )
             .key(&key)
             .role("button")

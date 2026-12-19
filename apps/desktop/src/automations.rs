@@ -1,5 +1,6 @@
 //! Project-scoped automation definitions and run history.
 mod choices;
+mod controls;
 mod editor;
 mod fixture;
 mod form;

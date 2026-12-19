@@ -40,7 +40,7 @@ impl TriggerKind {
 
     pub fn detail(self) -> &'static str {
         match self {
-            Self::Manual => "Runs only when you choose Run now.",
+            Self::Manual => super::format::MANUAL_HELP,
             Self::Cron => "Runs on a recurring five-field UTC schedule.",
             Self::CheckFailure => "Runs when a check fails on an open pull request.",
             Self::ReviewComment => "Runs when a new review comment arrives on a pull request.",

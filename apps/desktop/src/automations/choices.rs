@@ -1,4 +1,5 @@
 use super::{
+    controls,
     form::{Editor, Menu},
     templates,
 };
@@ -8,7 +9,7 @@ use crate::{
     select::Select,
 };
 use rune::{El, FileDialogOptions, Tx, row};
-use rune_kit::{Kit, SelectAppearance};
+use rune_kit::Kit;
 
 pub(super) fn project_name(path: &str) -> &str {
     std::path::Path::new(path)
@@ -34,16 +35,21 @@ pub(super) fn select(
         Menu::Provider => ("automation-provider", "Provider"),
         Menu::Policy => ("automation-policy", "Permission"),
     };
-    let width = match menu {
-        Menu::Definition | Menu::Project => 316.,
-        Menu::Template => 244.,
-        _ => 200.,
+    let state = &live(s).automations;
+    let face = match menu {
+        Menu::Project if state.editor.is_none() => {
+            controls::Picker::Filter(state.project_filter.is_some())
+        }
+        Menu::Definition => controls::Picker::Filter(state.definition_filter.is_some()),
+        Menu::Status => controls::Picker::Filter(state.status.is_some()),
+        _ => controls::Picker::Field,
     };
     Select::new(key, values)
-        .menu_bounds(width, 338.)
+        .compact_menu()
+        .trigger_with(move |k, value, open| face.render(value, open, k))
         .label(label)
         .current(current)
-        .open(live(s).automations.menu == Some(menu))
+        .open(state.menu == Some(menu))
         .on_toggle(move |s: &mut Workspace| {
             let state = &mut live_mut(s).automations;
             state.menu = (state.menu != Some(menu)).then_some(menu);
@@ -102,9 +108,7 @@ fn project(s: &Workspace, k: &Kit, layers: &mut Vec<El>, editing: bool) -> El {
     };
     let mut field = select(s, Menu::Project, &paths, current);
     if editing {
-        field = field
-            .placeholder("Select project")
-            .appearance(SelectAppearance::Field);
+        field = field.placeholder("Select project");
     }
     if let Some(path) = current {
         field = field.display(project_name(path));
@@ -128,7 +132,7 @@ fn project(s: &Workspace, k: &Kit, layers: &mut Vec<El>, editing: bool) -> El {
         })
         .build(k, layers);
     if editing {
-        field.w_full()
+        field
     } else {
         field.max_w(156.).min_w(0.).shrink()
     }
@@ -139,7 +143,7 @@ pub(super) fn filters(s: &Workspace, k: &Kit, layers: &mut Vec<El>) -> El {
     let bar = row()
         .min_w(0.)
         .shrink()
-        .gap(4.)
+        .gap(6.)
         .center_y()
         .child(project(s, k, layers, false));
     if !state.inbox {
@@ -227,7 +231,6 @@ pub(super) fn fields(s: &Workspace, k: &Kit, layers: &mut Vec<El>, editor: &Edit
     ));
     let names = templates::ALL.map(|t| t.name);
     let template = select(s, Menu::Template, &names, Some(editor.template))
-        .appearance(SelectAppearance::Field)
         .on_choose(|s: &mut Workspace, value, _| {
             let a = &mut live_mut(s).automations;
             a.menu = None;
@@ -239,7 +242,6 @@ pub(super) fn fields(s: &Workspace, k: &Kit, layers: &mut Vec<El>, editor: &Edit
                 a.form_error = None;
             }
         })
-        .build(k, layers)
-        .w_full();
+        .build(k, layers);
     body.child(super::editor::field("Template", template, k))
 }
