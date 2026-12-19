@@ -29,6 +29,8 @@ Returning to a thread restores its layout, including the running terminal.
 The [annotated workspace audit](workspace-audit.md) covers approvals, short
 sidebars and folded work. The [follow-up comparisons](workspace-continuity.md#implementation-comparisons)
 trace a draft through project switching, active tasks and recorded review.
+The [Automations audit](automations.md) compares ways to schedule a task,
+review its permissions and investigate a failed run.
 
 | Conversation | Pull request review |
 | --- | --- |

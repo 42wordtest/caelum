@@ -54,6 +54,13 @@ impl Button {
         self.0 = self.0.disabled(value);
         self
     }
+    pub fn skin_with(
+        mut self,
+        f: impl FnOnce(rune_kit::ButtonSkin) -> rune_kit::ButtonSkin + 'static,
+    ) -> Self {
+        self.0 = self.0.skin_with(f);
+        self
+    }
     pub fn icon(mut self, value: &'static Icon) -> Self {
         self.0 = self.0.icon(value);
         self

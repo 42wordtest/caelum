@@ -169,6 +169,8 @@ pub(crate) fn seed(l: &mut Live) {
             effort: None,
         },
     ];
+    // Match AutomationService::snapshot: active work precedes finished runs.
+    l.automations.runs.sort_by_key(|run| run.terminal);
 }
 
 pub(crate) fn scene(state: &mut Workspace, name: &str) -> bool {
@@ -190,7 +192,6 @@ pub(crate) fn scene(state: &mut Workspace, name: &str) -> bool {
             seed(l);
             let mut editor = Editor::new();
             editor.trigger = TriggerKind::Cron;
-            editor.cron = TextEdit::new("0 9 * * 1-5");
             editor.name = TextEdit::new("Weekday dependency review");
             editor.prompt = TextEdit::new(
                 "Review dependency updates, run the focused checks, and summarise anything that needs a human decision.",
