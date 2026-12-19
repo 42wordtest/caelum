@@ -37,6 +37,13 @@ struct Active {
 }
 
 impl Tracking {
+    pub(crate) fn active_model(&self) -> Option<&str> {
+        self.0
+            .as_ref()
+            .map(|t| t.model.as_str())
+            .filter(|id| *id != "Provider default")
+    }
+
     pub(crate) fn snapshot(&self, now: u64) -> Option<TurnUsage> {
         self.0
             .as_ref()
@@ -146,21 +153,7 @@ impl Tracking {
                         )
                     }))
                 });
-                let (provider, session) = if native::checkout_id(&scope.project).is_some() {
-                    (
-                        StatsProvider::Boat,
-                        format!("native:{}:{session}", scope.provider.as_str()),
-                    )
-                } else {
-                    (
-                        match scope.provider {
-                            Provider::Codex => StatsProvider::Codex,
-                            Provider::OpenCode => StatsProvider::OpenCode,
-                            Provider::Antigravity => StatsProvider::Antigravity,
-                        },
-                        session.into(),
-                    )
-                };
+                let (provider, session) = session_identity(scope, session);
                 let duration = v["turn"]["durationMs"]
                     .as_u64()
                     .unwrap_or_else(|| timestamp.saturating_sub(active.started));
@@ -186,9 +179,31 @@ impl Tracking {
         None
     }
 }
+pub(super) fn session_identity(scope: &Scope, id: &str) -> (StatsProvider, String) {
+    if native::checkout_id(&scope.project).is_some() {
+        return (
+            StatsProvider::Boat,
+            format!("native:{}:{id}", scope.provider.as_str()),
+        );
+    }
+    let provider = match scope.provider {
+        Provider::Codex => StatsProvider::Codex,
+        Provider::OpenCode => StatsProvider::OpenCode,
+        Provider::Antigravity => StatsProvider::Antigravity,
+    };
+    (provider, id.into())
+}
+
 impl Active {
     fn add(&mut self, m: Option<Meter>) {
-        if let Some(m) = m {
+        if let Some(mut m) = m {
+            // Price each step before combining it. A later model switch must not
+            // reprice an earlier step or discard a provider-reported amount.
+            if m.cost.is_none() {
+                m.cost = m.price(&self.model);
+                m.estimated_cost = m.cost.is_some();
+                m.unpriced_steps = u64::from(m.cost.is_none());
+            }
             if let Some(old) = &mut self.meter {
                 old.add(&m)
             } else {

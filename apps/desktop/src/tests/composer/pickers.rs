@@ -11,6 +11,83 @@ fn reasoning_catalogue(l: &mut crate::live::Live, project: &str, provider: Provi
 }
 
 #[test]
+fn effort_labels_fit_and_line_up_with_their_slider_stops() {
+    let mut rt = design_runtime("thread-tabs", (800., 620.));
+    click(&mut rt, "effort-trigger");
+    let popup = element(&rt, "effort-content");
+    assert!(popup.rect[0] >= 0. && popup.rect[0] + popup.rect[2] <= 800.);
+    let [x, y, width, _] = element(&rt, "effort-slider").rect;
+    let ids = ["low", "medium", "high", "xhigh", "max", "ultra", "personal"];
+    for (i, id) in ids.iter().enumerate() {
+        let stop = element(&rt, &format!("effort-stop-{id}"));
+        let label = rt
+            .elements()
+            .into_iter()
+            .find(|e| !e.exiting && e.path.starts_with(&stop.path) && e.text.is_some())
+            .unwrap();
+        assert!(
+            !label.text_cut && label.visible[2] >= label.rect[2] - 1.,
+            "{id}"
+        );
+        let center = stop.rect[0] + stop.rect[2] / 2.;
+        let tick = x + 8. + (width - 16.) * i as f32 / (ids.len() - 1) as f32;
+        assert!((center - tick).abs() <= 1., "{id}: {center} vs {tick}");
+        rt.pointer_down(center, y + 12.);
+        rt.pointer_up(center, y + 12.);
+        advance(&mut rt, 0.1);
+        assert_eq!(
+            live(&rt.state).app.sessions[0].options.effort.as_deref(),
+            Some(*id)
+        );
+        assert_eq!(element(&rt, "effort-content").rect[2], popup.rect[2]);
+    }
+}
+
+#[test]
+fn long_effort_lists_keep_provider_labels_and_keyboard_selection_visible() {
+    let mut rt = design_runtime("thread-tabs", (800., 620.));
+    rt.update(|s, _| {
+        let app = &mut live_mut(s).app;
+        let choices = app.choices.get_mut(&app.sessions[0].scope).unwrap();
+        choices.models[0]
+            .efforts
+            .extend((1..=8).map(|i| caelum_protocol::ProviderChoice {
+                id: format!("custom-{i}"),
+                name: format!("Custom reasoning profile {i}"),
+            }));
+    });
+    click(&mut rt, "effort-trigger");
+    assert!(element(&rt, "effort-stop-max").focused);
+    key(&mut rt, Key::Down, Mods::default());
+    assert_eq!(
+        live(&rt.state).app.sessions[0].options.effort.as_deref(),
+        Some("ultra")
+    );
+    key(&mut rt, Key::End, Mods::default());
+    advance(&mut rt, 0.4);
+    let last = element(&rt, "effort-stop-custom-8");
+    assert!(
+        last.focused && last.visible[3] >= last.rect[3] - 1.,
+        "{last:?}"
+    );
+    assert!(
+        rt.elements()
+            .iter()
+            .any(|e| e.text.as_deref() == Some("Custom reasoning profile 8") && !e.text_cut)
+    );
+    key(&mut rt, Key::Up, Mods::default());
+    assert_eq!(
+        live(&rt.state).app.sessions[0].options.effort.as_deref(),
+        Some("custom-7")
+    );
+    click(&mut rt, "effort-reset");
+    assert_eq!(
+        live(&rt.state).app.sessions[0].options.effort.as_deref(),
+        Some("")
+    );
+}
+
+#[test]
 fn home_tabs_and_effort_keep_native_selection_and_undo() {
     let mut rt = design_runtime("home", (800., 620.));
     rt.update(|s, _| {

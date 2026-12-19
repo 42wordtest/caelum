@@ -81,6 +81,8 @@ interactions = {
     "checkpoint-restore": ("checkpoints", [{"t": 0.25, "key": "checkpoint-restore"}]),
     "handoff-review": ("handoff", [{"t": 0.25, "key": "handoff-generate"}]),
     "context-usage-details": ("messages", [{"t": 0.25, "key": "context-usage"}]),
+    "session-cost": ("session-cost", [{"t": 0.25, "key": "context-usage"}]),
+    "context-limit": ("session-cost", []),
     "vm-tool-output": ("remote-trace", []),
     "vm-work": ("remote-work", []),
     "vm-work-expanded": ("remote-work", [{"t": 0.25, "key": "vm-work-checkout-example-summary"}, {"t": 0.5, "type": "move", "x": 0, "y": 0}]),
@@ -273,7 +275,7 @@ interactions = {
     "ssh-stats-settings": ("ssh-machine-detail", [{"t": 0.25, "key": "ssh-show-stats"}]),
     "ssh-new-worktree": ("ssh-worktree", [{"t": 0.25, "key": "composer-target"}, {"t": 0.5, "key": "checkout-new"}]),
     "composer-agent": ("composer-options", [{"t": 0.25, "key": "agent-trigger"}]),
-    "composer-effort": ("composer-options", [{"t": 0.25, "key": "effort-trigger"}]),
+    "composer-effort": ("thread-tabs", [{"t": 0.25, "key": "effort-trigger"}]),
     "composer-queue-expanded": ("composer-queued", [
         {"t": 0.25, "key": "toggle-queued-messages"},
         {"t": 0.5, "type": "move", "x": 0, "y": 0},

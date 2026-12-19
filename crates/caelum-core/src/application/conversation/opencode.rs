@@ -124,8 +124,7 @@ impl Conversation {
                 }
             }
             if method.ends_with("ended") && at >= self.usage_at {
-                self.used_tokens = None;
-                self.token_usage = None;
+                self.clear_context_usage();
                 self.usage_at = at;
             }
             return;
