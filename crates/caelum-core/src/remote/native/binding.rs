@@ -70,6 +70,7 @@ impl Binding {
             | Command::Enqueue(k, ..)
             | Command::RemoveQueued(k, _)
             | Command::Generate(k, _)
+            | Command::SessionFocus(k, ..)
             | Command::SideTurn(k, _)
             | Command::RegenerateTitle(k)
             | Command::Rename(k, _)

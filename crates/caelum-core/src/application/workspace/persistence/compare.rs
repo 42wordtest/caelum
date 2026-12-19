@@ -110,6 +110,7 @@ impl Workspace {
             weekly_worktree_cleanup,
             worktree_cleanup_last_run_ms,
             providers,
+            focus_models,
             favorite_models,
             notifications,
             notification_mode,
@@ -144,6 +145,7 @@ impl Workspace {
             || *weekly_worktree_cleanup != saved.weekly_worktree_cleanup
             || *worktree_cleanup_last_run_ms != saved.worktree_cleanup_last_run_ms
             || *providers != saved.providers
+            || *focus_models != saved.focus_models
             || *favorite_models != saved.favorite_models
             || *notifications != saved.notifications
             || *notification_mode != saved.notification_mode
@@ -205,6 +207,7 @@ impl Session {
             title,
             title_refresh_turns,
             manual_title,
+            brief,
             options,
             draft,
             attachments,
@@ -233,6 +236,7 @@ impl Session {
             && self.title == *title
             && self.title_state.turns() == *title_refresh_turns
             && self.title_state.manual() == *manual_title
+            && self.focus.saved == *brief
             && self.options == *options
             && self.draft == *draft
             && self.attachments == *attachments

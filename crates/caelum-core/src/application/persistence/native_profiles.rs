@@ -148,6 +148,7 @@ impl Store {
                 c.defaults = Some(crate::remote::ProviderDefaults {
                     provider: old.preferences.default_provider,
                     options: old.preferences.providers,
+                    focus_models: old.preferences.focus_models,
                     favorites: old.preferences.favorite_models,
                 });
                 changed = true;

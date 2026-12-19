@@ -75,6 +75,8 @@ pub struct Preferences {
     pub weekly_worktree_cleanup: bool,
     pub worktree_cleanup_last_run_ms: Option<u64>,
     pub providers: BTreeMap<String, Options>,
+    #[serde(skip_serializing_if = "BTreeMap::is_empty")]
+    pub focus_models: BTreeMap<String, String>,
     pub favorite_models: BTreeMap<String, Vec<String>>,
     pub notifications: bool,
     pub notification_mode: String,
@@ -114,6 +116,7 @@ impl Default for Preferences {
             weekly_worktree_cleanup: false,
             worktree_cleanup_last_run_ms: None,
             providers: BTreeMap::new(),
+            focus_models: BTreeMap::new(),
             favorite_models: BTreeMap::new(),
             notifications: true,
             notification_mode: "background".into(),
@@ -264,6 +267,13 @@ impl Preferences {
     }
 }
 
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct SessionBrief {
+    pub entry: String,
+    pub progress: String,
+    pub next: Option<String>,
+}
+
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct SavedSession {
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
@@ -283,6 +293,8 @@ pub struct SavedSession {
     pub title_refresh_turns: u8,
     #[serde(default)]
     pub manual_title: bool,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub brief: Option<SessionBrief>,
     pub options: Options,
     pub draft: String,
     pub attachments: Vec<Attachment>,

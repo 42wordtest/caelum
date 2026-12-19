@@ -67,6 +67,12 @@ impl Workspace {
         };
         let mut prompt = None;
         if c.working() {
+            if !session.stopping() && !c.retrying() && !session.submitting() {
+                if let Some(progress) = session.focus_progress() {
+                    preview.text = Some(progress.into());
+                    return preview;
+                }
+            }
             for entry in c.turn_entries() {
                 if entry.kind() == EntryKind::User {
                     if c.is_turn_update(entry) {

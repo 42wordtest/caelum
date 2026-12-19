@@ -5,6 +5,51 @@ use crate::application::{Attachment, AttachmentKind, ExportFormat, ForkBoundary}
 mod tests;
 
 impl ProviderRuntime {
+    pub(super) fn regenerate_title(&self, key: &SessionKey) -> Result<(), String> {
+        let project = &key.scope.project;
+        match key.scope.provider {
+            Provider::OpenCode => self
+                .opencode
+                .regenerate_title(project, &key.id)
+                .map_err(|e| e.to_string()),
+            Provider::Antigravity => self
+                .antigravity
+                .regenerate_title(project, &key.id)
+                .map_err(|e| e.to_string()),
+            Provider::Codex => self
+                .codex
+                .regenerate_title(project, &key.id)
+                .map_err(|e| e.to_string()),
+        }
+    }
+
+    pub(super) fn session_focus(
+        &self,
+        key: &SessionKey,
+        model: &str,
+        prompt: &str,
+    ) -> Result<String, String> {
+        let project = &key.scope.project;
+        match key.scope.provider {
+            Provider::OpenCode => self
+                .opencode
+                .generate_focus(project, &key.id, model, prompt)
+                .map_err(|e| e.to_string()),
+            Provider::Codex => crate::side_questions::run_codex_prompt(
+                &self.processes,
+                self.codex.side_command(project, &key.id)?,
+                std::path::Path::new(project),
+                &key.id,
+                prompt.into(),
+                Some(model.into()),
+            ),
+            Provider::Antigravity => self
+                .antigravity
+                .generate_focus(project, &key.id, model, prompt)
+                .map_err(|e| e.to_string()),
+        }
+    }
+
     pub(super) fn send_prompt(
         &self,
         key: &SessionKey,

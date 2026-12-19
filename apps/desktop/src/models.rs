@@ -59,6 +59,10 @@ impl Picker {
         matches!(&self.menu, Some(Menu::Models(Owner::Defaults(_), _)))
     }
 
+    pub fn is_open_for_focus(&self) -> bool {
+        matches!(&self.menu, Some(Menu::Models(Owner::Focus(_), _)))
+    }
+
     pub fn is_open_for_subagent(&self, scope: &Scope, agent: &str) -> bool {
         matches!(
             &self.menu,
@@ -122,7 +126,14 @@ pub fn open(s: &mut Workspace, settings: Option<Provider>) {
 }
 
 pub fn open_subagent(s: &mut Workspace, scope: Scope, agent: String) {
-    let owner = Owner::Subagent(scope, agent);
+    toggle_settings(s, Owner::Subagent(scope, agent));
+}
+
+pub fn open_focus(s: &mut Workspace, scope: Scope) {
+    toggle_settings(s, Owner::Focus(scope));
+}
+
+fn toggle_settings(s: &mut Workspace, owner: Owner) {
     if matches!(
         &live(s).models.menu,
         Some(Menu::Models(current, _)) if current == &owner
@@ -154,7 +165,8 @@ pub fn close(s: &mut Workspace) {
     l.models.query.focused = false;
     l.models.reveal = None;
     match l.models.menu.take() {
-        Some(Menu::Models(Owner::Defaults(_) | Owner::Subagent(..), _)) | None => {}
+        Some(Menu::Models(Owner::Defaults(_) | Owner::Focus(_) | Owner::Subagent(..), _))
+        | None => {}
         _ => l.focus(),
     }
 }

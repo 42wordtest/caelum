@@ -149,6 +149,36 @@ fn folded_groups_surface_hidden_activity_and_resume_the_selected_session() {
 }
 
 #[test]
+fn active_plan_fits_the_metadata_row_and_yields_to_queue_counts() {
+    let mut rt = design_runtime("session-feed-details", (800., 620.));
+    let task = "Verify narrow layouts on the checkout page before publishing the release";
+    rt.update(|s, _| {
+        s.sidebar.set_width(200.);
+        for index in [1, 4] {
+            live_mut(s).app.sessions[index]
+                .conversation
+                .tasks
+                .replace_steps(
+                    vec![(
+                        None,
+                        task.into(),
+                        caelum_core::application::TaskStepStatus::InProgress,
+                    )],
+                    1,
+                );
+        }
+    });
+    advance(&mut rt, 0.3);
+    let row = element(&rt, "live-session-4");
+    let progress = element(&rt, "session-focus-4");
+    assert_eq!(progress.label.as_deref(), Some(task));
+    assert!(progress.visible[2] > 20. && progress.visible[2] >= progress.rect[2] - 1.);
+    assert!(row.description.unwrap().contains(task));
+    assert!(!row_text(&rt, 1, "2 queued").text_cut);
+    assert!(rt.find("session-focus-1").is_none());
+}
+
+#[test]
 fn background_queue_counts_both_lanes_and_keeps_activity_on_the_indicator() {
     let mut rt = design_runtime("session-feed-details", (800., 620.));
     assert!(!row_text(&rt, 4, "Reading…").text_cut);

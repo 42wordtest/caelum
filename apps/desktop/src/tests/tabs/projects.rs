@@ -511,6 +511,53 @@ fn switching_to_a_question_does_not_leave_the_previous_sidebar_row_focused() {
 }
 
 #[test]
+fn tab_preview_shows_the_saved_outcome_and_next_step_without_opening_the_thread() {
+    use caelum_core::application::{Command, Event, Provider, Reply};
+    use serde_json::json;
+    let mut rt = design_runtime("thread-tabs", (800., 620.));
+    rt.update(|s, _| {
+        let app = &mut live_mut(s).app;
+        let scope = app.sessions[4].scope.clone();
+        app.set_focus_model(&scope, Some("local/mini".into()));
+        let answer = json!({
+            "assistantMessageID": "answer",
+            "text": "Updated the hero. The mobile layout still needs a review."
+        });
+        app.sessions[4]
+            .conversation
+            .apply(Provider::OpenCode, "session.text.ended", &answer);
+        app.apply(Event::OpenCode(caelum_protocol::OpenCodeEvent {
+            project_path: scope.project,
+            event_type: "session.execution.succeeded".into(),
+            id: None,
+            created: None,
+            location: None,
+            data: json!({"sessionID": "fixture-4"}),
+        }));
+        let request = app
+            .commands()
+            .into_iter()
+            .find(|(_, c)| matches!(c, Command::SessionFocus(..)))
+            .unwrap()
+            .0;
+        let label = json!({"progress":"Hero updated","next":"Review mobile layout"});
+        app.apply(Event::Completed(
+            request,
+            Ok(Reply::Generated(label.to_string())),
+        ));
+    });
+    let (x, y) = rt.find("t-local-4").unwrap();
+    rt.pointer_move(x, y);
+    advance(&mut rt, 0.6);
+    let text = preview_text(&rt);
+    assert!(
+        text.contains("Hero updated") && text.contains("Next: Review mobile layout"),
+        "{text}"
+    );
+    assert_eq!(live(&rt.state).app.selected, Some(0));
+}
+
+#[test]
 fn keyboard_input_dismisses_the_preview_until_the_pointer_moves_to_another_tab() {
     let mut rt = design_runtime("thread-tabs", (1512., 950.));
     let (x, y) = rt.find("t-local-4").unwrap();

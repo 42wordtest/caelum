@@ -22,6 +22,7 @@ pub(super) struct Automatic {
 struct Update {
     request: u64,
     owner: SessionKey,
+    title: Option<String>,
 }
 
 pub(super) enum TitleState {
@@ -116,8 +117,18 @@ impl TitleState {
 
 impl Workspace {
     pub(super) fn refresh_title(&mut self, index: usize) {
-        let session = &mut self.sessions[index];
-        if !session.title_state.due(session.scope.provider)
+        let session = &self.sessions[index];
+        if self.focus_model(&session.scope).is_none()
+            && session.title_state.due(session.scope.provider)
+        {
+            self.update_title(index, None);
+        }
+    }
+
+    pub(super) fn update_title(&mut self, index: usize, title: Option<String>) {
+        let session = &self.sessions[index];
+        if session.title_state.manual()
+            || title.as_ref() == Some(&session.title)
             || session.archived()
             || session.archiving()
             || session.forgotten()
@@ -137,20 +148,22 @@ impl Workspace {
             return;
         }
 
-        let request = self.request(
-            Command::RegenerateTitle(key.clone()),
-            Pending::RegenerateTitle(index),
-        );
+        let command = match &title {
+            Some(title) => Command::Rename(key.clone(), title.clone()),
+            None => Command::RegenerateTitle(key.clone()),
+        };
+        let request = self.request(command, Pending::RegenerateTitle(index));
         if let TitleState::Automatic(state) = &mut self.sessions[index].title_state {
             state.turns = 0;
             state.phase = RefreshPhase::Updating(Update {
                 request,
                 owner: key,
+                title,
             });
         }
     }
 
-    pub(super) fn finish_title_update(&mut self, index: usize, request: u64) {
+    pub(super) fn finish_title_update(&mut self, index: usize, request: u64, success: bool) {
         let session = &mut self.sessions[index];
         let key = session.key();
         let TitleState::Automatic(state) = &mut session.title_state else {
@@ -163,6 +176,10 @@ impl Workspace {
                 unreachable!();
             };
             if key.as_ref() == Some(&update.owner) {
+                if let Some(title) = update.title.filter(|_| success) {
+                    session.title = title;
+                    session.title_state.note_live_rename(self.next_request);
+                }
                 self.refresh_title(index);
             }
         }

@@ -287,7 +287,7 @@ impl Workspace {
         });
         let mut completed = Vec::new();
         let mut shells_completed = Vec::new();
-        let mut titles_completed = Vec::new();
+        let mut focus_updates = Vec::new();
         let mut records = Vec::new();
         for (index, session) in self.sessions.iter_mut().enumerate() {
             if session.forgotten()
@@ -302,6 +302,7 @@ impl Workspace {
                 if session.remote_id.is_none() {
                     continue;
                 }
+                session.focus.cancel_live();
                 session.usage = Default::default();
                 session.question_wait = None;
                 session.interrupt_side_question("Provider disconnected.");
@@ -390,6 +391,12 @@ impl Workspace {
                     agent,
                     crate::application::conversation::provider_started_at(data),
                 );
+                // Retries may report another start for the same running turn.
+                if !was_working {
+                    session.focus.cancel_live();
+                }
+                session.focus.saved = None;
+                focus_updates.push((index, false));
             }
             session.conversation.apply(provider, method, data);
             if matches!(method, "thread/tokenUsage/updated" | "usage_update") {
@@ -466,17 +473,23 @@ impl Workspace {
                     ));
             if turn_succeeded {
                 session.title_state.completed_turn();
-                titles_completed.push(index);
-            } else if !awaiting_question
-                && matches!(
-                    method,
-                    "session.execution.failed"
-                        | "session.execution.interrupted"
-                        | "turn/completed"
-                        | "antigravity/turnCompleted"
-                )
+                focus_updates.push((index, true));
+            } else if matches!(
+                method,
+                "session.execution.failed"
+                    | "session.execution.interrupted"
+                    | "turn/completed"
+                    | "antigravity/turnCompleted"
+            ) {
+                session.focus.cancel_live();
+                if !awaiting_question {
+                    session.pause_queue();
+                }
+            } else if method == "session.text.ended"
+                || (method == "item/completed" && data["item"]["type"] == "agentMessage")
+                || (provider == Provider::Antigravity && method == "tool_call")
             {
-                session.pause_queue();
+                focus_updates.push((index, false));
             }
             session.unread |= activity != session.conversation.activity;
             if was_working && !session.working() && session.loaded() && !awaiting_question {
@@ -552,8 +565,12 @@ impl Workspace {
             self.refresh(index);
             self.discover_session_pull_requests(index);
         }
-        for index in titles_completed {
-            self.refresh_title(index);
+        for (index, finished) in focus_updates {
+            if finished && self.focus_model(&self.sessions[index].scope).is_none() {
+                self.refresh_title(index);
+            } else {
+                self.refresh_focus(index, finished);
+            }
         }
         for index in shells_completed {
             if self.preferences.background_shells

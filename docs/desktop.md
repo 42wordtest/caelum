@@ -111,7 +111,7 @@ or a dot for unread replies, in that order. Hover over the heading for a
 breakdown. The number on the right counts all sessions in the group.
 Search includes sessions under folded headings.
 
-**⌘F** searches session titles, projects, providers, branches
+**⌘F** searches session titles, progress, next steps, projects, providers, branches
 and worktrees within the feed; **⌘K** opens the command palette. Closed
 projects and archived sessions stay out of the active feed. Recent activity is
 saved, and streaming tokens or selecting a session do not change its recency.
@@ -119,10 +119,23 @@ Active sessions follow the checkout’s current Git branch, including external
 switches; archived sessions keep their recorded branch.
 
 The [line below the title](design/previews/rune-dark-session-feed-details-small.png)
-shows what a session is doing, such as **Reading…** or **Editing…**. After you
+shows the active plan step when available, or activity such as **Reading…** or **Editing…**. After you
 switch away, **Draft** marks unsent text or attachments, and **2 queued** counts
 follow-ups. A dot marks unread replies. Hover over the session title for the
 provider, selected model and activity, or a PR number for its title and branch.
+
+For more specific labels, open **Settings → Providers**, choose the provider and
+select a model under **Session titles and progress**. Caelum asks that model for
+a short title when the goal changes, a progress line, and a next step if one
+was mentioned. Hover over a session title or tab to catch up. The last successful
+outcome is saved, so reopening a session costs nothing. `/rename` keeps your
+chosen title while progress continues to update.
+
+Choosing a model enables additional calls that may incur usage charges. Caelum
+sends excerpts of recent user and assistant messages, excluding tool output and
+attachments, at turn start, on updates at most once a minute, and on success.
+The conversation model stays separate. Native remote checkouts have their own
+settings. Choose **Provider titles** (the default) to turn off these extra calls.
 
 Sessions started with **Fix in child session** show [**Child of** and the parent
 title](design/previews/rune-dark-session-feed-child-small.png). When a child
@@ -171,7 +184,10 @@ last order on restart. A ring means work is running, a solid dot marks an
 unread reply and an amber dot means the agent needs your input.
 
 Press **⌘1–9** (**Ctrl+1–9** on Linux) to select a tab by position. **Ctrl+Tab**
-switches back to the previous open tab. **⇧⌘J** (**Ctrl+Shift+J** on Linux)
+switches back to the previous open tab. Hold **Ctrl** after pressing **Tab**
+to preview recent tabs without opening them. Press **Tab** or **Shift+Tab** to
+cycle, release **Ctrl** to switch, or press **Escape** to cancel.
+**⇧⌘J** (**Ctrl+Shift+J** on Linux)
 jumps to the next question or approval across projects.
 
 Pause over a tab to [preview its latest reply or activity](design/previews/rune-light-thread-preview-small.png)

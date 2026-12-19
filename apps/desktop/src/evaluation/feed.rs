@@ -334,6 +334,14 @@ pub(super) fn scene(state: &mut Workspace, name: &str) -> bool {
             false,
         ));
         l.app.sessions[6].conversation.set_working(true);
+        l.app.sessions[6].conversation.tasks.replace_steps(
+            vec![(
+                None,
+                "Checking chart contrast in dark mode".into(),
+                caelum_core::application::TaskStepStatus::InProgress,
+            )],
+            NOW,
+        );
     }
     l.app.select(0);
     l.sync_editors();

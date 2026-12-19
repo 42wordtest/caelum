@@ -75,6 +75,7 @@ fn save_as_default_on_a_vm_keeps_its_model_effort_and_favorites_off_the_laptop_a
         app.sessions[slot].options.permissions = Some(CodexPermissions::FullAccess);
         app.options_changed(slot);
         app.toggle_favorite_model(&scope, "on-vm");
+        app.set_focus_model(&scope, Some("vm-mini".into()));
     });
     let preferences = live(&rt.state).app.preferences.clone();
     click(&mut rt, "model-trigger");
@@ -100,6 +101,9 @@ fn save_as_default_on_a_vm_keeps_its_model_effort_and_favorites_off_the_laptop_a
     assert_eq!(app.sessions[other].options, Options::default());
     assert!(app.favorite_models(&app.sessions[other].scope).is_none());
     assert_eq!(app.favorite_models(&scope).unwrap(), ["on-vm"]);
+    assert_eq!(app.focus_model(&app.sessions[fresh].scope), Some("vm-mini"));
+    assert!(app.focus_model(&app.sessions[other].scope).is_none());
+    assert!(app.preferences.focus_models.is_empty());
     assert!(app.commands().iter().all(|(_, c)| !matches!(
         c,
         Command::Send(..) | Command::Start(..) | Command::Enqueue(..)

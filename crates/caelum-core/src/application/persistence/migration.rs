@@ -148,6 +148,7 @@ pub(super) fn saved(scope: Scope, remote_id: Option<String>) -> SavedSession {
         title: "Restored session".into(),
         title_refresh_turns: 0,
         manual_title: false,
+        brief: None,
         options: Options::default(),
         draft: String::new(),
         attachments: vec![],

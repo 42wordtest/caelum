@@ -10,6 +10,7 @@ pub(super) enum Owner {
     Home(Scope, u64),
     Session(usize, Scope),
     Defaults(Scope),
+    Focus(Scope),
     Subagent(Scope, String),
     Boat {
         checkout: String,
@@ -48,7 +49,7 @@ impl Owner {
 
     pub(super) fn active(&self, l: &Live) -> bool {
         match self {
-            Self::Defaults(scope) | Self::Subagent(scope, _) => {
+            Self::Defaults(scope) | Self::Focus(scope) | Self::Subagent(scope, _) => {
                 l.panels.overlay() == Some(Screen::Settings)
                     && crate::settings::provider_project(l).as_ref() == Some(&scope.project)
             }
@@ -65,15 +66,17 @@ impl Owner {
                 .get(*i)
                 .is_some_and(|s| !s.archived() && !s.forgotten() && !s.archiving()),
             Self::Boat { checkout, .. } => l.app.can_switch_vm_thread(checkout),
-            Self::Defaults(_) | Self::Subagent(..) => true,
+            Self::Defaults(_) | Self::Focus(_) | Self::Subagent(..) => true,
         }
     }
 
     pub(super) fn source(&self) -> Source {
         match self {
-            Self::Home(s, _) | Self::Session(_, s) | Self::Defaults(s) | Self::Subagent(s, _) => {
-                Source::Native(s.clone())
-            }
+            Self::Home(s, _)
+            | Self::Session(_, s)
+            | Self::Defaults(s)
+            | Self::Focus(s)
+            | Self::Subagent(s, _) => Source::Native(s.clone()),
             Self::Boat {
                 checkout, provider, ..
             } => Source::Boat(checkout.clone(), *provider),
@@ -92,7 +95,7 @@ impl Owner {
                 .iter()
                 .map(|&p| Source::Boat(checkout.clone(), p))
                 .collect(),
-            Self::Defaults(_) | Self::Subagent(..) => vec![],
+            Self::Defaults(_) | Self::Focus(_) | Self::Subagent(..) => vec![],
         }
     }
 
@@ -110,7 +113,7 @@ impl Owner {
             || (self.tabs(l).contains(source)
                 && match self {
                     Self::Session(i, _) => l.app.can_switch_provider(*i),
-                    Self::Defaults(_) | Self::Subagent(..) => false,
+                    Self::Defaults(_) | Self::Focus(_) | Self::Subagent(..) => false,
                     _ => true,
                 })
     }
@@ -120,6 +123,10 @@ impl Owner {
             Self::Home(..) => l.app.home_options(),
             Self::Session(i, _) => l.app.sessions[*i].options.clone(),
             Self::Defaults(scope) => l.app.provider_options(scope).cloned().unwrap_or_default(),
+            Self::Focus(scope) => Options {
+                model: l.app.focus_model(scope).map(str::to_owned),
+                ..Default::default()
+            },
             Self::Subagent(scope, agent) => l
                 .app
                 .choices
@@ -193,6 +200,7 @@ impl Owner {
             Self::Home(..) => "home-model-trigger".into(),
             Self::Session(..) => "model-trigger".into(),
             Self::Defaults(_) => "settings-model-trigger".into(),
+            Self::Focus(_) => "settings-focus-model-trigger".into(),
             Self::Subagent(_, agent) => format!("settings-subagent-{agent}-trigger"),
             Self::Boat { .. } => "vm-model-trigger".into(),
         }
@@ -211,7 +219,7 @@ impl Owner {
             Self::Home(..) => "home-draft".into(),
             Self::Session(i, _) => format!("live-draft-{i}"),
             Self::Boat { thread, .. } => format!("remote-draft-{thread}"),
-            Self::Defaults(_) | Self::Subagent(..) => self.model_trigger(),
+            Self::Defaults(_) | Self::Focus(_) | Self::Subagent(..) => self.model_trigger(),
         }
     }
 
@@ -257,6 +265,11 @@ impl Owner {
                 l.app.set_vm_model(checkout, thread, *p, model.as_deref());
             }
             (_, Source::Native(scope)) if scope.provider_available() => {
+                if matches!(self, Self::Focus(_)) {
+                    l.app.set_focus_model(scope, model);
+                    l.schedule();
+                    return;
+                }
                 let model = model.or_else(|| {
                     matches!(self, Self::Session(..))
                         .then(|| source.default_model(&l.app).map(str::to_owned))
