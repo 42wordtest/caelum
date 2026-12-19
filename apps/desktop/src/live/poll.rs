@@ -181,7 +181,9 @@ impl Live {
             } else {
                 self.review_refresh = None;
             }
+            let mut recorded = false;
             for (id, command) in self.app.commands() {
+                recorded |= matches!(command, caelum_core::application::Command::RecordUsage(_));
                 if let caelum_core::application::Command::Notify(notification) = command {
                     if let Err(error) = self.notifications.send(id, notification) {
                         eprintln!("Notification: {error}");
@@ -198,6 +200,7 @@ impl Live {
                     changed = true;
                 }
             }
+            changed |= self.poll_spend(recorded);
         }
         self.sync_editors();
         self.forms.sync(&self.app.questions);
