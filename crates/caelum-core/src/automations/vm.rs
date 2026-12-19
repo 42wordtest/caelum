@@ -32,6 +32,14 @@ struct Turn {
     session_id: String,
 }
 
+struct Request<'a> {
+    prompt: &'a str,
+    policy: Policy,
+    provider: AutomationProvider,
+    model: Option<&'a str>,
+    effort: Option<&'a str>,
+}
+
 struct Failure {
     message: String,
     session_id: Option<String>,
@@ -72,28 +80,48 @@ pub(super) fn execute(
         }
     };
 
-    let result = run(
-        project,
+    execute_with(
+        artifact,
+        run_id,
         prompt,
         policy,
-        base_oid,
-        repository,
-        pull_request,
         provider,
         model,
         effort,
-        &artifact,
-    );
-    save_outcome(&artifact, run_id, provider, prompt, result)
+        |request, artifact| {
+            run(
+                project,
+                base_oid,
+                repository,
+                pull_request,
+                request,
+                artifact,
+            )
+        },
+    )
 }
 
-fn save_outcome(
-    artifact: &artifact::Artifact,
+#[allow(clippy::too_many_arguments)]
+fn execute_with(
+    artifact: artifact::Artifact,
     run_id: &str,
-    provider: AutomationProvider,
     prompt: &str,
-    result: Result<(Turn, artifact::Summary), Failure>,
+    policy: Policy,
+    provider: AutomationProvider,
+    model: Option<&str>,
+    effort: Option<&str>,
+    run: impl FnOnce(Request<'_>, &artifact::Artifact) -> Result<(Turn, artifact::Summary), Failure>,
 ) -> Outcome {
+    let result = run(
+        Request {
+            prompt,
+            policy,
+            provider,
+            model,
+            effort,
+        },
+        &artifact,
+    );
     let (status, message, session_id, root, summary) = match &result {
         Ok((turn, summary)) => (
             "succeeded",
@@ -111,7 +139,7 @@ fn save_outcome(
         ),
     };
     let saved = artifact::write_session(
-        artifact,
+        &artifact,
         &artifact::Session {
             run_id,
             provider,
@@ -180,19 +208,21 @@ fn failed(message: impl Into<String>) -> Outcome {
     }
 }
 
-#[allow(clippy::too_many_arguments)]
 fn run(
     project: &Path,
-    prompt: &str,
-    policy: Policy,
     base_oid: Option<&str>,
     repository: Option<&str>,
     pull_request: Option<u64>,
-    provider: AutomationProvider,
-    model: Option<&str>,
-    effort: Option<&str>,
+    request: Request<'_>,
     artifact: &artifact::Artifact,
 ) -> Result<(Turn, artifact::Summary), Failure> {
+    let Request {
+        prompt,
+        policy,
+        provider,
+        model,
+        effort,
+    } = request;
     let mut checkout =
         provision::Checkout::new(project, base_oid, repository, pull_request).map_err(setup)?;
     let mut vm = provision::Vm::create(&mut checkout).map_err(setup)?;
@@ -226,36 +256,29 @@ fn run(
             )
         }
     };
-    let captured = artifact::capture(
-        &|script, timeout, limit| session.exec_unrecorded(script, timeout, limit),
-        &root,
-        &checkout.pin,
-        artifact,
-        policy,
-    );
-    finish(turn, captured, root, || vm.cleanup())
+    let (verified, captured) = artifact::inspect(session, &root, &checkout.pin, artifact, policy);
+    finish(turn, verified, captured, root, || vm.cleanup())
 }
 
 fn finish(
     turn: Result<Turn, String>,
-    captured: Result<artifact::Capture, String>,
+    verified: Result<(), String>,
+    captured: Result<artifact::Summary, String>,
     root: String,
     cleanup: impl FnOnce() -> Result<(), String>,
 ) -> Result<(Turn, artifact::Summary), Failure> {
     let (turn, captured, cleanup) = match (turn, captured, cleanup()) {
-        (Ok(turn), Ok(capture), Ok(())) if capture.violation.is_none() => {
-            return Ok((turn, capture.summary));
+        (Ok(turn), Ok(summary), Ok(())) if verified.is_ok() => {
+            return Ok((turn, summary));
         }
         failure => failure,
     };
     // Keep failures ahead of potentially long provider output and diff statistics
     // so the bounded Inbox detail retains both the reason and cleanup diagnostics.
     let mut messages = Vec::new();
+    messages.extend(verified.err());
     let summary = match captured {
-        Ok(capture) => {
-            messages.extend(capture.violation);
-            Some(capture.summary)
-        }
+        Ok(summary) => Some(summary),
         Err(error) => {
             messages.push(format!("The local artifact could not be saved: {error}"));
             None

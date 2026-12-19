@@ -1,7 +1,9 @@
 //! Bounded diff, transcript and session artifacts captured before the VM is deleted.
+mod read_only;
+
 use super::quote;
 
-use super::super::super::remote::native::AutomationOutput;
+use super::super::super::remote::native::{AutomationOutput, AutomationSession};
 use super::super::{AutomationProvider, Policy};
 use std::{
     fs,
@@ -29,13 +31,6 @@ pub(super) struct Summary {
     pub detail: String,
     pub patch: Option<PathBuf>,
 }
-
-pub(super) struct Capture {
-    pub summary: Summary,
-    pub violation: Option<String>,
-}
-
-type Exec<'a> = dyn Fn(&str, Duration, usize) -> Result<AutomationOutput, String> + 'a;
 
 pub(super) struct Session<'a> {
     pub run_id: &'a str,
@@ -85,85 +80,75 @@ impl Artifact {
     }
 }
 
-pub(super) fn capture(
-    exec: &Exec<'_>,
+pub(super) trait Checkout {
+    fn exec_unrecorded(
+        &self,
+        script: &str,
+        timeout: Duration,
+        limit: usize,
+    ) -> Result<AutomationOutput, String>;
+}
+
+impl Checkout for AutomationSession {
+    fn exec_unrecorded(
+        &self,
+        script: &str,
+        timeout: Duration,
+        limit: usize,
+    ) -> Result<AutomationOutput, String> {
+        self.exec_unrecorded(script, timeout, limit)
+    }
+}
+
+pub(super) fn inspect(
+    session: &impl Checkout,
+    root: &str,
+    pin: &str,
+    artifact: &Artifact,
+    policy: Policy,
+) -> (Result<(), String>, Result<Summary, String>) {
+    // Capture evidence even if the checkout violates the policy, and keep the
+    // policy failure even if the subsequent diff transfer fails.
+    let verified = read_only::verify(session, root, pin, policy);
+    let captured = capture(session, root, pin, artifact, policy);
+    (verified, captured)
+}
+
+fn capture(
+    session: &impl Checkout,
     root: &str,
     base_oid: &str,
     artifact: &Artifact,
     policy: Policy,
-) -> Result<Capture, String> {
+) -> Result<Summary, String> {
     if !valid_oid(base_oid) {
         return Err("The automation checkout is not pinned to a valid commit.".into());
     }
-    // Inspect the original index before staging intent-to-add entries for the patch.
-    let ignored = match policy {
-        Policy::ReadOnly => "--ignored=matching",
-        Policy::WorktreeWrite => "",
-    };
     let status_script = format!(
-        "set -eu\ncd -P {root}\ntest \"$PWD\" = {root}\ngit rev-parse --verify HEAD\ngit -c color.ui=false status --porcelain=v2 -z --untracked-files=all --no-renames {ignored}",
-        root = quote(root)
+        "cd -P {} && test \"$PWD\" = {} && git -c color.ui=false status --porcelain=v2 -z --untracked-files=all --no-renames",
+        quote(root),
+        quote(root)
     );
-    let status = exec(&status_script, Duration::from_secs(60), MAX_STATUS_BYTES)?;
+    let status =
+        session.exec_unrecorded(&status_script, Duration::from_secs(60), MAX_STATUS_BYTES)?;
     if status.code != 0 {
         return Err("Could not read the automation VM checkout status.".into());
     }
-    let mut output = status.stdout.splitn(2, |byte| *byte == b'\n');
-    let head = output
-        .next()
-        .and_then(|line| std::str::from_utf8(line).ok())
-        .filter(|oid| valid_oid(oid))
-        .ok_or("Could not verify the automation VM checkout commit.")?;
-    let paths = output
-        .next()
-        .ok_or("Missing automation VM checkout status.")?;
-    let files = paths
+    let files = status
+        .stdout
         .split(|byte| *byte == 0)
         .filter(|entry| !entry.is_empty())
         .count();
-    let mut reasons = Vec::new();
-    if policy == Policy::ReadOnly {
-        if !head.eq_ignore_ascii_case(base_oid) {
-            reasons.push(format!("HEAD from {base_oid} to {head}"));
-        }
-        if files > 0 {
-            reasons.push(format!(
-                "{files} checkout path(s): {}",
-                changed_paths(paths)
-            ));
-        }
-    }
-    let violation = (!reasons.is_empty())
-        .then(|| format!("The read-only automation changed {}", reasons.join("; ")));
-    let summary = capture_diff(exec, root, base_oid, artifact, files)
-        .and_then(|summary| {
-            let text = match &violation {
-                Some(reason) => format!("{reason}\n{}", summary.detail),
-                None => summary.detail.clone(),
-            };
-            write_private(&artifact.directory.join(SUMMARY_FILE), text.as_bytes())?;
-            Ok(summary)
-        })
-        .map_err(|error| match &violation {
-            Some(reason) => format!("{reason}\n\n{error}"),
-            None => error,
-        })?;
-    Ok(Capture { summary, violation })
-}
+    let violation = (files > 0 && matches!(policy, Policy::ReadOnly))
+        .then(|| changed_paths(&status.stdout))
+        .map(|names| format!("The read-only automation changed {files} checkout path(s): {names}"));
 
-fn capture_diff(
-    exec: &Exec<'_>,
-    root: &str,
-    base_oid: &str,
-    artifact: &Artifact,
-    files: usize,
-) -> Result<Summary, String> {
     let stage_script = format!(
         "set -eu\ncd -P {root}\ntest \"$PWD\" = {root}\nstage=$(mktemp -d /tmp/caelum-artifact.XXXXXX)\nprintf '%s\\n' \"$stage\"\ngit -c core.hooksPath=/dev/null add -N -A --\ngit -c color.ui=false -c core.quotepath=false -c core.hooksPath=/dev/null diff --no-ext-diff --no-textconv --binary {base} -- > \"$stage/changes.patch\"\ngit -c color.ui=false -c core.quotepath=false -c core.hooksPath=/dev/null diff --numstat {base} -- > \"$stage/numstat\"\ngit -c color.ui=false -c core.quotepath=false -c core.hooksPath=/dev/null diff --stat {base} -- > \"$stage/stat\"\nwc -c < \"$stage/changes.patch\"\n",
         root = quote(root),
         base = quote(base_oid)
     );
-    let staged = exec(&stage_script, Duration::from_secs(90), MAX_TEXT_BYTES)?;
+    let staged = session.exec_unrecorded(&stage_script, Duration::from_secs(90), MAX_TEXT_BYTES)?;
     if staged.code != 0 {
         return Err("Could not prepare the automation diff on the VM.".into());
     }
@@ -191,7 +176,7 @@ fn capture_diff(
         .ok_or("The automation VM returned an invalid diff size.")?;
     let truncated = size > MAX_PATCH_BYTES;
     let read = if truncated {
-        exec(
+        session.exec_unrecorded(
             &format!(
                 "head -c {MAX_PATCH_BYTES} -- {}",
                 quote(&format!("{stage}/changes.patch"))
@@ -200,7 +185,7 @@ fn capture_diff(
             MAX_PATCH_BYTES + 1024,
         )?
     } else {
-        exec(
+        session.exec_unrecorded(
             &format!("cat -- {}", quote(&format!("{stage}/changes.patch"))),
             Duration::from_secs(60),
             MAX_PATCH_BYTES + 1024,
@@ -209,12 +194,12 @@ fn capture_diff(
     if read.code != 0 {
         return Err("Could not read the automation diff from the VM.".into());
     }
-    let stat = exec(
+    let stat = session.exec_unrecorded(
         &format!("cat -- {}", quote(&format!("{stage}/stat"))),
         Duration::from_secs(30),
         MAX_TEXT_BYTES,
     )?;
-    let numstat = exec(
+    let numstat = session.exec_unrecorded(
         &format!("cat -- {}", quote(&format!("{stage}/numstat"))),
         Duration::from_secs(30),
         MAX_TEXT_BYTES,
@@ -230,7 +215,7 @@ fn capture_diff(
         detail.push('\n');
     }
     detail.push_str(&format!(
-        "{files} uncommitted path(s), +{additions} -{deletions}{}",
+        "{files} changed file(s), +{additions} -{deletions}{}",
         if truncated {
             format!(
                 "; patch exceeds {} MiB and was not stored",
@@ -240,7 +225,12 @@ fn capture_diff(
             String::new()
         }
     ));
-    let _ = exec(
+    if let Some(violation) = &violation {
+        detail.push('\n');
+        detail.push_str(violation);
+    }
+    write_private(&artifact.directory.join(SUMMARY_FILE), detail.as_bytes())?;
+    let _ = session.exec_unrecorded(
         &format!("rm -rf -- {}", quote(stage)),
         Duration::from_secs(20),
         1024,

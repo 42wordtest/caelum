@@ -8,6 +8,21 @@ use crate::automations::{
 use crate::remote::native::AutomationOutput;
 use std::{fs, process::Command};
 
+struct LocalCheckout<'a>(&'a Path);
+
+impl artifact::Checkout for LocalCheckout<'_> {
+    fn exec_unrecorded(
+        &self,
+        script: &str,
+        _: Duration,
+        limit: usize,
+    ) -> Result<AutomationOutput, String> {
+        let output = shell(self.0, script);
+        assert!(output.stdout.len() <= limit);
+        Ok(output)
+    }
+}
+
 // Run the VM's capture scripts against a disposable checkout instead of SSH.
 fn shell(directory: &Path, script: &str) -> AutomationOutput {
     let output = Command::new("sh")
@@ -69,19 +84,26 @@ fn simulate(policy: Policy, change: &str, cleanup: Result<(), String>) -> (Strin
         message: "Review complete.".into(),
         session_id: "session-1".into(),
     };
-    let captured = artifact::capture(
-        &|script, _, _| Ok(shell(&root, script)),
-        root.to_str().unwrap(),
-        pin.trim(),
-        &artifact,
+    let outcome = execute_with(
+        artifact,
+        &run.id,
+        &run.prompt,
         run.policy,
+        run.provider,
+        None,
+        None,
+        |request, artifact| {
+            let session = LocalCheckout(&root);
+            let path = root.to_str().unwrap();
+            let (verified, captured) =
+                artifact::inspect(&session, path, pin.trim(), artifact, request.policy);
+            finish(Ok(turn), verified, captured, path.into(), || {
+                checkout.close().unwrap();
+                cleanup
+            })
+        },
     );
-    let result = finish(Ok(turn), captured, root.display().to_string(), || {
-        checkout.close().unwrap();
-        cleanup
-    });
     assert!(!root.exists());
-    let outcome = save_outcome(&artifact, &run.id, run.provider, &run.prompt, result);
     let status = if outcome.result.is_ok() {
         "succeeded"
     } else {
@@ -113,9 +135,11 @@ fn simulate(policy: Policy, change: &str, cleanup: Result<(), String>) -> (Strin
     assert!(session.contains(&format!("- Status: {status}\n")));
     assert!(session.contains("session-1"));
     assert!(session.contains("Review complete."));
-    assert!(session.contains("[changes.patch]"));
     assert!(saved.transcript.is_some());
-    let patch = fs::read_to_string(saved.patch.unwrap()).unwrap();
+    let patch = saved
+        .patch
+        .map(|path| fs::read_to_string(path).unwrap())
+        .unwrap_or_default();
     (inbox.detail, session, patch)
 }
 
@@ -132,6 +156,7 @@ fn successful_turn_fails_in_session_and_reopened_inbox_for_each_checkout_change(
     ] {
         let (detail, session, patch) = simulate(Policy::ReadOnly, change, Ok(()));
         assert!(session.contains("- Status: failed"), "{change}: {session}");
+        assert!(session.contains("[changes.patch]"));
         for text in [&detail, &session] {
             assert!(text.contains("read-only automation changed"), "{text}");
             assert!(text.contains(evidence), "{text}");
