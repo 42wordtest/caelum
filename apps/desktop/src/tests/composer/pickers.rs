@@ -33,8 +33,8 @@ fn effort_labels_fit_and_line_up_with_their_slider_stops() {
         rt.pointer_down(center, y);
         rt.pointer_up(center, y);
         advance(&mut rt, 0.1);
-        let (planet, _) = rt.find("orbit-planet").unwrap();
-        assert!((center - planet).abs() <= 1., "{id}: {center} vs {planet}");
+        let (thumb, _) = rt.find("orbit-thumb").unwrap();
+        assert!((center - thumb).abs() <= 1., "{id}: {center} vs {thumb}");
         assert_eq!(
             live(&rt.state).app.sessions[0].options.effort.as_deref(),
             Some(id)

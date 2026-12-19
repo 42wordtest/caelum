@@ -1,6 +1,6 @@
 use super::{Position, Stop, TRACK_HEIGHT, slider_controls};
 use crate::{Workspace, theme::palette_ink};
-use rune::{Color, El, Icon, LineCap, Path, Shape, ShapeGradient, canvas, col, el, icon, row};
+use rune::{Color, El, Icon, Shape, canvas, col, el, icon, row};
 use rune_kit::Kit;
 
 pub(crate) fn orbit_slider(
@@ -26,7 +26,7 @@ pub(crate) fn orbit_slider(
         on_select,
         k,
     );
-    // Keep both ends centered over their labels, including the planet's rings.
+    // Center the end stops over their labels with a full-height hit area.
     let inset = (label_width - TRACK_HEIGHT) / 2.;
     col()
         .w_full()
@@ -108,38 +108,4 @@ impl Orbit {
             }))
             .a11y_hidden()
     }
-}
-
-pub(super) fn planet(x: f32, color: Color, k: &Kit) -> El {
-    let ring = color.mix(k.c.text_base, 0.45);
-    let front = Path::from_svg("M1 17C2.7 21 24.7 11 23 7");
-    // Draw the far arc behind the sphere and separate the near arc with a fine gap.
-    let planet = Shape::new()
-        .view_box(24., 24.)
-        .rounded_rect([4., 4., 16., 16.], 8., k.c.layer_01)
-        .stroke_svg("M1 17C-0.7 13 21.3 3 23 7", 1.4, LineCap::Round, ring)
-        .fill_svg_gradient(
-            "M5 12a7 7 0 1 0 14 0a7 7 0 1 0 -14 0Z",
-            ShapeGradient::radial(
-                [9., 8.],
-                12.,
-                [
-                    (0., color.mix(Color::WHITE, 0.55)),
-                    (0.55, color),
-                    (1., color.mix(Color::BLACK, 0.68)),
-                ],
-            ),
-        )
-        .stroke_path(&front, 3., LineCap::Butt, k.c.layer_01)
-        .stroke_path(&front, 1.5, LineCap::Round, ring);
-    canvas(planet)
-        .key("orbit-planet")
-        .absolute(x, 0.)
-        .size(TRACK_HEIGHT, TRACK_HEIGHT)
-        .radial_gradient(
-            [0.5, 0.5],
-            12.,
-            [(0.5, k.alpha(color, 0.45)), (1., Color::TRANSPARENT)],
-        )
-        .a11y_hidden()
 }

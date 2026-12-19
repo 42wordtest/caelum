@@ -75,15 +75,15 @@ fn slider_controls(
     let max_index = count.saturating_sub(1).max(1);
     let progress = selected.unwrap_or(0) as f32 / max_index as f32;
     let track_width = rune::memo::window_layout(track_key).map_or(320.0, |r| r[2].max(64.0));
-    let (thumb, rail_height) = match orbit {
+    let (hit_size, rail_height) = match orbit {
         Some(_) => (TRACK_HEIGHT, 2.),
         None => (THUMB, 4.),
     };
-    let inset = thumb / 2.0;
-    let usable = (track_width - thumb).max(1.0);
-    let thumb_x = progress * usable;
+    let inset = hit_size / 2.0;
+    let usable = (track_width - hit_size).max(1.0);
+    let filled = progress * usable;
     let selected_color = orbit.map_or(k.c.text_base, |style| style.color_at(progress));
-    let active = track_part(inset, thumb_x, rail_height);
+    let active = track_part(inset, filled, rail_height);
 
     let mut track = el()
         .key(track_key)
@@ -119,13 +119,19 @@ fn slider_controls(
     let drag_select = on_select.clone();
     track = track
         .children(selected.map(|_| {
+            let thumb = track_part(filled + (hit_size - THUMB) / 2., THUMB, THUMB);
             if orbit.is_some() {
-                orbit::planet(thumb_x, selected_color, k)
+                thumb
+                    .key("orbit-thumb")
+                    .fill(selected_color)
+                    .border(2., k.c.layer_01)
+                    .shadow(0., 6., k.alpha(selected_color, 0.45))
             } else {
-                track_part(thumb_x, thumb, thumb)
-                    .fill(k.c.layer_01)
-                    .border(2., k.c.text_accent)
-                    .shadow(0., 2., k.alpha(Color::BLACK, 0.25))
+                thumb.fill(k.c.layer_01).border(2., k.c.text_accent).shadow(
+                    0.,
+                    2.,
+                    k.alpha(Color::BLACK, 0.25),
+                )
             }
         }))
         .on_drag(
@@ -138,7 +144,7 @@ fn slider_controls(
                         };
                     }
                     tx.instant();
-                    let next = (((d.x - inset) / (d.w - thumb).max(1.)).clamp(0., 1.)
+                    let next = (((d.x - inset) / (d.w - hit_size).max(1.)).clamp(0., 1.)
                         * count.saturating_sub(1) as f32)
                         .round() as usize;
                     drag_select(s, Some(next));
