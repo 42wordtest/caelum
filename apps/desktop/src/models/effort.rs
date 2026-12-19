@@ -3,9 +3,10 @@ use crate::{
     Workspace,
     live::{Live, live, live_mut},
     select::choice_label,
+    theme::palette_ink,
     ui::{
         self,
-        slider::{Position, Stop, stepped_slider_compact},
+        slider::{CompactStyle, Position, Stop, stepped_slider_compact},
     },
 };
 use caelum_core::remote::ModelCatalogue;
@@ -299,7 +300,11 @@ pub(super) fn overlay(s: &Workspace, k: &Kit, layers: &mut Vec<El>, owner: &Owne
                     "Reasoning effort",
                     "effort-slider",
                     &stops,
-                    label_width,
+                    CompactStyle {
+                        label_width,
+                        // Teal through blue to violet.
+                        ramp: [1, 3, 0].map(|i| palette_ink(i, k)),
+                    },
                     position,
                     select,
                     k,

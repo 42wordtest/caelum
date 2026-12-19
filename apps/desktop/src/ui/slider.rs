@@ -1,8 +1,9 @@
 use crate::Workspace;
-use rune::{Cursor, Drag, El, Phase, Tx, col, el, row, text};
+use rune::{Color, Cursor, Drag, El, Phase, Tx, col, el, row, text};
 use rune_kit::Kit;
 
 const THUMB: f32 = 16.;
+const TRACK_HEIGHT: f32 = 24.;
 
 fn label(value: &str, k: &Kit) -> El {
     text(value).font(k.ty.small_medium).color(k.c.text_base)
@@ -46,11 +47,41 @@ pub(crate) fn stepped_slider(
         .child(labels)
 }
 
+pub(crate) struct CompactStyle {
+    pub label_width: f32,
+    pub ramp: [Color; 3],
+}
+
+impl CompactStyle {
+    fn color_at(&self, t: f32) -> Color {
+        let [start, middle, end] = self.ramp;
+        if t <= 0.5 {
+            start.mix(middle, t * 2.)
+        } else {
+            middle.mix(end, t * 2. - 1.)
+        }
+    }
+
+    // Reveal a fixed gradient so each stop keeps its color as the thumb moves.
+    fn fill(&self, rail: El, full_width: f32) -> El {
+        let [start, middle, end] = self.ramp;
+        rail.clip_rounded(2.).child(
+            el().absolute(0., 0.)
+                .w(full_width)
+                .h_full()
+                .linear_gradient(
+                    std::f32::consts::FRAC_PI_2,
+                    [(0., start), (0.5, middle), (1., end)],
+                ),
+        )
+    }
+}
+
 pub(crate) fn stepped_slider_compact(
     title: &'static str,
     track_key: &'static str,
     stops: &[Stop<'_>],
-    label_width: f32,
+    style: CompactStyle,
     position: Position,
     on_select: impl Fn(&mut Workspace, Option<usize>) + Clone + 'static,
     k: &Kit,
@@ -60,12 +91,12 @@ pub(crate) fn stepped_slider_compact(
         track_key,
         stops,
         position,
-        Some(label_width),
+        Some(&style),
         on_select,
         k,
     );
     // Center the first and last ticks over their labels. The hit area follows the track.
-    let inset = (label_width - THUMB) / 2.;
+    let inset = (style.label_width - THUMB) / 2.;
     col()
         .w_full()
         .gap(2.0)
@@ -73,12 +104,19 @@ pub(crate) fn stepped_slider_compact(
         .child(labels)
 }
 
+fn track_part(x: f32, width: f32, height: f32) -> El {
+    el().absolute(x, (TRACK_HEIGHT - height) / 2.)
+        .size(width, height)
+        .radius(height / 2.)
+        .a11y_hidden()
+}
+
 fn slider_controls(
     title: &'static str,
     track_key: &'static str,
     stops: &[Stop<'_>],
     position: Position,
-    label_width: Option<f32>,
+    compact: Option<&CompactStyle>,
     on_select: impl Fn(&mut Workspace, Option<usize>) + Clone + 'static,
     k: &Kit,
 ) -> (El, El) {
@@ -94,11 +132,17 @@ fn slider_controls(
     let inset = thumb / 2.0;
     let usable = (track_width - thumb).max(1.0);
     let thumb_x = progress * usable;
+    let selected_color = compact.map_or(k.c.text_base, |style| style.color_at(progress));
+    let (rail_height, tick) = match compact {
+        Some(_) => (2., 8.),
+        None => (4., 5.),
+    };
+    let active = track_part(inset, thumb_x, 4.);
 
     let mut track = el()
         .key(track_key)
         .w_full()
-        .h(24.0)
+        .h(TRACK_HEIGHT)
         .role("slider")
         .label(title)
         .a11y_value(
@@ -107,46 +151,35 @@ fn slider_controls(
                 .map_or("Default", |s| s.label),
         )
         .cursor(Cursor::Pointer)
-        .child(
-            el().absolute(inset, 10.0)
-                .w(usable)
-                .h(4.0)
-                .radius(2.0)
-                .fill(k.c.border_base)
-                .a11y_hidden(),
-        )
-        .child(
-            el().absolute(inset, 10.0)
-                .w(thumb_x.max(0.0))
-                .h(4.0)
-                .radius(2.0)
-                .fill(k.c.text_accent)
-                .a11y_hidden(),
-        );
+        .child(track_part(inset, usable, rail_height).fill(k.c.border_base))
+        .child(match compact {
+            Some(style) => style.fill(active, usable),
+            None => active.fill(k.c.text_accent),
+        });
     for i in 0..count {
-        let x = inset + (i as f32 / max_index as f32) * usable - 2.5;
-        track = track.child(
-            el().absolute(x, 9.5)
-                .size(5.0, 5.0)
-                .radius(2.5)
-                .fill(if selected.is_some_and(|selected| i <= selected) {
-                    k.c.text_accent
-                } else {
-                    k.c.border_strong
-                })
-                .a11y_hidden(),
-        );
+        let t = i as f32 / max_index as f32;
+        let x = inset + t * usable - tick / 2.;
+        let color = if selected.is_some_and(|selected| i <= selected) {
+            compact.map_or(k.c.text_accent, |style| style.color_at(t))
+        } else {
+            k.c.border_strong
+        };
+        track = track.child(track_part(x, tick, tick).fill(color));
     }
     let drag_select = on_select.clone();
     track = track
         .children(selected.map(|_| {
-            el().absolute(thumb_x, 4.0)
-                .size(thumb, thumb)
-                .radius(thumb / 2.0)
-                .fill(k.c.layer_01)
-                .border(2.0, k.c.text_accent)
-                .shadow(0.0, 2.0, k.alpha(rune::Color::BLACK, 0.25))
-                .a11y_hidden()
+            if compact.is_some() {
+                track_part(thumb_x, thumb, thumb)
+                    .fill(selected_color)
+                    .border(2., k.c.layer_01)
+                    .shadow(0., 6., k.alpha(selected_color, 0.45))
+            } else {
+                track_part(thumb_x, thumb, thumb)
+                    .fill(k.c.layer_01)
+                    .border(2., k.c.text_accent)
+                    .shadow(0., 2., k.alpha(Color::BLACK, 0.25))
+            }
         }))
         .on_drag(
             move |s: &mut Workspace, d: &mut Drag, tx: &mut Tx| match d.phase {
@@ -199,7 +232,7 @@ fn slider_controls(
                                 k.ty.small
                             })
                             .color(if is_selected {
-                                k.c.text_base
+                                selected_color.mix(k.c.text_base, 0.3)
                             } else {
                                 k.c.text_muted
                             }),
@@ -216,8 +249,8 @@ fn slider_controls(
         if let Some(description) = stop.description {
             item = item.description(description);
         }
-        if let Some(width) = label_width {
-            item = item.w(width);
+        if let Some(style) = compact {
+            item = item.w(style.label_width);
             if selected.unwrap_or(0) == i {
                 item = item.autofocus();
             }
