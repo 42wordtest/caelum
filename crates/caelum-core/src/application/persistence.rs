@@ -64,6 +64,9 @@ pub struct Preferences {
     /// an empty path is General, which has no checkout in `projects`.
     #[serde(skip_serializing_if = "Vec::is_empty")]
     pub project_order: Vec<String>,
+    /// Project roots in titlebar pin order, independent of open conversations.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub pinned_projects: Vec<String>,
     pub default_provider: Provider,
     pub worktree_directory: String,
     pub worktree_expanded: BTreeMap<String, bool>,
@@ -102,6 +105,7 @@ impl Default for Preferences {
             dim_inactive_split: true,
             session_scope: super::SessionScope::default(),
             project_order: Vec::new(),
+            pinned_projects: Vec::new(),
             default_provider: Provider::Codex,
             worktree_directory: String::new(),
             worktree_expanded: BTreeMap::new(),
