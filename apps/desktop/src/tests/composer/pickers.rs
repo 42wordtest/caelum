@@ -44,6 +44,74 @@ fn effort_labels_fit_and_line_up_with_their_slider_stops() {
 }
 
 #[test]
+fn effort_track_stays_pinned_while_dragging_and_streaming() {
+    // Exercise both alignment flips: resizing the effort label in a wide window
+    // and adding Stop beside the inspector with a longer list of levels.
+    for (width, inspector, levels) in [(1550., false, 5), (800., false, 5), (900., true, 7)] {
+        let mut rt = design_runtime("thread-tabs", (width, 620.));
+        rt.update(|s, _| {
+            s.inspector.set_open(inspector);
+            let app = &mut live_mut(s).app;
+            let session = &mut app.sessions[0];
+            session.remote_id = Some("stream".into());
+            app.choices.get_mut(&session.scope).unwrap().models[0]
+                .efforts
+                .truncate(levels);
+        });
+        advance(&mut rt, 0.6);
+        click(&mut rt, "effort-trigger");
+        let track = element(&rt, "effort-slider").rect;
+        let (low, _) = rt.find("effort-stop-low").unwrap();
+        let (xhigh, _) = rt.find("effort-stop-xhigh").unwrap();
+        let (max, _) = rt.find("effort-stop-max").unwrap();
+        let y = track[1] + track[3] / 2.;
+        let check_pinned = |rt: &mut Runtime<Workspace>, effort: &str| {
+            for _ in 0..6 {
+                rt.frame(1. / 60.);
+                let current = element(rt, "effort-slider").rect;
+                assert!(
+                    track.iter().zip(current).all(|(a, b)| (a - b).abs() < 1.),
+                    "{width} {effort}: {track:?} -> {current:?}"
+                );
+            }
+            assert_eq!(
+                live(&rt.state).app.sessions[0].options.effort.as_deref(),
+                Some(effort)
+            );
+        };
+        rt.pointer_down(max, y);
+        rt.pointer_move(low, y);
+        check_pinned(&mut rt, "low");
+        for _ in 0..3 {
+            rt.update(|s, tx| {
+                let l = live_mut(s);
+                let before = l.stream_snapshot();
+                l.apply(Event::OpenCode(caelum_protocol::OpenCodeEvent {
+                    project_path: l.app.sessions[0].scope.project.clone(),
+                    event_type: "session.text.delta".into(),
+                    data: serde_json::json!({
+                        "sessionID": "stream", "assistantMessageID": "reply",
+                        "delta": "Another streamed line.\n".repeat(10)
+                    }),
+                    id: None,
+                    created: None,
+                    location: None,
+                }));
+                assert!(l.finish_stream_poll(&before, tx));
+            });
+            check_pinned(&mut rt, "low");
+            assert_eq!(rt.scroll_at_bottom("live-transcript-0"), Some(true));
+        }
+        assert!(rt.find("stop").is_some());
+        rt.pointer_move(xhigh, y);
+        rt.pointer_up(xhigh, y);
+        check_pinned(&mut rt, "xhigh");
+        rt.update(|s, _| live_mut(s).app.sessions[0].conversation.set_working(false));
+        check_pinned(&mut rt, "xhigh");
+    }
+}
+
+#[test]
 fn long_effort_lists_keep_provider_labels_and_keyboard_selection_visible() {
     let mut rt = design_runtime("thread-tabs", (800., 620.));
     rt.update(|s, _| {

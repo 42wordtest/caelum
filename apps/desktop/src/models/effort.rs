@@ -313,11 +313,17 @@ pub(super) fn overlay(s: &Workspace, k: &Kit, layers: &mut Vec<El>, owner: &Owne
         body = body.child(ui::caption(detail, k));
     }
     layers.push(ui::popup_scrim("effort-scrim", close));
+    // Both edges must stay put if the popover flips alignment in a narrow pane.
+    // The effort label resizes during a drag and Stop joins Send during a turn.
+    let anchor = match owner {
+        Owner::Session(..) => "send",
+        _ => "composer-submit-actions",
+    };
     layers.push(popover::anchored(
         k,
         popover::raised(k, body, ui::POPUP_RADIUS),
-        owner.effort_trigger(),
-        Placement::TopStart,
+        anchor,
+        Placement::TopEnd,
         ui::POPUP_OFFSET,
     ));
 }
