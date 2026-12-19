@@ -10,6 +10,8 @@
     reason = "The scheduler connects these components in a later stack layer"
 )]
 
+pub(crate) mod cancellation;
+mod executor;
 mod model;
 mod schedule;
 mod source;
