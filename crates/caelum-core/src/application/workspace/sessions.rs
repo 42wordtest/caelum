@@ -286,7 +286,7 @@ impl Workspace {
 
     /// Opening a second editor must not transiently select it, which would
     /// dismiss a side answer or invalidate navigation in the first editor.
-    pub(super) fn new_background_session(&mut self, scope: Scope) -> usize {
+    pub fn new_background_session(&mut self, scope: Scope) -> usize {
         self.append_session(scope.for_new_session())
     }
 
