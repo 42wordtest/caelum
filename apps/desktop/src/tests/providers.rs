@@ -33,11 +33,12 @@ fn background_model_picker_is_independent_of_chat_and_subagents() {
 
 #[test]
 fn provider_search_and_model_picker_keep_the_checkout_that_opened_settings() {
-    let mut rt = design_runtime("", (800., 620.));
+    let mut rt = design_runtime("", (1280., 900.));
     rt.update(|s, _| crate::remote::scene(s, "ssh-opencode-v1"));
     advance(&mut rt, 0.2);
     let app = &live(&rt.state).app;
-    let remote = app.sessions[app.selected.unwrap()].scope.clone();
+    let ssh = app.selected.unwrap();
+    let remote = app.sessions[ssh].scope.clone();
     let mut local = app.sessions[0].scope.clone();
     local.provider = remote.provider;
     rt.update(|s, _| {
@@ -51,9 +52,14 @@ fn provider_search_and_model_picker_keep_the_checkout_that_opened_settings() {
             }))
             .unwrap(),
         );
+        app.select(0);
+        crate::split::open_session(s, ssh, crate::split::SplitOrientation::Vertical);
     });
+    advance(&mut rt, 0.2);
+    assert_eq!(live(&rt.state).app.selected, Some(0));
+    assert_eq!(crate::split::composer_target(live(&rt.state)), Some(ssh));
     click(&mut rt, "nav-settings");
-    rt.update(|s, _| live_mut(s).app.select(0));
+    rt.set_viewport((800., 620.), 1.);
     search_settings(&mut rt, "session titles");
     let location = "Remote (SSH) · build-box · /srv/caelum";
     assert_eq!(
