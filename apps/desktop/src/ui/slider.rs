@@ -2,6 +2,8 @@ use crate::Workspace;
 use rune::{Cursor, Drag, El, Phase, Tx, col, el, row, text};
 use rune_kit::Kit;
 
+const THUMB: f32 = 16.;
+
 fn label(value: &str, k: &Kit) -> El {
     text(value).font(k.ty.small_medium).color(k.c.text_base)
 }
@@ -27,7 +29,7 @@ pub(crate) fn stepped_slider(
     on_select: impl Fn(&mut Workspace, Option<usize>) + Clone + 'static,
     k: &Kit,
 ) -> El {
-    let (track, labels) = slider_controls(title, track_key, stops, position, false, on_select, k);
+    let (track, labels) = slider_controls(title, track_key, stops, position, None, on_select, k);
     col()
         .w_full()
         .gap(4.0)
@@ -48,12 +50,27 @@ pub(crate) fn stepped_slider_compact(
     title: &'static str,
     track_key: &'static str,
     stops: &[Stop<'_>],
+    label_width: f32,
     position: Position,
     on_select: impl Fn(&mut Workspace, Option<usize>) + Clone + 'static,
     k: &Kit,
 ) -> El {
-    let (track, labels) = slider_controls(title, track_key, stops, position, true, on_select, k);
-    col().w_full().gap(2.0).child(track).child(labels)
+    let (track, labels) = slider_controls(
+        title,
+        track_key,
+        stops,
+        position,
+        Some(label_width),
+        on_select,
+        k,
+    );
+    // Center the first and last ticks over their labels. The hit area follows the track.
+    let inset = (label_width - THUMB) / 2.;
+    col()
+        .w_full()
+        .gap(2.0)
+        .child(row().w_full().px(inset).child(track))
+        .child(labels)
 }
 
 fn slider_controls(
@@ -61,7 +78,7 @@ fn slider_controls(
     track_key: &'static str,
     stops: &[Stop<'_>],
     position: Position,
-    autofocus_selected: bool,
+    label_width: Option<f32>,
     on_select: impl Fn(&mut Workspace, Option<usize>) + Clone + 'static,
     k: &Kit,
 ) -> (El, El) {
@@ -73,7 +90,7 @@ fn slider_controls(
     let max_index = count.saturating_sub(1).max(1);
     let progress = selected.unwrap_or(0) as f32 / max_index as f32;
     let track_width = rune::memo::window_layout(track_key).map_or(320.0, |r| r[2].max(64.0));
-    let thumb = 16.0;
+    let thumb = THUMB;
     let inset = thumb / 2.0;
     let usable = (track_width - thumb).max(1.0);
     let thumb_x = progress * usable;
@@ -199,8 +216,11 @@ fn slider_controls(
         if let Some(description) = stop.description {
             item = item.description(description);
         }
-        if autofocus_selected && (is_selected || (selected.is_none() && i == 0)) {
-            item = item.autofocus();
+        if let Some(width) = label_width {
+            item = item.w(width);
+            if selected.unwrap_or(0) == i {
+                item = item.autofocus();
+            }
         }
         labels = labels.child(item);
     }
