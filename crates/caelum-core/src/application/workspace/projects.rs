@@ -183,7 +183,8 @@ impl Workspace {
         }
     }
 
-    fn best_project_session(&self, path: &str) -> Option<usize> {
+    /// Most relevant existing conversation for a project, including linked worktrees.
+    pub fn best_project_session(&self, path: &str) -> Option<usize> {
         let remembered = self.remembered.get(path).copied();
         self.sessions
             .iter()
@@ -210,19 +211,25 @@ impl Workspace {
     /// Restore this project's conversation, including its linked worktrees. Existing
     /// context takes precedence over an empty placeholder created before discovery.
     pub fn select_project(&mut self, path: &str) -> bool {
-        if !self.projects.iter().any(|project| project.path == path) {
+        let Some(index) = self.project_session(path) else {
             return false;
+        };
+        self.select(index);
+        true
+    }
+
+    /// Resolve a project destination without changing the selected pane.
+    pub fn project_session(&mut self, path: &str) -> Option<usize> {
+        if !self.projects.iter().any(|project| project.path == path) {
+            return None;
         }
-        if let Some(index) = self.best_project_session(path) {
-            self.select(index);
-        } else {
+        Some(self.best_project_session(path).unwrap_or_else(|| {
             let provider = self.project_default_provider(path);
-            self.new_session(Scope {
+            self.new_background_session(Scope {
                 project: path.into(),
                 provider,
-            });
-        }
-        true
+            })
+        }))
     }
 
     /// Resolve (or create) a session for `path` to display in a split pane without
@@ -421,6 +428,7 @@ impl Workspace {
             !self.sessions[i].unbound && self.group_path(&self.sessions[i].scope.project) == root
         });
         self.closed_projects.insert(root.clone(), self.next_request);
+        self.preferences.pinned_projects.retain(|p| p != &root);
         self.worktree_discards
             .retain(|(_, project, _)| project != &root && !closed.contains(project));
         self.projects.retain(|p| !closed.contains(&p.path));

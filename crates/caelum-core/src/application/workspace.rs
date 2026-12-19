@@ -67,6 +67,8 @@ use super::{
 pub(super) use archive::ArchiveFixture;
 
 pub struct Session {
+    /// Stable for this workspace lifetime, including before provider creation.
+    pub local_id: uuid::Uuid,
     provider_switch: provider_switch::State,
     vm_link: Option<crate::remote::VmLink>,
     native_handoff: Option<crate::remote::Continuation>,
@@ -155,6 +157,7 @@ impl Session {
 
     fn new(scope: Scope) -> Self {
         Self {
+            local_id: uuid::Uuid::new_v4(),
             provider_switch: Default::default(),
             vm_link: None,
             native_handoff: None,
