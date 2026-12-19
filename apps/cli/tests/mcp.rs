@@ -1,0 +1,74 @@
+use caelum_api::Server;
+use caelum_core::application::{Provider, Scope, Workspace};
+use serde_json::{json, Value};
+use std::{
+    io::{BufRead, BufReader, Write},
+    process::{Command, Stdio},
+    sync::mpsc,
+    time::Duration,
+};
+
+#[test]
+fn stdio_client_can_discover_and_prompt_an_existing_session() {
+    let mut app = Workspace::default();
+    let i = app.new_session(Scope {
+        provider: Provider::Codex,
+        project: "/one".into(),
+    });
+    let visible = app.new_session(Scope {
+        provider: Provider::OpenCode,
+        project: "/two".into(),
+    });
+    let state = std::env::temp_dir().join(format!("{}.json", app.sessions[i].local_id));
+    let (tx, rx) = mpsc::channel();
+    let mut server = Server::start(state.with_extension("api.json"), move || {
+        let _ = tx.send(());
+    })
+    .unwrap();
+    let mut child = Command::new(env!("CARGO_BIN_EXE_caelum"))
+        .env("CAELUM_STATE", state)
+        .arg("mcp")
+        .stdin(Stdio::piped())
+        .stdout(Stdio::piped())
+        .spawn()
+        .unwrap();
+    let mut input = child.stdin.take().unwrap();
+    let mut lines = BufReader::new(child.stdout.take().unwrap()).lines();
+    let mut request = |method: &str, params: Value| {
+        let message = json!({"jsonrpc":"2.0","id":5,"method":method,"params":params});
+        writeln!(input, "{message}").unwrap();
+        if method == "tools/call" {
+            rx.recv_timeout(Duration::from_secs(5)).unwrap();
+            server.poll(&mut app, false);
+        }
+        let reply: Value = serde_json::from_str(&lines.next().unwrap().unwrap()).unwrap();
+        assert_eq!(reply["id"], 5);
+        let result = &reply["result"];
+        if method == "tools/call" {
+            assert_eq!(result["isError"], false, "{reply}");
+            serde_json::from_str(result["content"][0]["text"].as_str().unwrap()).unwrap()
+        } else {
+            result.clone()
+        }
+    };
+    let init = request("initialize", json!({"protocolVersion":"2025-06-18"}));
+    assert_eq!(init["protocolVersion"], "2025-06-18");
+    assert_eq!(
+        request("tools/list", json!({}))["tools"]
+            .as_array()
+            .unwrap()
+            .len(),
+        6
+    );
+    let list = request("tools/call", json!({"name":"sessions_list"}));
+    let id = &list[0]["id"];
+    let sent = request(
+        "tools/call",
+        json!({"name":"sessions_send","arguments":{"id":id,"prompt":"review"}}),
+    );
+    assert_eq!(sent["id"], *id);
+    assert_eq!(app.selected, Some(visible));
+    assert!(app.sessions[i].submitting());
+    drop(input);
+    assert!(child.wait().unwrap().success());
+}

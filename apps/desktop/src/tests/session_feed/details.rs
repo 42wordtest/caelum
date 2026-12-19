@@ -194,6 +194,7 @@ fn a_draft_follows_its_session_and_includes_attachment_only_messages() {
     let mut rt = design_runtime("session-feed", (800., 620.));
     fill(&mut rt, "live-draft-0", "Keep the draft private");
     assert!(!row_has(&rt, 0, "Draft"));
+    reveal(&mut rt, "live-session-1");
     click_row(&mut rt, "live-session-1");
     assert!(!row_text(&rt, 0, "Draft").text_cut);
     assert!(
@@ -204,6 +205,7 @@ fn a_draft_follows_its_session_and_includes_attachment_only_messages() {
     );
     click_row(&mut rt, "live-session-0");
     fill(&mut rt, "live-draft-0", "  \n ");
+    reveal(&mut rt, "live-session-1");
     click_row(&mut rt, "live-session-1");
     assert!(!row_has(&rt, 0, "Draft"));
     rt.update(|s, _| {

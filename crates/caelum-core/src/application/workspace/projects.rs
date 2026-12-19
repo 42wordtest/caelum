@@ -183,7 +183,8 @@ impl Workspace {
         }
     }
 
-    fn best_project_session(&self, path: &str) -> Option<usize> {
+    /// Most relevant existing conversation for a project, including linked worktrees.
+    pub fn best_project_session(&self, path: &str) -> Option<usize> {
         let remembered = self.remembered.get(path).copied();
         self.sessions
             .iter()
@@ -210,19 +211,25 @@ impl Workspace {
     /// Restore this project's conversation, including its linked worktrees. Existing
     /// context takes precedence over an empty placeholder created before discovery.
     pub fn select_project(&mut self, path: &str) -> bool {
-        if !self.projects.iter().any(|project| project.path == path) {
+        let Some(index) = self.project_session(path) else {
             return false;
+        };
+        self.select(index);
+        true
+    }
+
+    /// Resolve a project destination without changing the selected pane.
+    pub fn project_session(&mut self, path: &str) -> Option<usize> {
+        if !self.projects.iter().any(|project| project.path == path) {
+            return None;
         }
-        if let Some(index) = self.best_project_session(path) {
-            self.select(index);
-        } else {
+        Some(self.best_project_session(path).unwrap_or_else(|| {
             let provider = self.project_default_provider(path);
-            self.new_session(Scope {
+            self.new_background_session(Scope {
                 project: path.into(),
                 provider,
-            });
-        }
-        true
+            })
+        }))
     }
 
     /// Resolve (or create) a session for `path` to display in a split pane without
@@ -334,6 +341,92 @@ impl Workspace {
         true
     }
 
+    /// Open a recorded automation run's exact checkout without creating a new
+    /// provider thread. Run artifacts own their checkout, even when its branch
+    /// is not currently listed by the worktree service.
+    pub fn open_automation_checkout(&mut self, root: String, checkout: String) -> bool {
+        if checkout.is_empty() {
+            return false;
+        }
+        self.prepare_automation_project(&root, &checkout);
+        self.active_project = Some(checkout);
+        true
+    }
+
+    /// Focus the project that owns a saved automation artifact. Artifacts are
+    /// local files and never create or resume a provider session.
+    pub fn open_automation_artifact(&mut self, root: String) -> bool {
+        if root.is_empty() {
+            return false;
+        }
+        self.prepare_automation_project(&root, &root);
+        self.active_project = Some(root);
+        true
+    }
+
+    /// Open the real provider session recorded by an automation run. The
+    /// provider and checkout come from the run so a Codex run never resumes an
+    /// alternate provider's session.
+    pub fn open_automation_session(
+        &mut self,
+        root: String,
+        checkout: String,
+        provider: Provider,
+        remote_id: String,
+        title: String,
+    ) -> usize {
+        self.prepare_automation_project(&root, &checkout);
+        if let Some(index) = self.sessions.iter().rposition(|session| {
+            session.scope.project == checkout
+                && session.scope.provider == provider
+                && session.remote_id.as_deref() == Some(remote_id.as_str())
+                && !session.forgotten()
+        }) {
+            self.select(index);
+            self.active_project = Some(checkout);
+            return index;
+        }
+        let index = self.new_session_slot(Scope {
+            project: checkout.clone(),
+            provider,
+        });
+        let session = &mut self.sessions[index];
+        session.remote_id = Some(remote_id);
+        session.title = if title.trim().is_empty() {
+            "Automation run".into()
+        } else {
+            title
+        };
+        session.last_activity = Some(crate::application::presentation::now());
+        session.invalidate_history();
+        self.refresh(index);
+        self.active_project = Some(checkout.clone());
+        self.remembered_checkouts.insert(checkout, index);
+        self.remembered.insert(root, index);
+        index
+    }
+
+    fn prepare_automation_project(&mut self, root: &str, checkout: &str) {
+        let root = if root.is_empty() { checkout } else { root };
+        if !self.projects.iter().any(|project| project.path == root) {
+            let name = std::path::Path::new(root)
+                .file_name()
+                .and_then(|name| name.to_str())
+                .unwrap_or(root)
+                .to_owned();
+            self.projects.push(caelum_protocol::ProjectInfo {
+                name,
+                path: root.to_owned(),
+            });
+        }
+        if checkout != root {
+            self.project_roots
+                .entry(checkout.to_owned())
+                .or_insert_with(|| root.to_owned());
+        }
+        self.closed_projects.remove(root);
+    }
+
     fn checkout_session(&self, path: &str) -> Option<usize> {
         let usable = |i: usize| {
             let session = &self.sessions[i];
@@ -421,6 +514,7 @@ impl Workspace {
             !self.sessions[i].unbound && self.group_path(&self.sessions[i].scope.project) == root
         });
         self.closed_projects.insert(root.clone(), self.next_request);
+        self.preferences.pinned_projects.retain(|p| p != &root);
         self.worktree_discards
             .retain(|(_, project, _)| project != &root && !closed.contains(project));
         self.projects.retain(|p| !closed.contains(&p.path));

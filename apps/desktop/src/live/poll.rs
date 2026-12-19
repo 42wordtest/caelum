@@ -37,6 +37,7 @@ impl Live {
             .feed
             .poll(&mut self.app, &self.panels, tx, !self.fixture, focused);
         changed |= crate::overview::sync(self, tx);
+        changed |= crate::automations::sync(self);
         changed |= crate::panels::poll_task_rail(self, tx);
         let now = caelum_core::application::presentation::now();
         changed |= self.tick_archive(now);
@@ -95,6 +96,9 @@ impl Live {
             self.app.merge_broker_event(None, event);
         }
         changed |= self.apply_events(events);
+        if let Some(api) = &mut self.api {
+            changed |= api.poll(&mut self.app, had_events);
+        }
         changed |= crate::split::sync(self);
         if had_events {
             crate::completion::sync(self);

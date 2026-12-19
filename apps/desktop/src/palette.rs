@@ -108,6 +108,7 @@ enum Action {
     Overview,
     Settings(SettingsPage),
     Worktrees,
+    Automations,
     ToggleSidebar,
     ToggleInspector,
     TogglePeacefulMode,
@@ -246,6 +247,7 @@ fn commands(s: &Workspace, entries: &mut Vec<Entry>) {
             "overview active conversations switcher dashboard",
             Action::Overview,
         ),
+        Entry::automations(),
         Entry::cmd(
             "Open project…",
             "Add a local Git repository or folder to Caelum",

@@ -34,6 +34,134 @@ fn crowded_group_keeps_the_selected_session_name_readable() {
 }
 
 #[test]
+fn pinned_projects_survive_closing_the_last_tab_and_restore_in_order() {
+    let mut rt = design_runtime("thread-groups", (1280., 900.));
+    let rune = "t-project-/projects/rune";
+    let caelum = "t-project-/projects/caelum";
+    secondary(&mut rt, "t-local-3");
+    choose_context(&mut rt, "Pin project");
+    secondary(&mut rt, caelum);
+    choose_context(&mut rt, "Pin project");
+    assert!(element(&rt, rune).rect[0] < element(&rt, caelum).rect[0]);
+    close_tab(&mut rt, 3);
+    assert!(tab(&rt, 3).is_none());
+    assert!(rt.find(rune).is_some());
+    let snapshot = live(&rt.state).app.snapshot();
+    restore_tabs(&mut rt, &snapshot);
+    assert!(element(&rt, rune).rect[0] < element(&rt, caelum).rect[0]);
+    assert!(tab(&rt, 3).is_none());
+    click(&mut rt, rune);
+    advance(&mut rt, 0.4);
+    let app = &live(&rt.state).app;
+    assert_eq!(
+        app.sessions[app.selected.unwrap()].scope.project,
+        "/projects/rune"
+    );
+    let open = app.open_tabs.clone();
+    secondary(&mut rt, rune);
+    choose_context(&mut rt, "Unpin project");
+    assert!(rt.find(rune).is_none());
+    assert_eq!(live(&rt.state).app.open_tabs.len(), open.len());
+    assert!(
+        open.iter()
+            .all(|id| live(&rt.state).app.open_tabs.contains(id))
+    );
+}
+
+#[test]
+fn closing_the_only_conversation_keeps_the_pin_available_on_home() {
+    let mut rt = live_runtime_size((800., 620.));
+    fill(&mut rt, "live-draft-0", "Retain this draft");
+    secondary(&mut rt, "t-local-0");
+    choose_context(&mut rt, "Pin project");
+    close_tab(&mut rt, 0);
+    assert!(live(&rt.state).app.open_tabs.is_empty());
+    assert_eq!(live(&rt.state).panels.screen, crate::panels::Screen::Home);
+    click(&mut rt, "t-project-/project");
+    advance(&mut rt, 0.4);
+    assert_eq!(live(&rt.state).app.selected, Some(0));
+    assert_eq!(live(&rt.state).drafts[0].text, "Retain this draft");
+}
+
+#[test]
+fn empty_pins_scroll_separately_and_create_only_one_project_draft() {
+    let mut rt = design_runtime("session-feed", (800., 620.));
+    rt.update(|s, _| {
+        let l = live_mut(s);
+        for n in 0..12 {
+            let path = format!("/empty-{n}");
+            l.app.projects.push(caelum_protocol::ProjectInfo {
+                name: format!("Empty {n}"),
+                path: path.clone(),
+            });
+            l.app.preferences.pinned_projects.push(path);
+        }
+        l.sync_tabs();
+    });
+    advance(&mut rt, 0.4);
+    let before = live(&rt.state).app.sessions.len();
+    let last = "t-project-/empty-11";
+    rt.update(|_, tx| tx.scroll_into_view(last));
+    advance(&mut rt, 0.4);
+    let pin = element(&rt, last);
+    assert!(pin.visible[2] >= pin.rect[2] - 1.);
+    assert!(element(&rt, "thread-tabs-new").visible[2] >= 20.);
+    click(&mut rt, last);
+    advance(&mut rt, 0.4);
+    let app = &live(&rt.state).app;
+    assert_eq!(app.sessions.len(), before + 1);
+    assert_eq!(app.selected, Some(before));
+    assert_eq!(app.sessions[before].scope.project, "/empty-11");
+    close_tab(&mut rt, before);
+    click(&mut rt, last);
+    advance(&mut rt, 0.4);
+    assert_eq!(live(&rt.state).app.sessions.len(), before + 1);
+}
+
+#[test]
+fn pinning_a_worktree_anchors_one_root_and_keeps_shortcuts_on_conversations() {
+    let mut rt = design_runtime("thread-groups", (800., 700.));
+    let pin = "t-project-/projects/caelum";
+    rt.update(|s, _| {
+        let l = live_mut(s);
+        l.app
+            .project_roots
+            .insert("/linked".into(), "/projects/caelum".into());
+        l.app.sessions[1].scope.project = "/linked".into();
+        crate::live::select_session(s, 1);
+    });
+    advance(&mut rt, 0.4);
+    secondary(&mut rt, "t-local-1");
+    choose_context(&mut rt, "Pin project");
+    assert_eq!(
+        live(&rt.state).app.preferences.pinned_projects,
+        ["/projects/caelum"]
+    );
+    let left = element(&rt, pin).rect[0];
+    let cmd = Mods {
+        cmd: true,
+        ..Default::default()
+    };
+    key(&mut rt, Key::Command('5'), cmd);
+    advance(&mut rt, 0.4);
+    assert_eq!(live(&rt.state).app.selected, Some(3));
+    assert_eq!(element(&rt, pin).expanded, Some(false));
+    click(&mut rt, pin);
+    advance(&mut rt, 0.4);
+    assert_eq!(live(&rt.state).app.selected, Some(1));
+    assert_eq!(element(&rt, pin).rect[0], left);
+    assert_eq!(element(&rt, pin).expanded, Some(true));
+    for e in [tab(&rt, 1).unwrap(), element(&rt, "thread-tabs-new")] {
+        assert!(e.visible[2] >= e.rect[2] - 1., "{e:?}");
+    }
+    click(&mut rt, pin);
+    advance(&mut rt, 0.4);
+    assert!(tab(&rt, 1).is_none());
+    key(&mut rt, Key::Command('1'), cmd);
+    assert_eq!(live(&rt.state).app.selected, Some(0));
+}
+
+#[test]
 fn project_header_returns_to_recent_thread_and_folds_when_leaving() {
     let mut rt = design_runtime("thread-groups", (1280., 900.));
     let header = "t-project-/projects/caelum";
