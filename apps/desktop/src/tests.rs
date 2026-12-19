@@ -16,6 +16,7 @@ mod conversations;
 mod copy_feedback;
 mod diagrams;
 mod files;
+mod handoff;
 mod home;
 mod layout;
 mod lifecycle;

@@ -30,6 +30,7 @@ pub(super) enum Overlay {
     Image(crate::media::Preview),
     ExpandedMedia(crate::media::Picture),
     Palette(Box<crate::palette::State>),
+    Handoff(Box<super::handoff::Form>),
     RemoveVm(Removal),
     VmStats(crate::remote::Inspection),
 }
@@ -90,6 +91,7 @@ impl Overlay {
             Self::Image(_) => Screen::Image,
             Self::ExpandedMedia(_) => Screen::ExpandedMedia,
             Self::Palette(_) => Screen::Palette,
+            Self::Handoff(_) => Screen::Handoff,
             Self::RemoveVm(_) => Screen::RemoveVm,
             Self::VmStats(_) => Screen::VmStats,
         }
@@ -279,6 +281,7 @@ impl Overlay {
                 }
             }
             Self::Palette(state) => state.title(),
+            Self::Handoff(form) => form.title(),
         }
     }
 
@@ -318,6 +321,7 @@ impl Overlay {
             Self::Attachment(preview) => return crate::composer::preview_view(preview, s, k),
             Self::Recorded(edits) => edits.view(s, k),
             Self::Palette(_) => crate::palette::view(s, k),
+            Self::Handoff(form) => form.view(s, k),
         };
         body.into()
     }
@@ -389,6 +393,7 @@ fn fixed_dialog_size(s: &Workspace, screen: Screen) -> (f32, f32) {
             },
         ),
         Screen::Fork => (580.0, 420.0),
+        Screen::Handoff => (700., 580.),
         Screen::Worktrees => (660.0, 560.0),
         _ => (660.0, 420.0),
     }

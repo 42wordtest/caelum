@@ -24,6 +24,7 @@ impl Live {
             self.diagrams.trim(commit);
         }
         changed |= self.tabs.poll_preview();
+        changed |= crate::panels::handoff::poll(self);
         changed |= crate::home::sync(self, tx);
         let sync_text = |dst: &mut String, src: &str| {
             if dst != src {

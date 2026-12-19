@@ -96,6 +96,7 @@ pub(crate) const SCENES: &[Scene] = &[
     ("composer-queued", |s| scene(s, "composer-queued")),
     ("composer-inbox", |s| scene(s, "composer-inbox")),
     ("checkpoints", checkpoints),
+    ("handoff", |s| scene(s, "handoff")),
     ("composer-queue-error", |s| scene(s, "composer-queue-error")),
     ("composer-queue-waiting", |s| {
         scene(s, "composer-queue-waiting")

@@ -79,6 +79,7 @@ interactions = {
         {"t": 0.45, "paste": "rune fix/ navigation"},
     ]),
     "checkpoint-restore": ("checkpoints", [{"t": 0.25, "key": "checkpoint-restore"}]),
+    "handoff-review": ("handoff", [{"t": 0.25, "key": "handoff-generate"}]),
     "context-usage-details": ("messages", [{"t": 0.25, "key": "context-usage"}]),
     "vm-tool-output": ("remote-trace", []),
     "vm-work": ("remote-work", []),
@@ -445,7 +446,7 @@ scenes += ("composer-long", "composer-attachment-status", "composer-attachment-p
 scenes += ("composer-paste", "performance", "monitor-session", "monitor-workspace", "monitor-delivery")
 scenes += ("models-settings", "provider-agents")
 scenes += ("fork",)
-scenes += ("checkpoints",)
+scenes += ("checkpoints", "handoff")
 scenes += ("remote-working", "remote-creating", "remote-setup-failed", "remote-stopped")
 scenes += ("remote-machine", "remote-changes", "remote-picker", "remote-settings", "remote-create")
 scenes += ("ssh-machines", "ssh-machine-form", "ssh-machine-detail", "ssh-machine-forget", "ssh-checkout-picker", "ssh-opencode-v1", "ssh-archive", "ssh-delete")
