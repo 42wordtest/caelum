@@ -29,6 +29,50 @@ fn reset_worktrees(s: &mut Workspace) {
     let p = &mut live_mut(s).app.preferences;
     p.worktree_idle_days = defaults.worktree_idle_days;
     p.weekly_worktree_cleanup = defaults.weekly_worktree_cleanup;
+    p.projects_directory.clear();
+}
+
+fn projects_directory(s: &Workspace, k: &Kit) -> El {
+    let root = &live(s).app.preferences.projects_directory;
+    let path = if root.is_empty() { "~/Projects" } else { root };
+    let controls = row()
+        .w(232.)
+        .gap(6.)
+        .justify_end()
+        .children((!root.is_empty()).then(|| {
+            Button::new("Use default")
+                .variant(ButtonVariant::GhostMuted)
+                .on_press(|s: &mut Workspace| {
+                    live_mut(s).app.preferences.projects_directory.clear()
+                })
+                .build(k)
+        }))
+        .child(
+            Button::new("Browse…")
+                .variant(ButtonVariant::Neutral)
+                .on_press_tx(|s: &mut Workspace, tx| {
+                    let route = live(s).panels.route_id();
+                    tx.open_folder(
+                        FileDialogOptions::default(),
+                        move |s: &mut Workspace, result, _| {
+                            if !picker_owner(s, route, Page::Worktrees) {
+                                return;
+                            }
+                            match result {
+                                Ok(Some(path)) => {
+                                    live_mut(s).app.preferences.projects_directory =
+                                        path.to_string_lossy().into_owned()
+                                }
+                                Err(error) => live_mut(s).app.error = Some(error.to_string()),
+                                Ok(None) => {}
+                            }
+                        },
+                    );
+                })
+                .build(k)
+                .key("projects-directory-browse"),
+        );
+    setting_row("Local clone directory", path, controls, k)
 }
 
 fn reset_button(key: &'static str, action: impl Fn(&mut Workspace) + 'static, k: &Kit) -> El {
@@ -66,6 +110,8 @@ pub(super) fn worktrees(s: &Workspace, k: &Kit) -> El {
                 .child(heading("Worktrees", "", k).grow(1.0).min_w(0.0))
                 .child(reset_button("reset-worktrees", reset_worktrees, k)),
         )
+        .child(projects_directory(s, k))
+        .child(ui::divider(k))
         .child(ui::caption("Storage directory", k))
         .child(
             row()

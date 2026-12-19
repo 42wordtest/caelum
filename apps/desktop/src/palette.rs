@@ -1,4 +1,5 @@
 //! Global command palette (`⌘K`) for jumping to sessions, projects, worktrees, settings, and actions.
+pub(crate) mod clone;
 mod density;
 pub(crate) mod destinations;
 mod entry;
@@ -9,6 +10,7 @@ mod projects;
 mod sessions;
 mod splits;
 
+use entry::title_rank;
 use execute::execute;
 pub(crate) use splits::choose_split;
 
@@ -31,6 +33,7 @@ pub struct State {
 }
 
 enum Mode {
+    Clone(Box<clone::Form>),
     Commands,
     Split(SplitOrientation),
     NewSession,
@@ -55,6 +58,7 @@ impl State {
 
     pub(crate) fn title(&self) -> &'static str {
         match self.mode {
+            Mode::Clone(_) => "Clone repository",
             Mode::Split(SplitOrientation::Horizontal) => "Open below",
             Mode::Split(SplitOrientation::Vertical) => "Open to the right",
             _ => "Command palette",
@@ -122,6 +126,7 @@ enum Action {
     ToggleSplitOrientation,
     CloseSplit,
     OpenProject,
+    Clone,
     ChooseModel,
     Timeline,
     Checkpoints,
@@ -179,22 +184,6 @@ pub fn open(s: &mut Workspace) {
     l.panels.open_palette(State::new(Mode::Commands));
 }
 
-fn title_rank(title: &str, query: &str) -> u8 {
-    if query.is_empty() {
-        return 0;
-    }
-    let title = title.to_lowercase();
-    if title == query {
-        0
-    } else if title.starts_with(query) {
-        1
-    } else if title.contains(query) {
-        2
-    } else {
-        3
-    }
-}
-
 fn new_sessions(entries: &mut Vec<Entry>) {
     entries.extend([
         Entry::cmd(
@@ -248,6 +237,7 @@ fn commands(s: &Workspace, entries: &mut Vec<Entry>) {
             Action::Overview,
         ),
         Entry::automations(),
+        Entry::clone_repository(),
         Entry::cmd(
             "Open project…",
             "Add a local Git repository or folder to Caelum",
@@ -529,6 +519,9 @@ pub fn on_key(s: &mut Workspace, ev: &KeyEvent, tx: &mut Tx) -> bool {
     let Some(state) = live(s).panels.palette() else {
         return false;
     };
+    if matches!(state.mode, Mode::Clone(_)) {
+        return clone::key(s, ev, tx);
+    }
     if state.shows_destinations() {
         return destinations::on_key(s, ev, tx);
     }
@@ -575,6 +568,9 @@ pub fn view(s: &Workspace, k: &Kit) -> El {
     let Some(state) = live(s).panels.palette() else {
         return col();
     };
+    if let Mode::Clone(form) = &state.mode {
+        return clone::view(state, form, k);
+    }
     if state.shows_destinations() {
         return destinations::view(s, k, state);
     }
@@ -791,6 +787,9 @@ fn search_changed(s: &mut Workspace, tx: &mut Tx) {
         .into_iter()
         .next()
         .map(|e| (e.section, e.action));
+    if matches!(state.mode, Mode::Commands) && clone::detect(s, tx, first.is_some()) {
+        return;
+    }
     live_mut(s).panels.palette_mut().unwrap().active = first;
     tx.scroll_to_instant("palette-scroll", 0.0, 0.0);
 }

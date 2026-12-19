@@ -4,7 +4,7 @@
 //! existing folder. Git on the host clones using its own credentials. A
 //! portable bundle covers local-only history and inaccessible origins.
 
-mod repository;
+use crate::git::repository;
 mod seed;
 
 use super::{request::SshRequest, start_master, Access, Login};

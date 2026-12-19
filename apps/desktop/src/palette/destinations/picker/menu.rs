@@ -12,6 +12,7 @@ use super::{context_project, project_name};
 #[derive(Clone)]
 pub(super) enum Action {
     OpenFolder,
+    Clone,
     NewWorktree(Option<String>),
     ManageWorktrees(Option<String>),
     Remote(Option<String>),
@@ -49,6 +50,12 @@ pub(super) fn rows(l: &Live) -> Vec<Row> {
             action: Action::OpenFolder,
             title: "Open folder…".into(),
             key: "launch-open-folder".into(),
+            enabled: true,
+        },
+        Row {
+            action: Action::Clone,
+            title: "Clone repository…".into(),
+            key: "launch-clone".into(),
             enabled: true,
         },
         Row {
@@ -106,7 +113,7 @@ pub(super) fn rows(l: &Live) -> Vec<Row> {
 pub(super) fn view(k: &Kit, l: &Live, height: f32) -> El {
     let mut list = col().w_full().gap(1.0);
     for (index, entry) in rows(l).into_iter().enumerate() {
-        if index == 4 {
+        if index == 5 {
             list = list.child(ui::divider(k).my(3.0));
         }
         let action = entry.action;
@@ -135,6 +142,7 @@ pub(super) fn view(k: &Kit, l: &Live, height: f32) -> El {
 
 pub(super) fn activate(s: &mut Workspace, tx: &mut Tx, action: &Action) {
     match action {
+        Action::Clone => crate::palette::clone::open(s),
         Action::OpenFolder => {
             close_menu(s);
             crate::live::open_project(s, tx);

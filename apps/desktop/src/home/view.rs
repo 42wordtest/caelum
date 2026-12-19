@@ -167,15 +167,30 @@ fn starter(s: &Workspace, k: &Kit) -> Option<El> {
     }
     if app.home.draft.project.is_none() && app.projects.is_empty() {
         return Some(
-            ui::Button::new("Open folder…")
-                .icon(&ui::FOLDER)
-                .on_press_tx(super::open_project)
-                .build(k)
-                .key("home-open-folder")
-                .h(28.)
-                .px(10.)
-                .fill(k.c.layer_01)
-                .border(1., k.c.border_base),
+            row()
+                .center_y()
+                .gap(8.)
+                .child(
+                    ui::Button::new("Open folder…")
+                        .icon(&ui::FOLDER)
+                        .on_press_tx(super::open_project)
+                        .build(k)
+                        .key("home-open-folder")
+                        .h(28.)
+                        .px(10.)
+                        .fill(k.c.layer_01)
+                        .border(1., k.c.border_base),
+                )
+                .child(
+                    ui::Button::new("Clone repository…")
+                        .on_press(crate::palette::clone::open)
+                        .build(k)
+                        .key("home-clone")
+                        .h(28.)
+                        .px(10.)
+                        .fill(k.c.layer_01)
+                        .border(1., k.c.border_base),
+                ),
         );
     }
     crate::starters::home(s, k)

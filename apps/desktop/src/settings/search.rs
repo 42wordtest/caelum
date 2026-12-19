@@ -367,6 +367,13 @@ const SEARCH_ENTRIES: &[SearchEntry] = &[
     },
     SearchEntry {
         page: Page::Worktrees,
+        title: "Local clone directory",
+        terms: "git clone projects root folder repository",
+        target: Target::control("projects-directory-browse"),
+        available: None,
+    },
+    SearchEntry {
+        page: Page::Worktrees,
         title: "Storage directory",
         terms: "worktrees storage directory folder location",
         target: Target::control("worktree-directory-field"),

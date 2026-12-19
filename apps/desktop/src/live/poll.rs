@@ -27,6 +27,7 @@ impl Live {
         changed |= crate::ui::tabs::recent::poll(self, tx);
         changed |= crate::panels::handoff::poll(self);
         changed |= crate::home::sync(self, tx);
+        changed |= crate::palette::clone::poll(self, tx);
         let sync_text = |dst: &mut String, src: &str| {
             if dst != src {
                 dst.clear();

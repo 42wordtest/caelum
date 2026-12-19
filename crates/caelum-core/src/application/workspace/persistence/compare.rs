@@ -104,6 +104,7 @@ impl Workspace {
             pinned_projects,
             default_provider,
             worktree_directory,
+            projects_directory,
             worktree_expanded,
             trusted_worktree_setup,
             worktree_idle_days,
@@ -139,6 +140,7 @@ impl Workspace {
             || *pinned_projects != saved.pinned_projects
             || *default_provider != saved.default_provider
             || *worktree_directory != saved.worktree_directory
+            || *projects_directory != saved.projects_directory
             || *worktree_expanded != saved.worktree_expanded
             || *trusted_worktree_setup != saved.trusted_worktree_setup
             || *worktree_idle_days != saved.worktree_idle_days

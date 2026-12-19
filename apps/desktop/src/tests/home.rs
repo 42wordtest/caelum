@@ -8,6 +8,37 @@ use caelum_core::application::{Attachment, Command, Event, Provider, Reply, Sess
 const DESTINATION: &str = "home-destination-trigger";
 
 #[test]
+fn local_clone_from_home_and_palette_preserves_the_draft_and_resolves_the_destination() {
+    let mut rt = design_runtime("home-empty", (800., 620.));
+    fill(&mut rt, "home-draft", "Keep my draft");
+    click(&mut rt, "home-clone");
+    fill(&mut rt, "clone-source", "git@github.com:org/repo.git");
+    assert_eq!(
+        element(&rt, "clone-destination").text.as_deref(),
+        Some("~/Projects/repo")
+    );
+    click(&mut rt, "clone-cancel");
+    assert_eq!(live(&rt.state).home.editor.text, "Keep my draft");
+    rt.update(|s, _| {
+        live_mut(s).app.preferences.projects_directory = "/my projects".into();
+        crate::palette::open(s);
+    });
+    advance(&mut rt, 0.2);
+    fill(&mut rt, "palette-search", "org/another");
+    assert_eq!(
+        element(&rt, "clone-destination").text.as_deref(),
+        Some("/my projects/another")
+    );
+    click(&mut rt, "clone-cancel");
+    click(&mut rt, DESTINATION);
+    fill(&mut rt, "launch-search", "https://github.com/org/third.git");
+    assert_eq!(
+        element(&rt, "clone-destination").text.as_deref(),
+        Some("/my projects/third")
+    );
+}
+
+#[test]
 fn destination_shimmers_once_on_entry_without_moving_the_picker() {
     let mut rt = design_runtime("home", (800., 620.));
     let trigger = element(&rt, DESTINATION).rect;

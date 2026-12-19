@@ -20,6 +20,38 @@ fn setup_workspace_with_config(root: &str, toml: &str) -> Workspace {
 }
 
 #[test]
+fn cloned_project_opens_a_draft_and_waits_for_setup_approval() {
+    let mut app = Workspace::default();
+    let path = "/projects/demo";
+    let config = ProjectConfig::parse(
+        "[defaults]\nprovider = \"opencode\"\n[worktree]\nsetup = [\"make setup\"]",
+    )
+    .unwrap();
+    app.open_checkout(path.into(), Some(config));
+    let commands = app.commands();
+    assert!(matches!(&commands[..], [(_, Command::Open(root))] if root == path));
+    app.apply(Event::Completed(
+        commands[0].0,
+        Ok(Reply::Project(ProjectInfo {
+            name: "demo".into(),
+            path: path.into(),
+        })),
+    ));
+    let session = &app.sessions[app.selected.unwrap()];
+    assert_eq!(session.scope.project, path);
+    assert_eq!(session.scope.provider, Provider::OpenCode);
+    assert_eq!(
+        app.pending_worktree_setup(path).unwrap().commands,
+        ["make setup"]
+    );
+    assert!(!app
+        .commands()
+        .iter()
+        .any(|(_, cmd)| matches!(cmd, Command::RunCommand { .. })));
+    assert!(app.run_pending_worktree_setup(path, false));
+}
+
+#[test]
 fn new_session_and_home_inherit_project_config_defaults() {
     let root = "/projects/demo";
     let mut app = setup_workspace_with_config(
