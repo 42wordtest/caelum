@@ -9,14 +9,20 @@ fn an_export_dialog_cannot_write_a_later_workspace_preview() {
     click(&mut rt, "workspace-recovery");
     reveal(&mut rt, "recovery-export");
     click(&mut rt, "recovery-export");
-    rt.update(|s, _| crate::live::recovery::open(crate::live::live_mut(s)));
+    rt.update(|s, _| {
+        let l = crate::live::live_mut(s);
+        l.app.sessions[0].draft = "Later preview".into();
+        crate::live::recovery::open(l);
+    });
     rt.resolve_file_dialog(Some(path.clone())).unwrap();
     advance(&mut rt, 0.1);
     assert!(!path.exists());
     reveal(&mut rt, "recovery-export");
     click(&mut rt, "recovery-export");
     rt.resolve_file_dialog(Some(path.clone())).unwrap();
-    assert!(caelum_core::application::RecoveryPreview::read(&path).is_ok());
+    advance(&mut rt, 0.1);
+    let preview = caelum_core::application::RecoveryPreview::read(&path).unwrap();
+    assert_eq!(preview.snapshot().sessions[0].draft, "Later preview");
 }
 
 #[test]
