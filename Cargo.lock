@@ -613,9 +613,11 @@ dependencies = [
 name = "caelum-cli"
 version = "0.1.300"
 dependencies = [
+ "caelum-api",
  "caelum-core",
  "caelum-protocol",
  "clap",
+ "reqwest",
  "serde_json",
 ]
 
