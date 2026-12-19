@@ -1,3 +1,5 @@
+mod mcp;
+
 use std::{
     collections::HashSet,
     io::{self, Write},
@@ -53,6 +55,12 @@ impl ProviderKind {
 
 #[derive(Debug, Subcommand)]
 enum CommandKind {
+    /// Serve the running desktop's session tools over MCP stdio.
+    Mcp {
+        /// Register this executable in the global OpenCode configuration and exit.
+        #[arg(long)]
+        register_opencode: bool,
+    },
     /// Start an interactive agent session.
     Chat {
         #[arg(value_name = "PROJECT")]
@@ -89,6 +97,7 @@ fn main() -> std::process::ExitCode {
 
 fn run(cli: Cli) -> Result<(), Box<dyn std::error::Error>> {
     match cli.command {
+        Some(CommandKind::Mcp { register_opencode }) => mcp::run(register_opencode),
         Some(CommandKind::Chat { project, session }) => {
             chat(cli.provider, open_project(project)?, session.as_deref())
         }

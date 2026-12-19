@@ -212,6 +212,49 @@ fn agent_updates_during_discovery_coalesce_for_the_owning_checkout() {
 }
 
 #[test]
+fn disconnect_preserves_queues_and_drafts_while_another_checkout_streams() {
+    let mut app = Workspace::default();
+    let a = started(&mut app, scope(Provider::Codex, "/a"), "same");
+    let b = started(&mut app, scope(Provider::Codex, "/b"), "same");
+    for i in [a, b] {
+        for n in 1..=2 {
+            assert!(app.send(i, format!("queued-{i}-{n}")));
+        }
+        app.sessions[i].draft = format!("draft-{i}");
+    }
+    app.apply(codex("/a", "same", "codex/processExited", json!({})));
+    let commands = app.commands();
+    let [(request, Command::Resume(owner))] = commands.as_slice() else {
+        panic!("only the interrupted checkout should reconnect")
+    };
+    assert_eq!(owner.scope.project, "/a");
+    app.apply(codex(
+        "/b",
+        "same",
+        "item/agentMessage/delta",
+        json!({"itemId":"reply","delta":"still streaming"}),
+    ));
+    app.apply(Event::Completed(*request, Err("offline".into())));
+    assert!(app.commands().is_empty());
+    assert!(app.sessions[b].working());
+    for i in [a, b] {
+        let session = &app.sessions[i];
+        assert_eq!(session.draft, format!("draft-{i}"));
+        assert_eq!(session.queue.len(), 2);
+        assert_eq!(session.queue[0].text, format!("queued-{i}-1"));
+        assert_eq!(session.queue[1].text, format!("queued-{i}-2"));
+        assert_eq!(
+            session
+                .conversation
+                .entries
+                .iter()
+                .any(|e| e.text == "still streaming"),
+            i == b
+        );
+    }
+}
+
+#[test]
 fn disconnect_recovery_is_bounded_and_resuming_restored_queues_loads_history_first() {
     let mut app = Workspace::default();
     let index = started(&mut app, scope(Provider::Codex, "/a"), "s");

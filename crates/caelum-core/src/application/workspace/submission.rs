@@ -322,6 +322,34 @@ impl Workspace {
         self.send_raw(index, prompt)
     }
 
+    /// Submit literal text without borrowing the user's editor, attachments or
+    /// selection. Failed deliveries remain in the queue, never in the draft.
+    pub fn send_background(&mut self, index: usize, text: String) -> Result<(), String> {
+        let session = self.sessions.get(index).ok_or("Unknown session")?;
+        if text.trim().is_empty() {
+            return Err("Empty prompt".into());
+        }
+        if !session.can_submit() || session.queue_paused() || session.error.is_some() {
+            return Err("Session is not accepting prompts".into());
+        }
+        if let Some(reason) = self.worktree_prune_blocker(&session.scope.project) {
+            return Err(reason.into());
+        }
+        let refresh = (!session.loaded() || session.disconnected) && !session.loading();
+        let prompt = QueuedPrompt {
+            skills: Vec::new(),
+            provider_command: false,
+            text,
+            options: session.options.clone(),
+        };
+        self.sessions[index].queue.push(prompt);
+        if refresh {
+            self.refresh(index);
+        }
+        self.advance_queue(index);
+        Ok(())
+    }
+
     pub(super) fn send_raw(&mut self, index: usize, text: String) -> bool {
         let prompt = QueuedPrompt {
             skills: Vec::new(),
