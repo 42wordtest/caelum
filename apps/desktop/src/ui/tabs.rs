@@ -123,6 +123,7 @@ pub struct State {
     recent: Vec<FeedSession>,
     groups: groups::Groups,
     drag: TabDragState,
+    held: Option<layout::PointerLayout>,
     locked_widths: Vec<f32>,
     preview: Preview,
     revealed: Option<(usize, usize, u32)>,
@@ -130,6 +131,7 @@ pub struct State {
 
 impl State {
     pub(crate) fn restore(&mut self, app: &Application) {
+        self.held = None;
         self.open = app
             .open_tabs
             .iter()
@@ -146,7 +148,7 @@ impl State {
         self.groups = groups::Groups::default();
     }
 
-    fn remember(&self, app: &mut Application) {
+    fn remember(&mut self, app: &mut Application) {
         if self.open.len() != app.open_tabs.len()
             || self
                 .open
@@ -154,6 +156,7 @@ impl State {
                 .zip(&app.open_tabs)
                 .any(|(tab, id)| !tab.matches(id))
         {
+            self.held = None;
             app.open_tabs.clear();
             app.open_tabs.extend(self.open.iter().map(Open::feed));
         }
@@ -222,6 +225,9 @@ impl State {
         self.groups.sync(app, &mut self.open, active);
         self.remember(app);
         self.recent.retain(|id| app.open_tabs.contains(id));
+        if !allow || self.recent.last() != active {
+            self.held = None;
+        }
         if let Some(active) = active.filter(|id| allow && app.open_tabs.contains(id))
             && self.recent.last() != Some(active)
         {
@@ -234,6 +240,14 @@ impl State {
         self.open.iter().position(|tab| tab.matches(feed))
     }
 
+    fn key(&self, index: usize) -> String {
+        let id = self
+            .groups
+            .collapsed_id(index)
+            .unwrap_or_else(|| self.open[index].id());
+        format!("t-{id}")
+    }
+
     pub(crate) fn poll_preview(&mut self) -> bool {
         if self.preview != Preview::Dismissing {
             return false;
@@ -244,17 +258,16 @@ impl State {
 
     // Reveal on selection or resize, but let the user scroll away to browse other tabs.
     pub(crate) fn reveal(&mut self, active: Option<&FeedSession>, width: f32, tx: &mut Tx) {
+        if self.held.is_some() {
+            return;
+        }
         let target = active
             .and_then(|feed| self.position(feed))
             .map(|index| (index, self.open.len(), width as u32));
         if self.revealed != target {
             self.revealed = target;
             if let Some((index, ..)) = target {
-                let id = self
-                    .groups
-                    .collapsed_id(index)
-                    .unwrap_or_else(|| self.open[index].id());
-                tx.scroll_into_view(format!("t-{id}"));
+                tx.scroll_into_view(self.key(index));
             }
         }
     }
@@ -293,6 +306,7 @@ fn activate(s: &mut Workspace, tab: &Open) {
 }
 
 pub(crate) fn select(s: &mut Workspace, id: &str) {
+    live_mut(s).tabs.held = None;
     let tab = if let Some(path) = id.strip_prefix("project-") {
         let tabs = &mut live_mut(s).tabs;
         tabs.revealed = None;
@@ -447,7 +461,12 @@ struct Label<'a> {
     text_width: f32,
 }
 
-fn labels<'a>(l: &'a crate::live::Live, selected: Option<usize>, k: &Kit) -> Vec<Label<'a>> {
+fn labels<'a>(
+    l: &'a crate::live::Live,
+    selected: Option<usize>,
+    titled: Option<usize>,
+    k: &Kit,
+) -> Vec<Label<'a>> {
     let font = layout::font(k);
     let tabs = &l.tabs;
     tabs.groups
@@ -459,7 +478,7 @@ fn labels<'a>(l: &'a crate::live::Live, selected: Option<usize>, k: &Kit) -> Vec
             let active = selected == Some(slot.index);
             let (title, _) = identity(&l.app, tab);
             let text = group
-                .filter(|_| slot.header || (!active && !slot.expanded))
+                .filter(|_| slot.header || (titled != Some(slot.index) && !slot.expanded))
                 .map(|path| crate::checkouts::project_name(&l.app, path))
                 .filter(|name| !name.is_empty())
                 .unwrap_or(title);
@@ -544,6 +563,9 @@ fn item<'a>(
     let mut item = TabItem::new(label.tab.id(), text)
         .status(label.status)
         .closable(true);
+    if label.active && label.text != label.title {
+        item = item.help(label.title);
+    }
     if label.slot.expanded {
         item = item.avatar(rune::el());
     } else {
@@ -636,16 +658,20 @@ fn threads(s: &Workspace, k: &Kit, viewport: Option<f32>) -> El {
             .collapsed_id(i)
             .unwrap_or_else(|| l.tabs.open[i].id())
     });
-    let labels = labels(l, selected, k);
+    let sizing = l.tabs.held.unwrap_or(layout::PointerLayout {
+        title: selected,
+        viewport,
+    });
+    let labels = labels(l, selected, sizing.title, k);
     let slots: Vec<_> = labels.iter().map(|label| label.slot).collect();
     // Rune paints the close control over this ground, including when hidden.
-    let ground = if slots.iter().any(|slot| slot.expanded) {
-        k.c.layer_02
-    } else {
-        k.c.bg_deep
-    };
+    let expanded = slots.iter().any(|slot| slot.expanded);
+    let ground = if expanded { k.c.layer_02 } else { k.c.bg_deep };
     let selected = selected.and_then(|i| slots.iter().position(|slot| slot.represents(i)));
-    let layout = layout::measure(&l.tabs, &labels, selected, viewport);
+    let titled = sizing
+        .title
+        .and_then(|i| slots.iter().position(|slot| slot.represents(i)));
+    let layout = layout::measure(&l.tabs, &labels, titled, sizing.viewport);
     let items: Vec<_> = labels
         .into_iter()
         .enumerate()
@@ -681,12 +707,13 @@ fn threads(s: &Workspace, k: &Kit, viewport: Option<f32>) -> El {
                         })
                         .collect()
                 },
-                |s, id, _| select(s, id),
+                switching::choose,
             ))
     } else {
         plus(k)
     };
-    TabStrip::new("thread-tabs-bar", TabOrientation::Horizontal)
+    let left = rune::memo::window_layout_with(layout::SCROLL, |r| r[0]);
+    let strip = TabStrip::new("thread-tabs-bar", TabOrientation::Horizontal)
         .fill(ground)
         .label("Open threads")
         .tabs(items)
@@ -717,7 +744,15 @@ fn threads(s: &Workspace, k: &Kit, viewport: Option<f32>) -> El {
                 Preview::Hidden
             };
         })
-        .on_select(|s: &mut Workspace, id: &str, _: &mut Tx| select(s, id))
+        .on_select(move |s: &mut Workspace, id: &str, tx: &mut Tx| {
+            select(s, id);
+            if !expanded && !id.starts_with("project-") && tx.press_point().is_some() {
+                let tabs = &mut live_mut(s).tabs;
+                tabs.preview = Preview::Hidden;
+                tabs.held = Some(sizing);
+                layout::keep_scroll(left, tx);
+            }
+        })
         .on_close(move |s: &mut Workspace, id: &str, _: &mut Tx| {
             live_mut(s).tabs.locked_widths.clone_from(&layout.widths);
             close(s, id);
@@ -740,5 +775,17 @@ fn threads(s: &Workspace, k: &Kit, viewport: Option<f32>) -> El {
             },
         )
         .build(k)
-        .children(preview::view(s, k))
+        .children(preview::view(s, k));
+    row()
+        .w_full()
+        .min_w(0.)
+        .child(strip)
+        .on_hover_change(|s: &mut Workspace, inside, tx| {
+            let tabs = &mut live_mut(s).tabs;
+            if !inside && tabs.held.take().is_some() {
+                tabs.revealed = None;
+            } else {
+                tx.live_only();
+            }
+        })
 }
