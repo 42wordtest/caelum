@@ -314,6 +314,7 @@ impl Workspace {
                     auto_resume: s.auto_resume(),
                     inbox: s.inbox.items.iter().map(|item| item.saved()).collect(),
                     archived: s.archived(),
+                    local_visibility: s.local_visibility,
                     reading: s.reading,
                     unread: s.unread,
                     origin: s.origin.clone(),
