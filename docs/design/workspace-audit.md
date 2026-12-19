@@ -2,7 +2,7 @@
 
 **The workspace is clearest when it tells you what changed and lets you keep your place. It is weakest when the same position silently acquires a different meaning.** A second click can act on a different command. A permission can squeeze the active conversation out of view. A failed check and a clean run can look identical when folded.
 
-Start with those three cases. Keep the reading column, the direct session list, and the restrained Vercel palette as controls.
+Start with those three cases. Keep the reading column, the direct session list, and the restrained Vercel palette as controls. [See the implementation comparisons](#implementation-comparisons).
 
 ## Evidence and priorities
 
@@ -144,3 +144,37 @@ Additional compact replays use `--design-fixture --size 800x620 --scale 2 --at 1
 | `thread-tabs` | Press `t-local-4` at .25, Ctrl+Tab at .80, type `check` at 1.30 |
 | `work-fold-live` | Open `live-work-fold-opencode-work-reasoning-0` at .15; scroll `live-transcript-0` by −210 at .70 |
 | `turn-summary` | Expand `turn-summary-toggle-0-reply` at .25, open `turn-summary-file-0-reply-0` at .50, Escape at .94 |
+
+## Implementation comparisons
+
+These follow the [original audit](https://github.com/caelurium/caelum/blob/342ed979/docs/design/workspace-audit.md). Each comparison uses the same native fixture, 800 × 620 pt window, appearance and input up to the indicated step. The numbers below are measurements from the element trees. The choices are design judgments.
+
+### One decision per gesture
+
+![After two taps on the release and the chosen design, then after a deliberate third tap](previews/audit-result-decision.png)
+
+**51–53.** Two taps 110 ms apart used to leave both decisions pending. Now the lint command is still available, with the one-time scope explicit. A new press at 1.25 s decides it. Repeating **Deny** also advances once. Keeping the queue moving lets someone decide a second request before the first acknowledgement arrives. The [regression tests](../../apps/desktop/src/tests/approval_rules.rs) check the outgoing request IDs and held Space separately.
+
+### Keep the composer in place
+
+![Bottom strip and paired navigation, with the same request, draft and session selection](previews/audit-result-layout.png)
+
+**54–55.** Both approaches restore the selected conversation below the waiting one. The bottom strip takes 89 pt from the conversation. Pairing destinations saves 96 pt in the sidebar alone; correcting the approval's scroll area recovers a further 4 pt here. The composer stays at y = 492.
+
+| Session viewport | Release | Bottom strip | Paired navigation |
+| --- | ---: | ---: | ---: |
+| Feed, 312 pt sidebar | 274 pt · 3 full rows | 274 pt · 3 | 370 pt · 5 |
+| Request, 312 pt | 96 pt · 1 | 185 pt · 2 | 196 pt · 2 |
+| Request, 200 pt | 80 pt · 0 | 185 pt · 2 | 160 pt · 1 |
+
+![The narrow release, an icon shortcut experiment, paired labels and the next request](previews/audit-result-narrow.png)
+
+**56–59.** At 200 pt the bottom strip fits one more complete row, but the paired design retains the current title and more reading space. Four icon shortcuts above Chats and Projects needed the same three rows as six names. Keep the names. The footer now ends at y = 612 instead of 632. Both decisions stay at y = 527 through the queue, including with search open. Long commands scroll independently.
+
+The layout responds to the sidebar body, including when it floats over an inspector. Taller sidebars keep the single column. In the paired layout, ↑ from Projects lands on Automations, ← on Pull requests, ↓ on Chats. Selection stays in the original conversation until activation. The search replay found Rune, and the unsent draft survived switching projects and back.
+
+### Describe attempts, retain the breakdown
+
+![The same five steps in light and dark: release, condensed count, and chosen detailed count with failures](previews/audit-result-work.png)
+
+**60–62.** The condensed total is shorter but loses the difference between reading and running tools. The full breakdown, two failed attempts and 59.0 s fit the same 28 pt row. The accessible description includes the count. Opening the group replaces that count with step outcomes, including the successful retry. The separate exit-1 example shows **1 failed**. A clean group gains no status text. Whether people interpret the count as earlier attempts still needs a reader study.
