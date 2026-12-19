@@ -85,6 +85,7 @@ use std::{
 pub enum Screen {
     Home,
     Overview,
+    Automations,
     #[default]
     Conversation,
     Files,
