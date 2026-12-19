@@ -79,3 +79,57 @@ Two experimental native builds, matched by fixture, window, appearance and task.
 ![Always showing all files versus paging through recorded changes in a full-width diff](previews/continuity-siblings.png)
 
 **98–100 · Open the second file at 800.** A highlights it in the full review. Every path is one click away, with 532 pt left for code. B steps through the captured files within the single-file view, keeping 776 pt for code and one attachment target. One press reaches `theme.rs`. For a file many places away, B still requires **Review all**. Neither experiment by itself resolves the contradictory review actions on wide windows.
+
+## Implementation comparisons
+
+These compare [the control](https://github.com/caelurium/caelum/commit/5414af37) with [the chosen build](https://github.com/caelurium/caelum/commit/f18a347b). Each before/after pair uses the same fixture, window, theme and input. Live elapsed times can vary. Measurements are in window points. The images are native crops; markers and captions are outside the app.
+
+### Keep the target under the pointer
+
+![Two taps on website, followed by pointer exit. Returning to a draft by shortcut and choosing a working thread from the menu.](previews/continuity-result-tabs.png)
+
+**101–103.** Keep the actual project label and its allotted space while the pointer works in the strip. Highlight the selection immediately. On exit, give the active title the space back. This avoids both the equal-width prototype's short titles and the held-width prototype's gap. At 1512 pt, website keeps x=620 and width 111 during the two taps, then shows **Ship the refreshed landing page** at width 258. The cost is that the old tab still shows its longer title until exit. All seven tabs fit.
+
+| Wide window · 13 starting points per appearance | Website selected | Website closed | Workshop selected instead |
+| --- | ---: | ---: | ---: |
+| Before · 200 ms between taps | 8 | 5 | 0 |
+| Before · 550 ms | 4 | 4 | 5 |
+| Now · either interval | 13 | 0 | 0 |
+
+The light and dark results agreed. In the compact window, all 12 body points stayed on website at both intervals (x = 470, 494, 505, 510, 512, 514, 516, 518, 520, 523, 525, 527). The thirteenth point, x=530, was on Close from the outset. A separate press on Close after selecting the body still closes the intended tab.
+
+**104–107.** Ctrl+Tab after a pointer selection now returns to the selected thread's editor. The pasted suffix lands after `My draft`; Space enters a space. Choosing website from **Open threads** with Enter or a click accepts `Returned` immediately. Escape still goes to the menu button. If the user was already navigating tabs with arrows, the visible focus ring follows the selection and the next arrow still works. A choice-only question takes focus on its first answer. Selection replacement and Undo affect the original draft.
+
+### Keep the first draft steady
+
+![Empty Home before and after, then a project starter disappearing without moving the editor or Send.](previews/continuity-result-home.png)
+
+**108–111.** When no project folders are available, **Open folder…** takes one press to reach the system chooser, down from three. It uses the starter position and stays available after typing. Sending a general chat still works. With a checkout, the suggestion disappears on typing, leaving a 28 pt row with no hidden action. That small amount of empty space keeps the editor and Send fixed through type, select all and delete. The measured y positions are 308 and 358 at 800 × 620; 502.25 and 552.25 at 1280 × 1000. Longer drafts can still grow.
+
+### Protect the waiting task and the reading area
+
+![Before and after with two queued messages and eight tasks, then with the queue cleared.](previews/continuity-result-tasks.png)
+
+**112–115.** Keep two independent disclosures. At 800 × 620 the expanded task list shows three rows, with the waiting request first. The fourth row now needs scrolling. The composer shrinks from 325 to 297 pt, or 391 to 363 pt with the queue open too. The editor, Stop and submit controls stay put. Taller panes keep four rows. Opening either disclosure last and pressing Escape closes just that disclosure.
+
+With the queue cleared, specific task counts replace the separate generic **Working…** line, recovering 30 pt even with tasks folded. A pending submission, foreground activity, retry or stop keeps its own status. When a queue exists its heading still carries progress.
+
+### Follow the selected change
+
+![One expansion action for the turn. Move from composer.rs to theme.rs, select a line, expand the review and attach it to the draft.](previews/continuity-result-review.png)
+
+**116–117.** While inspecting this turn, **Review all** is the only route to the full review. Closing the inspector restores inline **Review**. The transcript still shows the chronological patch and its file index. Other turns keep their own actions.
+
+**118–121.** At 800 pt, Previous and Next sit beside the layout selector so changing **Add patch** to **Add selection** cannot move them. Reading the next file takes one press and keeps all 776 pt for code. A single recorded file needs no paging controls. With the diff focused, `[` and `]` work in both layouts. Rows without a patch are skipped; a capture containing several diffs is one transcript row, and the keys visit its individual diffs first.
+
+Changing files clears the previous line. Expanding the same file preserves the selection, including which diff within a capture it belongs to. The third file remains selected through **Review all**, and **Add selection** returns to the original draft with `src/theme.rs`. Back without attaching returns focus to the second row where the inspection began.
+
+### Check the edge of the strip
+
+![A partly visible tab at the edge of a compact window and the position of New thread when opening Workshop from Home.](previews/continuity-result-edge.png)
+
+**122–127.** Holding the label alone still let automatic scrolling bring Close under the pointer. At 800 × 620, tap (588, 22) at 0.35 and 0.90 s. The control closes Workshop and selects rune. The revised strip keeps Workshop at x=556 during both taps and reveals it at x=480 when the pointer moves to (540, 200).
+
+**128–131.** The markers here locate the final centre of **New thread**. From Home, opening Workshop brings in Timeline, Peaceful mode and Attach to project. The plus used to move left 84 pt. In a separate control replay, clicking rune at (659, 22) at 0.72 and 1.30 s actually **created a new draft**. Reserving the standard actions across the open threads keeps the plus at x=627 on both surfaces. The trade-off is less of the next tab visible on compact Home.
+
+These results describe simulated native input. They do not estimate accidental-click rates, reading speed or system dialog behaviour on a person's machine.
