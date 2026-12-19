@@ -1,5 +1,60 @@
 # Long-session scrollback
 
+## Transcript residency
+
+Run in a fresh process, without parallel tests:
+
+```sh
+nix develop -c cargo test --locked -p caelum-desktop transcript_residency_profile -- --ignored --nocapture --test-threads=1
+```
+
+The profile mounts an 800×948 headless window at scale 2, switches through
+each session, edits the first draft and closes the other tabs ten times.
+Closing a tab retains its session. RSS samples (bytes) cover the process before
+setup, after mounting, after each cycle and after dropping the runtime. Allocator
+and font caches may survive teardown. Missing samples are null.
+
+The small workload has two 100-entry sessions. Large uses the 1,000-turn
+scroll fixture with five background sessions receiving deltas between cycles.
+Media replaces one background history with 100 file changes and five embedded
+images. For sustained frame timings use the separate scroll replay below.
+
+The folded-row cache used to reserve space for a disclosure on every row,
+including plain text. Storing disclosure data separately reduces the inline
+stride from 112 to 24 bytes on 64-bit hosts, saving 88,000 bytes per 1,000
+ordinary slots. Each folded group now needs one allocation. A compile-time
+budget limits the inline row to three machine words.
+
+### Sample on Apple M4, macOS arm64
+
+Optimized test profile, one fresh process per revision, before adding the
+third workload. Times are CPU milliseconds through the next headless frame,
+not presentation latency. Open includes fixture creation and simulated warmup.
+
+| Workload | Row storage | Open | Switch p95 | Input p95 | RSS after cycle 10 (MiB) |
+| --- | --- | ---: | ---: | ---: | ---: |
+| Small | Inline | 36.08 | 3.76 | 1.61 | 62.1 |
+| Small | Separate | 35.88 | 3.45 | 1.44 | 61.4 |
+| Large | Inline | 36.97 | 5.28 | 5.62 | 106.8 |
+| Large | Separate | 33.01 | 4.31 | 2.60 | 104.6 |
+
+Only the layout saving is deterministic. Ten input samples make p95 the
+slowest sample. For regressions compare medians of five isolated runs on the
+same host and build profile. Investigate a repeatable >20% rise in input or
+switch p95, or >8 MiB RSS growth between cycles 3 and 10. Check a longer
+capture before attributing growth to a leak.
+
+### Linux x86-64 cross-check
+
+With the separate disclosure storage, the media workload took 71.44 ms to
+mount after the other workloads, 12.40 ms p95 to switch and 8.30 ms p95 to
+edit. RSS grew 1.38 MiB between cycles 3 and 10. In the same optimized test
+process, `transcript_scrollback_profile` measured 1.67 ms p95 CPU time per
+frame without streaming and 2.05 ms with background deltas (1,920 frames
+each). These are single-run observations, not cross-platform targets.
+
+## Visible-row invalidation
+
 The transcript's visible-row observer maintains the mounted-entry set and current
 timeline prompt. Those are bookkeeping for later handlers and polling; changing
 them does not itself change the view. Previously, crossing a visible row boundary

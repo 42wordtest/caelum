@@ -484,11 +484,16 @@ fn large_grouped_catalog_keeps_keyboard_focus_reachable_across_sections_and_at_t
     });
     advance(&mut rt, 0.2);
 
-    for _ in 0..78 {
+    let first_custom = 60
+        + caelum_core::application::commands::COMMANDS
+            .iter()
+            .filter(|(_, _, command)| command.available(scope.provider))
+            .count();
+    for _ in 0..first_custom {
         key(&mut rt, Key::Down, Mods::default());
     }
     let active = live(&rt.state).completion.active;
-    assert_eq!(active, 78);
+    assert_eq!(active, first_custom);
     assert!(
         rt.elements()
             .iter()
@@ -500,7 +505,7 @@ fn large_grouped_catalog_keeps_keyboard_focus_reachable_across_sections_and_at_t
         key(&mut rt, Key::Down, Mods::default());
     }
     let active = live(&rt.state).completion.active;
-    assert_eq!(active, 108);
+    assert_eq!(active, first_custom + 30);
     assert_choice_visible(&rt, active);
     let mounted = rt
         .elements()

@@ -105,6 +105,18 @@ fn stop_during_vm_submission_waits_for_the_confirmed_conversation() {
             (_, Command::Remote(Operation::Follow(_, followed, _)))
         ] if stopped == &run && followed == &run
     ));
+    complete(&mut rt, commands[0].0, Err("Stop failed".into()));
+    assert!(element(&rt, "remote-stop").focusable);
+    assert!(
+        rt.elements()
+            .iter()
+            .any(|e| e.text.as_deref() == Some("Stop failed"))
+    );
+    click(&mut rt, "remote-stop");
+    assert!(matches!(
+        live_mut(&mut rt.state).app.commands().as_slice(),
+        [(_, Command::Remote(Operation::Interrupt(_, retried)))] if retried == &run
+    ));
 }
 
 #[test]

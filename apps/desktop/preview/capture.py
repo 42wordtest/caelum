@@ -19,6 +19,11 @@ interactions = {
     "thread-switcher": ("thread-tabs", [{"t": 0.35, "key": "thread-switcher-trigger"}]),
     "thread-groups": ("thread-groups", []),
     "thread-groups-open": ("thread-groups", [{"t": 0.35, "key": "t-project-/projects/caelum"}]),
+    "thread-pins": ("thread-groups", [
+        {"t": 0.2, "type": "secondary-click", "key": "t-project-/projects/caelum"},
+        {"t": 0.4, "key": "pin-project"},
+        {"t": 0.7, "key": "t-project-/projects/caelum"},
+    ]),
     "thread-preview": ("thread-tabs", [{"t": 0.5, "type": "move", "key": "t-local-4"}]),
     "split-switcher": ("composer-split-many", [{"t": 0.35, "key": "split-switcher-trigger"}]),
     "split-overview": ("composer-split", [
@@ -74,6 +79,7 @@ interactions = {
         {"t": 0.45, "paste": "rune fix/ navigation"},
     ]),
     "checkpoint-restore": ("checkpoints", [{"t": 0.25, "key": "checkpoint-restore"}]),
+    "handoff-review": ("handoff", [{"t": 0.25, "key": "handoff-generate"}]),
     "context-usage-details": ("messages", [{"t": 0.25, "key": "context-usage"}]),
     "vm-tool-output": ("remote-trace", []),
     "vm-work": ("remote-work", []),
@@ -106,6 +112,7 @@ interactions = {
         {"t": 0.25, "key": "nav-home"}, {"t": 0.5, "type": "move", "x": 0, "y": 0},
     ]),
     "home-continue-on-vm": ("home-draft", [{"t": 0.25, "key": "composer-target"}, {"t": 0.5, "key": "continue-on-vm"}]),
+    "home-project-hover": ("home", [{"t": 0.65, "type": "move", "key": "home-destination-trigger"}]),
     "remote-handoff-new": ("remote-handoff", [{"t": 0.25, "key": "handoff-new-vm"}]),
     "question-invalid": ("questions", [{"t": 0.25, "key": "question-fixture-target-0"}, {"t": 0.5, "key": "question-submit-fixture"}]),
     "question-pending": ("questions", [{"t": 0.25, "key": "question-submit-fixture"}]),
@@ -187,6 +194,13 @@ interactions = {
     "user-copy": ("messages", [
         {"t": 0.15, "type": "scroll", "key": "live-transcript-0", "dy": 180, "dur": 0.15},
         {"t": 0.6, "type": "move", "key": "copy-user-0-opencode-formatted"},
+    ]),
+    "automations-create": ("automations", [{"t": 0.25, "key": "automation-new"}]),
+    "automations-edit": ("automations", [{"t": 0.25, "key": "automation-edit-nightly-audit"}]),
+    "automations-trigger": ("automations-editor", [{"t": 0.25, "key": "automation-trigger-trigger"}]),
+    "automations-target": ("automations-editor", [
+        {"t": 0.1, "type": "scroll", "key": "automations-scroll", "dy": -260, "dur": 0.2},
+        {"t": 0.4, "key": "automation-target-trigger"},
     ]),
     "merge-method": ("checks", [{"t": 0.25, "key": "merge-method-trigger"}]),
     "auto-merge-enabling": ("merge-blocked", [{"t": 0.25, "key": "set-auto-merge"}]),
@@ -422,17 +436,18 @@ scenes += ("session-feed", "session-feed-details", "session-feed-child", "sessio
 scenes += ("conversation-overview",)
 scenes += ("sidebar-worktrees", "sidebar-worktrees-many", "sidebar-worktrees-projects", "sidebar-worktrees-vercel", "worktrees-empty")
 scenes += ("vercel-worktrees", "vercel-worktrees-empty", "worktree-manager", "worktree-discard")
+scenes += ("automations", "automations-empty", "automations-editor", "automations-gate", "automations-attention", "automations-artifact")
 scenes += ("vercel-timeline",)
 scenes += ("patch-short", "patch-long", "patch-multi", "vercel-patch-short", "vercel-patch-long", "vercel-patch-multi")
 scenes += ("about-checking", "about-current", "about-update", "about-release", "about-ahead", "about-error", "vercel-about", "vercel-about-update")
 scenes += ("tool-running", "tool-failure", "compaction", "compaction-running", "compaction-empty", "compaction-error", "compaction-interrupted", "vercel-compaction")
 scenes += ("tool-output-long", "vercel-tool-output-long", "tool-search", "vercel-tools")
-scenes += ("composer-empty", "composer-multiline", "composer-queued", "composer-queue-error", "composer-attachments")
+scenes += ("composer-empty", "composer-voice", "composer-multiline", "composer-queued", "composer-queue-error", "composer-attachments")
 scenes += ("composer-long", "composer-attachment-status", "composer-attachment-preview", "composer-image-preview")
 scenes += ("composer-paste", "performance", "monitor-session", "monitor-workspace", "monitor-delivery")
 scenes += ("models-settings", "provider-agents")
 scenes += ("fork",)
-scenes += ("checkpoints",)
+scenes += ("checkpoints", "handoff")
 scenes += ("remote-working", "remote-creating", "remote-setup-failed", "remote-stopped")
 scenes += ("remote-machine", "remote-changes", "remote-picker", "remote-settings", "remote-create")
 scenes += ("ssh-machines", "ssh-machine-form", "ssh-machine-detail", "ssh-machine-forget", "ssh-checkout-picker", "ssh-opencode-v1", "ssh-archive", "ssh-delete")
@@ -639,6 +654,16 @@ EXPECTATIONS = {
     "timeline-search": Expect(texts=("The tab strip now restores the selected thread.", "continue")),
     "vercel-timeline": Expect((("button", "Earlier turns"),), texts=("5 turns", "Error", "Running", "Updated the sidebar in PR #42.")),
     "timeline-bookmarks": Expect((("button", "Show all turns"),), texts=("2 bookmarks", "Updated the sidebar in PR #42.")),
+    "automations-create": Expect((("form", "New automation"),)),
+    "automations-edit": Expect((("form", "Edit automation"),)),
+    "automations": Expect((
+        ("button", "New automation"),
+        ("button", "Run Nightly dependency audit now"),
+    )),
+    "automations-attention": Expect((
+        ("button", "Manage"),
+        ("button", "Nightly VM audit"),
+    )),
     "diagram-inspector": Expect((("region", "Mermaid diagram"), ("img", "Mermaid diagram"))),
     "mermaid": Expect(MERMAID),
     "mermaid-architecture": Expect(MERMAID),
@@ -690,7 +715,7 @@ def capture_plan(binary, output, only=()):
                 command = [
                     str(binary), "--design-fixture", "--theme", theme,
                     *(["--chrome"] if label in ("window-chrome", "window-chrome-collapsed") else []),
-                    "--scale", "1", "--at", "1.8" if label == "patch-expanded" else "1", "--size",
+                    "--scale", "1", "--at", "1.8" if label in ("patch-expanded", "thread-pins") else "1", "--size",
                     "800x620" if compact or scene in ("compact", "crowded") else
                     "1600x950" if label in ("conversation-overview-idle", "overview-sidebar", "overview-pr-list", "overview-pr-search", "overview-worktree-search") else
                     "1512x982" if scene == "thread-subagents" else
@@ -904,7 +929,12 @@ def main():
     parser.add_argument("--workers", type=int, choices=range(1, 5), default=min(4, os.cpu_count() or 1))
     parser.add_argument("--only", action="append", default=[], metavar="LABEL",
                         help="capture only this scene or interaction label (repeatable)")
+    parser.add_argument("--binary", type=Path, help="use a prebuilt desktop executable")
     args = parser.parse_args()
+    output = args.output.resolve()
+    if args.binary:
+        capture_all(capture_plan(args.binary.resolve(), output, args.only), output, args.workers)
+        return
     started = time.perf_counter()
     build = subprocess.run(
         ["cargo", "build", "--locked", "-p", "caelum-desktop", "--message-format=json-render-diagnostics"],
@@ -916,7 +946,6 @@ def main():
     binary = next(Path(item["executable"]) for item in artifacts
                   if item["reason"] == "compiler-artifact" and item.get("executable")
                   and item["target"]["name"] == "caelum-desktop")
-    output = args.output.resolve()
     plan = capture_plan(binary, output, args.only)
     capture_all(plan, output, args.workers, build_seconds=build_seconds)
 

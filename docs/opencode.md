@@ -109,6 +109,31 @@ OpenCode's managed v2 server always uses Basic authentication: when `OPENCODE_SE
 
 ## Code Mode
 
+### Cross-session tools
+
+With the updated Caelum CLI and desktop installed, run this once:
+
+```sh
+caelum mcp --register-opencode
+```
+
+This registers the current CLI executable as a global local MCP server named
+`caelum`. Other OpenCode clients using this configuration share access to all
+Caelum workspace sessions. Run the command again if the CLI moves. OpenCode
+starts `caelum mcp` over stdio; only tool calls require the desktop to be open.
+The adapter discovers the [local API](api.md) on each call.
+
+```js
+return await tools.caelum.sessions_list({})
+```
+
+Use `sessions_status`, `sessions_read` or `sessions_send` with an `id` from
+the list. `sessions_send` also takes `prompt`. Use `worktrees_list` to find an
+available checkout for `sessions_create` (`worktree`, `provider`, optional
+`prompt`). A submitted prompt may be queued. Inspect status before resending.
+
+### Agent permissions
+
 OpenCode exposes [Code Mode](https://opencode.ai/docs/tools/#execute) through
 `execute`. Caelum's Orchestrator preset inherits that permission while denying
 shell commands, edits and recursive delegation. Loading the agent picker

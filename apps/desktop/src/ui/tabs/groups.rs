@@ -16,6 +16,7 @@ struct Project {
     len: usize,
     active: bool,
     collapsed: bool,
+    pinned: bool,
 }
 
 impl Project {
@@ -26,6 +27,15 @@ impl Project {
 
 impl Groups {
     pub fn sync(&mut self, app: &Application, open: &mut [Open], active: Option<&FeedSession>) {
+        let pins = &app.preferences.pinned_projects;
+        if !pins.is_empty() {
+            open.sort_by_key(|tab| {
+                tab.feed()
+                    .project_group(app)
+                    .and_then(|path| pins.iter().position(|p| p == path))
+                    .unwrap_or(usize::MAX)
+            });
+        }
         let selected = active.and_then(|id| id.project_group(app));
         let mut projects = HashMap::new();
         for (index, tab) in open.iter().enumerate() {
@@ -36,6 +46,7 @@ impl Groups {
                 start: index,
                 len: 0,
                 active: selected == Some(path),
+                pinned: app.preferences.pinned_projects.iter().any(|p| p == path),
                 collapsed: self.selected.as_ref() == active
                     && self.projects.get(path).is_some_and(|p| p.collapsed),
             });
@@ -65,7 +76,7 @@ impl Groups {
             }
         }
         for p in projects.values_mut() {
-            p.collapsed &= p.active && p.len >= MIN_GROUP;
+            p.collapsed &= p.active && (p.pinned || p.len >= MIN_GROUP);
         }
         self.selected = active.cloned();
         self.projects = projects
@@ -92,8 +103,10 @@ impl Groups {
 
     pub fn collapsed_id(&self, index: usize) -> Option<String> {
         self.projects.iter().find_map(|(path, p)| {
-            (p.len >= MIN_GROUP && !p.expanded() && (p.start..p.start + p.len).contains(&index))
-                .then(|| format!("project-{path}"))
+            ((p.pinned || p.len >= MIN_GROUP)
+                && !p.expanded()
+                && (p.start..p.start + p.len).contains(&index))
+            .then(|| format!("project-{path}"))
         })
     }
 
@@ -101,10 +114,9 @@ impl Groups {
         let mut slots = Vec::new();
         let mut index = 0;
         while index < count {
-            let group = self
-                .projects
-                .values()
-                .find(|p| p.start == index && p.len >= MIN_GROUP && index + p.len <= count);
+            let group = self.projects.values().find(|p| {
+                p.start == index && (p.pinned || p.len >= MIN_GROUP) && index + p.len <= count
+            });
             let len = group.map_or(1, |p| p.len);
             let expanded = group.is_some_and(Project::expanded);
             let slot = Slot {
@@ -112,9 +124,10 @@ impl Groups {
                 start: index,
                 len,
                 expanded,
+                pinned: group.is_some_and(|p| p.pinned),
                 header: false,
             };
-            if group.is_some() {
+            if group.is_some_and(|p| !p.pinned) {
                 slots.push(Slot {
                     header: true,
                     ..slot
@@ -127,6 +140,18 @@ impl Groups {
         }
         slots
     }
+
+    pub fn pin(&self, path: &str) -> Option<Slot> {
+        let p = self.projects.get(path)?;
+        Some(Slot {
+            index: p.start,
+            start: p.start,
+            len: p.len,
+            expanded: p.expanded(),
+            header: true,
+            pinned: true,
+        })
+    }
 }
 
 #[derive(Clone, Copy)]
@@ -136,9 +161,14 @@ pub(super) struct Slot {
     pub len: usize,
     pub expanded: bool,
     pub header: bool,
+    pub pinned: bool,
 }
 
 impl Slot {
+    pub fn first(self) -> bool {
+        self.index == self.start
+    }
+
     pub fn last(self) -> bool {
         self.index + 1 == self.start + self.len
     }

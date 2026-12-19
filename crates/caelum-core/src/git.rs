@@ -97,6 +97,16 @@ impl GitClient {
         }))
     }
 
+    pub fn recent_commits(&self, path: &str) -> Result<Vec<String>, GitError> {
+        let project = Project::open(path)?;
+        let output = self.run(&project, &["log", "-5", "--format=%h %s", "--", "."])?;
+        self.require_success(&output, "read project commits")?;
+        Ok(output_text(&output.stdout)
+            .lines()
+            .map(str::to_owned)
+            .collect())
+    }
+
     pub fn switch_branch(
         &self,
         project_path: impl AsRef<Path>,
@@ -795,6 +805,16 @@ mod tests {
             .file_diff(&nested_project, "nested.txt")
             .unwrap();
         assert!(diff.untracked.contains("nested change"));
+
+        git(&repository, &["add", "nested"]);
+        git(&repository, &["commit", "-m", "Change selected project"]);
+        git(&repository, &["add", "outside-project.txt"]);
+        git(&repository, &["commit", "-m", "Change unrelated project"]);
+        let commits = GitClient::new()
+            .recent_commits(nested_project.to_str().unwrap())
+            .unwrap();
+        assert_eq!(commits.len(), 1);
+        assert!(commits[0].ends_with("Change selected project"));
     }
 
     #[cfg(unix)]

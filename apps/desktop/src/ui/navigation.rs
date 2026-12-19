@@ -194,6 +194,23 @@ pub(crate) fn sidebar(l: &crate::live::Live, k: &Kit) -> El {
             "Pull requests",
             k,
         ))
+        .child(labelled(
+            button(
+                &crate::automations::SCHEDULE,
+                "Automations",
+                l.panels.screen == Screen::Automations,
+                (crate::automations::attention_count(l) > 0).then_some(k.c.warning.fg),
+                15.0,
+                k,
+                |s, _| {
+                    crate::automations::open_active(s);
+                    s.compact_sidebar.end_peek();
+                },
+            )
+            .key("nav-automations"),
+            "Automations",
+            k,
+        ))
         .children(
             [
                 ("nav-chats", "Chats", &CHAT_ICON, true, chat_requests),

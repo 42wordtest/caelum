@@ -33,6 +33,7 @@ def stage(root: Path, binary: Path) -> Path:
         CFBundleExecutable="caelum-desktop", CFBundlePackageType="APPL",
         CFBundleShortVersionString=version, CFBundleVersion=version,
         CFBundleIconFile="icon.icns", NSHighResolutionCapable=True,
+        NSMicrophoneUsageDescription="Record voice notes to transcribe into prompts on this Mac.",
         LSMinimumSystemVersion="13.0", NSPrincipalClass="NSApplication",
         LSApplicationCategoryType="public.app-category.developer-tools",
     )

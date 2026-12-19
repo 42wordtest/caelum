@@ -32,6 +32,7 @@ pub struct State {
     pub(crate) background: RefCell<Option<Background>>,
     position: Rc<Cell<ScrollPos>>,
     mounted: bool,
+    destination_hovered: bool,
     catalogue: Option<caelum_core::application::Scope>,
 }
 
@@ -42,6 +43,7 @@ impl Default for State {
             background: RefCell::default(),
             position: Default::default(),
             mounted: false,
+            destination_hovered: false,
             catalogue: None,
         }
     }
@@ -108,7 +110,7 @@ pub fn changed(s: &mut Workspace, _: &mut Tx) {
 pub fn send(s: &mut Workspace, tx: &mut Tx) {
     let l = live_mut(s);
     crate::completion::sync_templates(l);
-    if !crate::remote::native::ready(l) {
+    if !crate::remote::native::ready(l) || crate::composer::voice::busy(l) {
         return;
     }
     let trace = l.latency.begin("send_home");
@@ -117,7 +119,9 @@ pub fn send(s: &mut Workspace, tx: &mut Tx) {
         destination_picker(s);
         return;
     }
+    let owner = crate::composer::chrome::Draft::Home(l.app.home.generation());
     if let Some(index) = l.app.send_home() {
+        crate::composer::voice::sent(l, owner);
         l.latency.track(trace, Some(index), false);
         l.home.editor.clear();
         l.home.editor.focused = false;
@@ -154,6 +158,7 @@ pub fn sync(l: &mut Live, tx: &mut Tx) -> bool {
         changed = true;
     }
     if !mounted {
+        l.home.destination_hovered = false;
         l.home.background.get_mut().take();
     }
     changed

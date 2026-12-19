@@ -1,5 +1,6 @@
-use super::{Continuation, Run, RunStatus, Thread, Turn, VmProvider};
+use super::{Continuation, Line, Run, RunStatus, Speaker, Thread, Turn, VmProvider};
 use serde::{Deserialize, Serialize};
+use std::time::{Duration, Instant};
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(from = "Saved", into = "Saved")]
@@ -180,6 +181,7 @@ impl Thread {
     }
 
     pub(crate) fn finish_turn(&mut self) {
+        self.stop_deadline = None;
         match &mut self.state {
             State::Draft(_, turn) => *turn = DraftTurn::Idle,
             State::Managed { turn, .. } => *turn = Turn::Idle,
@@ -213,6 +215,7 @@ impl Thread {
         if let State::Managed { turn, .. } = &mut self.state {
             if turn.run() == Some(expected) {
                 *turn = Turn::Stopping(expected.clone());
+                self.stop_deadline = Some(Instant::now() + Duration::from_secs(10));
             }
         }
     }
@@ -221,7 +224,11 @@ impl Thread {
         if let State::Managed { cursor, turn, .. } = &mut self.state {
             if let Some(run) = turn.run() {
                 *cursor = next;
-                if matches!(turn, Turn::Stopping(_)) {
+                let still_active = matches!(turn, Turn::Stopping(_))
+                    && matches!(status, RunStatus::Queued | RunStatus::Running);
+                // An in-flight poll can predate the interrupt. Give Boat time to
+                // settle, but never permanently disable Stop on an active run.
+                if still_active && self.stop_deadline.is_some_and(|at| Instant::now() < at) {
                     return;
                 }
                 *turn = match status {
@@ -230,6 +237,13 @@ impl Thread {
                     RunStatus::Finishing => Turn::Finishing(run.clone()),
                     RunStatus::Ended(_) => return,
                 };
+                if still_active {
+                    self.stop_deadline = None;
+                    self.append(Line::new(
+                        Speaker::Activity,
+                        "Boat still reports this turn as active. Try Stop again.",
+                    ));
+                }
             }
         }
     }
@@ -253,4 +267,28 @@ impl Thread {
             ..Self::default()
         }
     }
+}
+
+#[test]
+fn an_unconfirmed_stop_becomes_retryable_without_releasing_the_turn() {
+    let run = Run {
+        provider: VmProvider::Pi,
+        conversation: "chat".into(),
+        prompt: "p".into(),
+        id: "r".into(),
+    };
+    let mut thread = Thread::with_saved_turn(run.provider, None, Turn::Queued(run.clone()));
+    thread.stop_run(&run);
+    thread.record_page(Some("next".into()), &RunStatus::Running);
+    assert!(matches!(thread.turn(), Turn::Stopping(_)));
+    assert_eq!(thread.cursor(), Some("next"));
+    assert!(thread.lines.is_empty());
+
+    thread.stop_deadline = Some(Instant::now());
+    thread.record_page(None, &RunStatus::Running);
+    assert_eq!(thread.turn(), &Turn::Following(run.clone()));
+    assert!(thread.lines.last().unwrap().text.contains("Try Stop again"));
+    thread.stop_run(&run);
+    thread.record_page(None, &RunStatus::Finishing);
+    assert_eq!(thread.turn(), &Turn::Finishing(run));
 }

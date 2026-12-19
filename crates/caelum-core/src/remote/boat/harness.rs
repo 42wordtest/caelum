@@ -296,6 +296,16 @@ impl Harness for Boat {
         if response.id != target.machine.id {
             return Err("Boat returned a different machine".into());
         }
+        if !response.ok {
+            return Err("Boat did not accept the stop request. Try Stop again.".into());
+        }
+        if response
+            .conversation_id
+            .as_deref()
+            .is_some_and(|id| id != run.conversation)
+        {
+            return Err("Boat confirmed a stop for a different conversation.".into());
+        }
         Ok(())
     }
 }

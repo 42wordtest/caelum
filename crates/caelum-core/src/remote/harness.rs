@@ -71,6 +71,8 @@ pub struct Thread {
     pub last_activity: Option<u64>,
     #[serde(flatten)]
     state: state::State,
+    #[serde(skip)]
+    stop_deadline: Option<std::time::Instant>,
     pub lines: Vec<Line>,
     pub draft: String,
 }
@@ -84,6 +86,7 @@ impl Default for Thread {
             effort: None,
             last_activity: None,
             state: Default::default(),
+            stop_deadline: None,
             lines: Vec::new(),
             draft: String::new(),
         }

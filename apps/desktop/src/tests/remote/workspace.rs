@@ -483,6 +483,7 @@ fn composer_tracks_the_exact_run_through_queue_tool_stream_stop_and_completion()
             .iter()
             .all(|l| !l.partial && l.speaker != Speaker::Tool(ToolState::Running))
     );
+    assert!(live_mut(&mut rt.state).app.send_remote(id, "Continue"));
 }
 
 #[test]
