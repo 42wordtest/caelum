@@ -349,6 +349,7 @@ fn grouped(l: &super::Live, rows: Vec<FeedSession>, projects: bool) -> Vec<Item>
 fn threads(s: &Workspace, k: &Kit) -> El {
     let l = live(s);
     let root = col()
+        .key("sidebar-threads")
         .w_full()
         .h_full()
         .min_h(0.0)
@@ -502,13 +503,13 @@ fn action_bar(s: &Workspace, k: &Kit, project: Option<&str>, feed: &Feed) -> El 
                 .px(6.)
                 .key("new-session")
         } else {
-            k.interactive(
+            let switcher = k.interactive(
                 row()
                     .h(28.0)
                     .min_w(0.)
                     .shrink()
-                    .px(if compact && all { 1. } else { 6. })
-                    .gap(if compact { 2. } else { 6. })
+                    .px(if compact && all { 0. } else { 6. })
+                    .gap(if compact { 0. } else { 6. })
                     .center_y()
                     .radius(6.0)
                     .fill(if picker_open {
@@ -546,7 +547,11 @@ fn action_bar(s: &Workspace, k: &Kit, project: Option<&str>, feed: &Feed) -> El 
                             .color(k.c.icon_base)
                             .a11y_hidden(),
                     ),
-            )
+            );
+            match project.filter(|p| !all && l.app.can_close_project(p)) {
+                Some(p) => crate::context::project(switcher, p.into(), "open-launcher".into()),
+                None => switcher,
+            }
             .key("open-launcher")
             .role("button")
             .label(if all {

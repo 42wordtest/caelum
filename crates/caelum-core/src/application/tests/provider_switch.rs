@@ -29,6 +29,50 @@ fn request(app: &mut Workspace, predicate: impl Fn(&Command) -> bool) -> u64 {
 }
 
 #[test]
+fn machine_switch_keeps_one_session_and_sends_context_to_the_destination_only() {
+    let mut app = Workspace::default();
+    let (i, old) = previous(&mut app);
+    let session_id = app.sessions[i].local_id;
+    let host = app
+        .save_ssh_machine(None, "Workbench", "dev@workbench", None)
+        .unwrap();
+    let checkout = app
+        .register_ssh_target(&host, "/srv/project", Provider::OpenCode, "/project")
+        .unwrap();
+    let project = crate::remote::native::project_key(&format!("{checkout}/opencode"));
+    app.sessions[i].conversation.set_working(true);
+    assert!(app.retarget_ssh_session(i, &project).is_err());
+    assert_eq!(app.sessions[i].key(), Some(old.key.clone()));
+    app.sessions[i].conversation.settle();
+    let listing = discover_session_list(&mut app, &old.key.scope, false);
+    assert_eq!(app.retarget_ssh_session(i, &project), Ok(true));
+    app.apply(Event::Completed(listing, Ok(Reply::Sessions(vec![old]))));
+    assert_eq!(app.selected, Some(i));
+    assert_eq!(app.sessions.len(), 1);
+    let s = &app.sessions[i];
+    assert_eq!(s.local_id, session_id);
+    assert_eq!(s.draft, "What changed?");
+    assert_eq!(s.conversation.entries[1].text, "The timeout test.");
+    assert!(s.key().is_none());
+    assert!(app
+        .commands()
+        .iter()
+        .all(|(_, c)| !matches!(c, Command::Start(..) | Command::Send(..))));
+    assert!(app.send(i, "What changed?".into()));
+    let remote = scope(Provider::OpenCode, &project);
+    let start = request(
+        &mut app,
+        |c| matches!(c, Command::Start(owner, _) if owner == &remote),
+    );
+    let new = summary(remote, "remote-thread");
+    app.apply(Event::Completed(start, Ok(Reply::Session(new.clone()))));
+    request(&mut app, |c| {
+        matches!(c, Command::Send(key, text, ..)
+        if key == &new.key && text.contains("The timeout test.") && text.ends_with("What changed?"))
+    });
+}
+
+#[test]
 fn next_turn_changes_backend_in_place_and_delivers_context_until_admitted() {
     let mut app = Workspace::default();
     let (i, old) = previous(&mut app);
@@ -147,6 +191,41 @@ fn restart_restores_old_transcript_from_its_original_provider_without_another_ro
         "Set up the test."
     );
     assert_eq!(restored.sessions[i].next_cursor(), None);
+}
+
+#[test]
+fn offsets_skip_older_threads_until_the_current_history_gap_is_filled() {
+    let mut app = Workspace::default();
+    let (i, _) = previous(&mut app);
+    assert!(app.switch_provider(i, Provider::Codex));
+    let current = summary(app.sessions[i].scope.clone(), "new");
+    app.sessions[i].remote_id = Some(current.key.id.clone());
+    app.sessions[i].invalidate_history();
+    app.refresh(i);
+    let resume = request(&mut app, |c| matches!(c, Command::Resume(_)));
+    let turn = |id: &str| json!({"items":[{"id":id,"type":"agentMessage","text":id}]});
+    let Reply::History(mut latest) = page(vec![turn("latest")], false) else {
+        unreachable!()
+    };
+    latest.next_cursor = Some("older".into());
+    app.apply(Event::Completed(
+        resume,
+        Ok(Reply::Resumed(current, latest)),
+    ));
+    let tail = app.sessions[i].contiguous_history();
+    assert_eq!(tail.len(), 1);
+    assert_eq!(tail[0].text, "latest");
+    app.older(i);
+    let read = request(&mut app, |c| matches!(c, Command::History(_, Some(_))));
+    app.apply(Event::Completed(
+        read,
+        Ok(page(vec![turn("middle")], false)),
+    ));
+    let tail = app.sessions[i].contiguous_history();
+    assert_eq!(
+        tail.iter().map(|e| e.text.as_str()).collect::<Vec<_>>(),
+        ["Which test fails?", "The timeout test.", "middle", "latest"]
+    );
 }
 
 #[test]
