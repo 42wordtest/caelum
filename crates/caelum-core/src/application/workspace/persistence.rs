@@ -15,7 +15,7 @@ pub(super) enum State {
         request: u64,
         store: Store,
     },
-    LoadFailed(String),
+    LoadFailed(Store, String),
     Loaded(Loaded),
 }
 
@@ -184,7 +184,7 @@ impl Workspace {
 
     pub fn persistence_error(&self) -> Option<&String> {
         match &self.persistence {
-            State::Unavailable(error) | State::LoadFailed(error) => Some(error),
+            State::Unavailable(error) | State::LoadFailed(_, error) => Some(error),
             State::Loaded(Loaded {
                 write: Write::Failed(error),
                 ..
@@ -210,7 +210,7 @@ impl Workspace {
                 saved: saved.cloned().map(Arc::new),
                 write: Write::Ready,
             }),
-            Err(error) => State::LoadFailed(error),
+            Err(error) => State::LoadFailed(store.clone(), error),
         };
         true
     }
@@ -256,6 +256,14 @@ impl Workspace {
             self.persistence,
             State::Disabled | State::Unavailable(_) | State::Loaded(_)
         )
+    }
+
+    /// Only an owned store can be replaced. A lock failure is not a failed load.
+    pub fn recovery_store(&self) -> Option<&Store> {
+        match &self.persistence {
+            State::LoadFailed(store, _) | State::Loaded(Loaded { store, .. }) => Some(store),
+            _ => None,
+        }
     }
 
     /// Native restart waits for the exact current editor/queue snapshot.
@@ -330,6 +338,7 @@ impl Workspace {
             .collect();
         Snapshot {
             version: 1,
+            recovered: false,
             remote: self.remote.saved.clone(),
             home: self.home.draft.clone(),
             projects: self.projects.clone(),

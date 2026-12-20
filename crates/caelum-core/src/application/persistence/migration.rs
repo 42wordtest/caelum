@@ -22,7 +22,9 @@ impl Store {
         if self.0.try_exists().map_err(|e| e.to_string())? {
             return Ok(());
         }
-        let snapshot = if let Some(snapshot) = Store(candidate.into()).load()? {
+        self.check_missing_workspace()?;
+        let snapshot = if let Some((snapshot, bytes)) = Store(candidate.into()).read_snapshot()? {
+            self.before_migration(&snapshot, &bytes)?;
             self.import_database(&candidate.with_file_name("branches.sqlite3"))?;
             Some(snapshot)
         } else if legacy.try_exists().map_err(|e| e.to_string())? {
@@ -355,7 +357,7 @@ mod tests {
         assert_eq!(fs::read_to_string(&source).unwrap(), "broken");
         let mut future = Workspace::default().snapshot();
         future.version = 99;
-        Store(source.clone()).save(&future).unwrap();
+        fs::write(&source, serde_json::to_vec(&future).unwrap()).unwrap();
         assert!(destination
             .migrate_from(&source, &root.0.join("absent"))
             .is_err());

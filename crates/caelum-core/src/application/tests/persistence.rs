@@ -143,7 +143,8 @@ fn workspace_roundtrip_keeps_drafts_and_unknown_versions_are_not_imported() {
     }
     let mut future = app.snapshot();
     future.version = 2;
-    store.save(&future).unwrap();
+    assert!(store.save(&future).is_err());
+    std::fs::write(&store.0, serde_json::to_vec(&future).unwrap()).unwrap();
     assert!(store.load().is_err());
     assert_eq!(
         serde_json::from_slice::<Snapshot>(&std::fs::read(&store.0).unwrap())

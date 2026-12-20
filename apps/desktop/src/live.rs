@@ -18,6 +18,7 @@ mod poll;
 #[cfg(test)]
 mod polling_tests;
 mod reading;
+pub(crate) mod recovery;
 pub(crate) mod rows_cache;
 mod runtime;
 mod sidebar;
@@ -95,6 +96,7 @@ pub struct Live {
     evaluation_ticks: usize,
     runtime: Option<Runtime>,
     store_lock: Option<caelum_core::application::StoreLock>,
+    pub(crate) recovery: Option<recovery::State>,
     api: Option<caelum_api::Server>,
     pub(crate) expanded: HashSet<(usize, String)>,
     pub(crate) collapsed_patches: HashSet<(usize, String)>,
@@ -176,6 +178,7 @@ impl Live {
             evaluation_ticks: 0,
             runtime: None,
             store_lock: None,
+            recovery: None,
             api: None,
             expanded: HashSet::new(),
             collapsed_patches: Default::default(),
@@ -359,6 +362,8 @@ impl Live {
         let selected = self.app.selected;
         let was_archived = selected.is_some_and(|i| self.app.sessions[i].archived());
         let restoring = matches!(&event, Event::Completed(_, Ok(Reply::Snapshot(_))));
+        let recovered =
+            matches!(&event, Event::Completed(_, Ok(Reply::Snapshot(Some(s)))) if s.recovered);
 
         let branch = crate::commands::before_history_result(self, &event);
         if !self.panels.has_route(crate::panels::Screen::VmSetup) {
@@ -369,6 +374,12 @@ impl Live {
         self.app.apply(event);
         if restoring {
             self.tabs.restore(&self.app);
+            if !recovered
+                && self.app.restored()
+                && let Some(wake) = self.waker()
+            {
+                self.automations.attach(wake);
+            }
         }
         if shell_output {
             crate::shells::remember_tails(self);
