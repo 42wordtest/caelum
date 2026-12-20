@@ -393,6 +393,7 @@ impl Workspace {
                 .title_state
                 .prompt_started(session.last_activity, now);
         }
+        session.draft_only = false;
         session.record_activity(now);
         // Preserve the last outcome until the provider accepts the new turn.
         session.focus.cancel_live();

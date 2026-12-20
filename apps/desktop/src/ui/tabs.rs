@@ -190,10 +190,11 @@ impl State {
                     else {
                         continue;
                     };
-                    // The local slot is the tab's identity. A keyed owner that turned into a
-                    // different keyed session means the slot no longer holds this tab; drop it
-                    // instead of acting on the replacement. Draft -> keyed, keyed -> draft and
-                    // draft -> project attaches keep the same slot and stay open.
+                    if session.disposable_draft() && active != Some(&FeedSession::Local(*index)) {
+                        continue;
+                    }
+                    // Draft transitions keep the slot. Two different provider IDs
+                    // mean the slot now belongs to a different conversation.
                     if remote_id
                         .as_ref()
                         .zip(session.remote_id.as_ref())

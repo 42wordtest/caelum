@@ -11,16 +11,36 @@ impl Session {
             && !self.working()
     }
 
-    /// Only an untouched slot may be claimed from another composer. `has_context`
-    /// ignores whitespace for navigation, but even an indentation-only draft belongs to its tab.
-    pub(super) fn unused_thread_draft(&self) -> bool {
+    /// An editor can have text and attachments before it owns a conversation.
+    pub fn composer_draft(&self) -> bool {
+        self.draft_only && self.unsent_editor()
+    }
+
+    pub fn disposable_draft(&self) -> bool {
+        self.draft_only && self.unused_thread_draft() && self.native_handoff.is_none()
+    }
+
+    fn unsent_editor(&self) -> bool {
         self.unsent_thread()
-            && self.draft.is_empty()
-            && !self.has_context()
-            && self.native_handoff.is_none()
+            && self.title == "New session"
+            && !self.pinned
+            && (self.draft_only || (self.native_handoff.is_none() && self.vm_link.is_none()))
             && self.failed_prompt.is_none()
-            && !self.options_dirty
+            && self.queue.is_empty()
+            && self.inbox.items.is_empty()
+    }
+
+    fn empty_editor(&self) -> bool {
+        self.unsent_editor()
+            && self.vm_link.is_none()
+            && self.draft.is_empty()
+            && self.attachments.is_empty()
             && self.attaching == 0
+    }
+
+    /// Only an untouched slot may be claimed from another composer.
+    pub(super) fn unused_thread_draft(&self) -> bool {
+        self.empty_editor() && !self.options_dirty
     }
 }
 
@@ -326,54 +346,99 @@ impl Workspace {
             .unwrap_or_else(|| self.append_session(scope))
     }
 
-    /// Starts a thread from the titlebar or shortcut. The displayed local draft
-    /// keeps its slot while it is still unsent; otherwise claim an unused
-    /// placeholder or open a fresh slot. The displayed slot may live in a split
-    /// pane, so reusing it must not select it in the hidden primary.
+    /// New never takes over a populated editor, including in the other pane.
     pub fn new_thread(&mut self, scope: Scope, displayed: Option<usize>) -> usize {
         let scope = scope.for_new_session();
-        if let Some(index) = displayed.filter(|&i| {
-            self.sessions
-                .get(i)
-                .is_some_and(|s| s.scope == scope && s.unsent_thread())
-        }) {
-            return index;
+        self.start_editor(
+            displayed,
+            |s| s.scope == scope,
+            |app| app.append_session(scope.clone()),
+        )
+    }
+
+    fn start_editor(
+        &mut self,
+        displayed: Option<usize>,
+        matches: impl Fn(&Session) -> bool,
+        create: impl FnOnce(&mut Self) -> usize,
+    ) -> usize {
+        let secondary = displayed.is_some() && displayed != self.selected;
+        let index = displayed
+            .filter(|&i| {
+                self.sessions
+                    .get(i)
+                    .is_some_and(|s| matches(s) && s.empty_editor())
+            })
+            .or_else(|| {
+                self.sessions.iter().enumerate().rposition(|(i, s)| {
+                    !(secondary && self.selected == Some(i))
+                        && matches(s)
+                        && s.unused_thread_draft()
+                })
+            })
+            .unwrap_or_else(|| create(self));
+        self.sessions[index].draft_only = true;
+        if !secondary && displayed != Some(index) {
+            self.select(index);
         }
-        if let Some(index) = self
+        index
+    }
+
+    pub fn new_background_draft(&mut self, scope: Scope) -> usize {
+        let scope = scope.for_new_session();
+        let index = self
             .sessions
             .iter()
             .rposition(|s| s.scope == scope && s.unused_thread_draft())
-        {
-            self.select(index);
-            return index;
-        }
-        self.new_session(scope)
+            .unwrap_or_else(|| self.append_session(scope));
+        self.sessions[index].draft_only = true;
+        index
     }
 
-    /// Only an unrelated folder should navigate to a different conversation.
-    /// A blocked machine switch must leave the requesting pane in place.
-    pub fn retarget_ssh_session(
-        &mut self,
-        index: usize,
-        project: &str,
-    ) -> Result<bool, &'static str> {
+    pub fn new_background_general_draft(&mut self, provider: Provider) -> usize {
+        let index = self.new_background_general_session(provider);
+        self.sessions[index].draft_only = true;
+        index
+    }
+
+    pub fn retarget_general_draft(&mut self, index: usize) -> Result<(), &'static str> {
+        if !self
+            .sessions
+            .get(index)
+            .is_some_and(Session::composer_draft)
+        {
+            return Err("This draft is no longer available.");
+        }
+        self.change_target(index, None)
+    }
+
+    /// Drafts can change checkout freely. Established conversations can only
+    /// switch machines within the same linked source.
+    pub fn retarget_session(&mut self, index: usize, project: &str) -> Result<bool, &'static str> {
         let s = self
             .sessions
             .get(index)
             .ok_or("Session no longer available.")?;
-        if self
-            .ssh_source(&s.scope.project)
-            .unwrap_or(&s.scope.project)
-            != self.ssh_source(project).unwrap_or(project)
+        if !s.composer_draft()
+            && self
+                .ssh_source(&s.scope.project)
+                .unwrap_or(&s.scope.project)
+                != self.ssh_source(project).unwrap_or(project)
         {
             return Ok(false);
         }
         if s.scope.project == project {
             return Ok(true);
         }
-        if !self.checkout_available(project)
+        self.change_target(index, Some(project))?;
+        Ok(true)
+    }
+
+    fn change_target(&mut self, index: usize, project: Option<&str>) -> Result<(), &'static str> {
+        let s = &self.sessions[index];
+        if project.is_some_and(|p| !self.checkout_available(p))
             || !self.can_switch_backend(index)
-            || s.native_handoff.is_some()
+            || (s.native_handoff.is_some() && !s.composer_draft())
             || s.vm_link.is_some()
             || s.failed_prompt.is_some()
             || s.loading_pastes().next().is_some()
@@ -381,12 +446,12 @@ impl Workspace {
             return Err("This session can’t switch machines right now.");
         }
         let change_provider = !self
-            .selectable_providers(Some(project))
+            .selectable_providers(project)
             .contains(&s.scope.provider);
         let scope = Scope {
-            project: project.into(),
+            project: project.map_or_else(super::scratch::new_session_dir, str::to_owned),
             provider: if change_provider {
-                self.default_provider_for(Some(project))
+                self.default_provider_for(project)
             } else {
                 s.scope.provider
             },
@@ -398,6 +463,8 @@ impl Workspace {
             s.detach_backend();
         }
         s.scope = scope.clone();
+        s.native_handoff = None;
+        s.unbound = project.is_none();
         if change_provider {
             s.options = options;
             s.options_dirty = false;
@@ -409,7 +476,7 @@ impl Workspace {
         s.revision += 1;
         self.remember_changed_checkout(index);
         self.refresh_choices_for(scope);
-        Ok(true)
+        Ok(())
     }
 
     pub(super) fn remember_changed_checkout(&mut self, index: usize) {
@@ -417,8 +484,12 @@ impl Workspace {
         self.navigation += 1;
         self.remembered.retain(|_, i| *i != index);
         self.remembered_checkouts.retain(|_, i| *i != index);
-        self.remembered_checkouts.insert(project.clone(), index);
-        self.active_project = Some(project);
+        if self.sessions[index].unbound {
+            self.active_project = None;
+        } else {
+            self.remembered_checkouts.insert(project.clone(), index);
+            self.active_project = Some(project);
+        }
         if self.selected == Some(index) {
             self.select(index);
         } else {
@@ -426,26 +497,13 @@ impl Workspace {
         }
     }
 
-    /// The General equivalent of [`Self::new_thread`]. A displayed nonempty
-    /// General draft keeps its slot instead of spawning another scratch session.
+    /// The General equivalent of [`Self::new_thread`].
     pub fn new_general_thread(&mut self, provider: Provider, displayed: Option<usize>) -> usize {
-        let general = |s: &Session| s.unbound && s.scope.provider == provider;
-        if let Some(index) = displayed.filter(|&i| {
-            self.sessions
-                .get(i)
-                .is_some_and(|s| general(s) && s.unsent_thread())
-        }) {
-            return index;
-        }
-        if let Some(index) = self
-            .sessions
-            .iter()
-            .rposition(|s| general(s) && s.unused_thread_draft())
-        {
-            self.select(index);
-            return index;
-        }
-        self.new_general_session(provider)
+        self.start_editor(
+            displayed,
+            |s| s.unbound && s.scope.provider == provider,
+            |app| app.new_background_general_session(provider),
+        )
     }
 
     pub fn acknowledge(&mut self) -> bool {

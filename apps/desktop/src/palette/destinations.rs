@@ -330,7 +330,7 @@ fn launch(s: &mut Workspace, path: &str) {
         return;
     }
     let provider = resolved_launch_provider(l);
-    let index = l.app.project_draft_slot(caelum_core::application::Scope {
+    let index = l.app.new_background_draft(caelum_core::application::Scope {
         project: path.into(),
         provider,
     });

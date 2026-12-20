@@ -398,6 +398,7 @@ impl Workspace {
                                 session.origin = saved.origin;
                                 session.pinned = saved.pinned;
                                 session.unbound = saved.unbound;
+                                session.draft_only = saved.draft_only;
                                 session.bookmarked_entries = saved.bookmarked_entries;
                                 session.checkpoints = saved.checkpoints;
                                 session

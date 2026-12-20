@@ -425,6 +425,7 @@ impl Workspace {
             unreachable!()
         };
         let thread = uuid::Uuid::new_v4().to_string();
+        let draft_only = local.is_some_and(|i| self.sessions[i].composer_draft());
         if let Some(index) = local {
             self.sessions[index].vm_link = Some(VmLink {
                 checkout: id.clone(),
@@ -446,6 +447,7 @@ impl Workspace {
             },
             h.draft,
         ));
+        c.thread.draft_only = draft_only;
         self.remote.feeds.remove(&id);
         self.select_remote(&id);
         if needs_runner_setup

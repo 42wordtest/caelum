@@ -2,7 +2,7 @@ use super::*;
 use caelum_protocol::ProviderChoices;
 
 #[test]
-fn new_thread_keeps_only_the_displayed_draft_and_claims_only_unused_slots() {
+fn new_thread_preserves_populated_drafts_and_claims_only_unused_slots() {
     let mut app = Workspace::default();
     let scope = scope(Provider::Codex, "/project");
     let displayed = app.new_session(scope.clone());
@@ -16,7 +16,9 @@ fn new_thread_keeps_only_the_displayed_draft_and_claims_only_unused_slots() {
     app.sessions[indented].draft = "\n    ".into();
 
     app.select(displayed);
-    assert_eq!(app.new_thread(scope.clone(), Some(displayed)), displayed);
+    assert_eq!(app.new_thread(scope.clone(), Some(displayed)), spare);
+    assert_eq!(app.sessions[displayed].draft, "Keep my draft");
+    assert_eq!(app.new_thread(scope.clone(), Some(spare)), spare);
 
     app.sessions[displayed].remote_id = Some("displayed-thread".into());
     app.select(displayed);
@@ -44,7 +46,9 @@ fn new_thread_keeps_a_split_displayed_draft_without_selecting_it() {
     app.sessions[secondary].draft = "Focused secondary work".into();
     app.select(primary);
 
-    assert_eq!(app.new_thread(scope.clone(), Some(secondary)), secondary);
+    let fresh = app.new_thread(scope.clone(), Some(secondary));
+    assert_ne!(fresh, secondary);
+    assert!(app.sessions[fresh].draft.is_empty());
     assert_eq!(app.selected, Some(primary));
     assert_eq!(app.sessions[primary].draft, "Hidden primary work");
     assert_eq!(app.sessions[secondary].draft, "Focused secondary work");

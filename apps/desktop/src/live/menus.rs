@@ -12,7 +12,7 @@ pub fn new_general_session(s: &mut Workspace) {
     l.schedule();
     l.reveal_new_session();
     let provider = l.app.preferences.default_provider;
-    let index = l.app.new_background_general_session(provider);
+    let index = l.app.new_background_general_draft(provider);
     l.sync_editors();
     l.attach_menu = None;
     crate::split::choose_session(l, index);

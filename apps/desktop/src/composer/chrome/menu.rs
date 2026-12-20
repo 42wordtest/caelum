@@ -79,6 +79,8 @@ impl Choices {
         let choices = self.clone();
         let label = match menu.kind {
             Kind::Templates => "Search templates",
+            Kind::Project => "Search projects",
+            Kind::Branch => "Search branches and worktrees",
             _ => "Search machines, branches, worktrees",
         };
         let input = ui::picker::input(&menu.query, label, &format!("{label}…"), k)
@@ -136,18 +138,22 @@ pub(super) fn popup(s: &Workspace, k: &Kit, draft: &Draft, layers: &mut Vec<El>)
     } else {
         (room - 62.).clamp(46., 276.)
     };
-    let (mut items, mut branches) = if target {
-        (targets::machines(s, draft), targets::branches(s, draft))
-    } else {
-        (actions::items(s, draft, kind), Vec::new())
+    let (mut items, mut branches) = match kind {
+        Kind::Project => (targets::projects(s, draft), vec![]),
+        Kind::Branch => (targets::branches(s, draft), vec![]),
+        Kind::Target if draft.launching(live(s)) => (targets::machines(s, draft), vec![]),
+        Kind::Target => (targets::machines(s, draft), targets::branches(s, draft)),
+        _ => (actions::items(s, draft, kind), vec![]),
     };
     // Measure before filtering so neither the search field nor the pointer target moves.
     let mut height = items.iter().chain(&branches).map(Item::height).sum::<f32>();
     if target {
         height += if branches.is_empty() { 26. } else { 57. };
     }
-    let search = matches!(kind, Kind::Target | Kind::Templates)
-        && (height > limit || !menu.query.text.is_empty());
+    let search = matches!(
+        kind,
+        Kind::Target | Kind::Templates | Kind::Project | Kind::Branch
+    ) && (height > limit || !menu.query.text.is_empty());
     let query = menu.query.text.trim().to_lowercase();
     if !query.is_empty() {
         let matches = |item: &Item| {

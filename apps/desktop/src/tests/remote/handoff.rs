@@ -109,6 +109,48 @@ fn handoff(rt: &mut Runtime<Workspace>) {
 }
 
 #[test]
+fn new_draft_round_trips_through_a_prepared_vm_in_the_same_editor() {
+    let mut rt = live_runtime_size((800., 620.));
+    rt.update(|s, _| live_mut(s).app.remote.inventory = Some(inventory()));
+    click(&mut rt, "thread-tabs-new");
+    let index = live(&rt.state).app.selected.unwrap();
+    let count = live(&rt.state).app.sessions.len();
+    let field = format!("live-draft-{index}");
+    fill(&mut rt, &field, "Still writing");
+    handoff(&mut rt);
+    prepare(&mut rt, "/project", false);
+    click(&mut rt, "attach-vm-vm-fixture");
+    confirm(&mut rt);
+    rt.update(|s, _| {
+        let l = live_mut(s);
+        let cmds = l.app.commands();
+        let [(req, Command::Remote(Operation::Prepare(_, _, None)))] = cmds.as_slice() else {
+            panic!("{cmds:?}")
+        };
+        l.apply(Event::Completed(
+            *req,
+            Ok(Reply::Remote(prepared_vm("feat/existing"))),
+        ));
+    });
+    advance(&mut rt, 0.2);
+    let l = live(&rt.state);
+    assert_eq!(l.app.selected, Some(index));
+    assert!(
+        l.app
+            .native_checkout(&l.app.sessions[index].scope.project)
+            .is_some()
+    );
+    assert!(l.app.sessions[index].composer_draft());
+    click(&mut rt, "composer-target");
+    click(&mut rt, "target-local");
+    let l = live(&rt.state);
+    assert_eq!(l.app.selected, Some(index));
+    assert_eq!(l.app.sessions.len(), count);
+    assert_eq!(l.app.sessions[index].scope.project, "/project");
+    assert_eq!(l.drafts[index].text, "Still writing");
+}
+
+#[test]
 fn composer_handoff_can_be_cancelled_then_continued_on_a_vm_without_sending() {
     let mut rt = live_runtime_size((800., 620.));
     rt.update(|s, _| {

@@ -140,6 +140,13 @@ pub(crate) fn local(l: &mut Live, owner: &Draft, source: Option<&str>) {
         switch(l, owner, source);
     } else if l.panels.screen == Screen::Home {
         crate::home::select_destination(l, None);
+    } else if let Draft::Session(i) = owner
+        && l.app.sessions[*i].composer_draft()
+    {
+        if let Err(error) = l.app.retarget_general_draft(*i) {
+            l.app.sessions[*i].error = Some(error.into());
+        }
+        l.focus_session(*i);
     } else {
         let provider = l.app.default_provider_for(None);
         let index = if matches!(owner, Draft::Session(i) if Some(*i) != l.app.selected) {
@@ -162,7 +169,7 @@ pub(super) fn switch(l: &mut Live, owner: &Draft, project: &str) {
     if let Draft::Session(index) = owner {
         l.panels.clear_routes();
         l.panels.set_overlay(None);
-        match l.app.retarget_ssh_session(*index, project) {
+        match l.app.retarget_session(*index, project) {
             Ok(true) => {
                 l.app.refresh_project();
                 l.app.refresh_files();

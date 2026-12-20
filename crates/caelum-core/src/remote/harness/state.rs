@@ -187,6 +187,7 @@ impl Thread {
     }
 
     pub(crate) fn begin_submission(&mut self) {
+        self.draft_only = false;
         match &mut self.state {
             State::Draft(_, turn @ DraftTurn::Idle) => *turn = DraftTurn::Submitting,
             State::Managed {
