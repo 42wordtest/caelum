@@ -73,7 +73,8 @@ pub(super) fn sync_questions(
             &[("location[directory]", project_path.to_string())],
             None,
         )?;
-        if server.attachment.is_some() && response["location"]["directory"] != project_path.as_ref()
+        if (server.attachment.is_some() || !response["location"].is_null())
+            && response["location"]["directory"] != project_path.as_ref()
         {
             return Err(OpenCodeError::SessionNotInProject);
         }

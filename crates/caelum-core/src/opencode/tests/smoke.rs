@@ -1,5 +1,116 @@
 use super::*;
 
+#[test]
+#[ignore = "requires a registered OpenCode v2 service and a working default model"]
+fn real_external_turn_detaches_reattaches_and_follows_original_client() {
+    use crate::application::{ExternalSession, Provider, Runtime, Scope, SessionKey, Workspace};
+
+    let directory = TestDirectory::new();
+    let path = directory
+        .0
+        .canonicalize()
+        .unwrap()
+        .to_string_lossy()
+        .to_string();
+    // Independent HTTP client: no Caelum session, subscription or process owner.
+    let original = discover_service(&service_file().unwrap()).expect("registered service");
+    let created = original
+        .request_json(
+            Method::POST,
+            "/api/session",
+            &[],
+            Some(json!({"location":{"directory":path}})),
+        )
+        .unwrap();
+    let id = created["data"]["id"].as_str().unwrap();
+    let route = format!("/api/session/{id}");
+    original.request_json(Method::POST, &format!("{route}/prompt"), &[],
+        Some(json!({"text":"Run just `sleep 20` in the shell, then reply done. Do not read or change files."}))).unwrap();
+    let key = SessionKey {
+        scope: Scope {
+            project: path,
+            provider: Provider::OpenCode,
+        },
+        id: id.into(),
+    };
+    let mut app = Workspace::default();
+    let mut runtime = Runtime::new(|| {});
+    let deadline = Instant::now() + Duration::from_secs(35);
+    let mut pump = |app: &mut Workspace| {
+        assert!(Instant::now() < deadline, "external event deadline");
+        for (request, command) in app.commands() {
+            assert!(!matches!(
+                command,
+                crate::application::Command::Start(..)
+                    | crate::application::Command::Send(..)
+                    | crate::application::Command::Cancel(..)
+            ));
+            runtime.submit(request, command).unwrap();
+        }
+        thread::sleep(Duration::from_millis(30));
+        for event in runtime.drain() {
+            app.apply(event);
+        }
+    };
+    while !original.active_sessions().unwrap().contains(id) {
+        pump(&mut app);
+    }
+    let i = app.attach_external(key.clone()).unwrap();
+    app.select(i);
+    for attempt in 0..2 {
+        while app.sessions[i].loading() {
+            pump(&mut app);
+        }
+        let s = &app.sessions[i];
+        assert_eq!(
+            s.external(),
+            Some(ExternalSession::Interactive),
+            "{:?}",
+            s.error
+        );
+        assert!(s.working());
+        assert_eq!(s.key().as_ref(), Some(&key));
+        if attempt == 0 {
+            original
+                .request_json(
+                    Method::PATCH,
+                    &route,
+                    &[],
+                    Some(json!({"title":"Original client edit"})),
+                )
+                .unwrap();
+            while app.sessions[i].title != "Original client edit" {
+                pump(&mut app);
+            }
+            app.detach_external(i);
+            pump(&mut app);
+            assert!(original.active_sessions().unwrap().contains(id));
+            assert_eq!(app.attach_external(key.clone()), Some(i));
+        }
+    }
+    original
+        .request_json(Method::POST, &format!("{route}/interrupt"), &[], None)
+        .unwrap();
+    while app.sessions[i].working() || app.sessions[i].loading() {
+        pump(&mut app);
+    }
+    assert_eq!(
+        app.sessions[i]
+            .conversation
+            .entries
+            .iter()
+            .filter(
+                |e| e.text.contains("sleep 20") && e.kind() == crate::application::EntryKind::User
+            )
+            .count(),
+        1
+    );
+    drop(runtime);
+    original
+        .request_json(Method::PATCH, &route, &[], Some(json!({"archived":true})))
+        .unwrap();
+}
+
 #[cfg(unix)]
 #[test]
 #[ignore = "requires OpenCode V2 and an isolated HOME; no model inference"]

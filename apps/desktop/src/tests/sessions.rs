@@ -236,6 +236,127 @@ fn refresh_sessions_reloads_a_general_chat_with_no_projects() {
 }
 
 #[test]
+fn external_session_detach_keeps_the_editor_and_reattaches_without_a_turn() {
+    use caelum_core::application::{Command, ExternalSession};
+    let mut rt = design_runtime("external-session", (800., 620.));
+    fill(&mut rt, "live-draft-0", "unsent local note");
+    let app = &mut crate::live::live_mut(&mut rt.state).app;
+    let key = app.sessions[0].key().unwrap();
+    app.commands();
+    assert_eq!(element(&rt, "stop").label.as_deref(), Some("Cancel turn"));
+    click(&mut rt, "external-session-action");
+    advance(&mut rt, 0.1);
+    assert!(rt.find("stop").is_none());
+    let l = crate::live::live_mut(&mut rt.state);
+    assert_eq!(
+        l.app.sessions[0].external(),
+        Some(ExternalSession::Detached)
+    );
+    assert_eq!(l.drafts[0].text, "unsent local note");
+    assert!(
+        !l.app
+            .commands()
+            .iter()
+            .any(|(_, c)| matches!(c, Command::Cancel(_)))
+    );
+    click(&mut rt, "external-session-action");
+    let l = crate::live::live_mut(&mut rt.state);
+    let commands = l.app.commands();
+    assert!(
+        commands
+            .iter()
+            .any(|(_, c)| matches!(c, Command::Attach(k) if k == &key))
+    );
+    assert!(
+        !commands
+            .iter()
+            .any(|(_, c)| matches!(c, Command::Send(..) | Command::Start(..)))
+    );
+}
+
+#[test]
+fn opencode_picker_prefers_the_running_session_in_the_current_checkout() {
+    use caelum_core::application::{Command, Event, Provider, Reply, Summary};
+    let mut rt = live_runtime_size((800., 620.));
+    rt.update(|s, _| {
+        let l = crate::live::live_mut(s);
+        l.app.sessions[0].scope.provider = Provider::OpenCode;
+        let mut elsewhere = l.app.sessions[0].scope.clone();
+        elsewhere.project = "ssh://checkout/ssh-other/opencode".into();
+        let other = l.app.new_background_session(elsewhere);
+        l.app.sessions[other].remote_id = Some("ses_running".into());
+        l.sync_editors();
+    });
+    fill(&mut rt, "live-draft-0", "/sessions");
+    key(&mut rt, Key::Enter, Mods::default());
+    rt.update(|s, _| {
+        let l = crate::live::live_mut(s);
+        let (id, scope) = l
+            .app
+            .commands()
+            .into_iter()
+            .find_map(|(id, c)| match c {
+                Command::List(scope) if scope.project == "/project" => Some((id, scope)),
+                _ => None,
+            })
+            .unwrap();
+        let row = |id: &str, working| Summary {
+            key: scope.external_session(id).unwrap(),
+            title: "Same title".into(),
+            options: Default::default(),
+            parent_id: None,
+            updated_at: None,
+            working,
+        };
+        l.apply(Event::Completed(
+            id,
+            Ok(Reply::Sessions(vec![
+                row("ses_idle", false),
+                row("ses_running", true),
+            ])),
+        ));
+    });
+    advance(&mut rt, 0.2);
+    assert!(rt.find("provider-session-1").is_none());
+    key(&mut rt, Key::Down, Mods::default());
+    key(&mut rt, Key::Enter, Mods::default());
+    let app = &mut crate::live::live_mut(&mut rt.state).app;
+    let owner = app.sessions[app.selected.unwrap()].key().unwrap();
+    assert_eq!(owner.scope.project, "/project");
+    assert_eq!(owner.id, "ses_running");
+    assert!(
+        app.commands()
+            .iter()
+            .any(|(_, c)| matches!(c, Command::Attach(k) if k == &owner))
+    );
+}
+
+#[test]
+fn provider_picker_attaches_an_unlisted_exact_id_in_the_displayed_checkout() {
+    use caelum_core::application::{Command, Provider};
+    let mut rt = live_runtime_size((800., 620.));
+    rt.update(|s, _| crate::live::live_mut(s).app.sessions[0].scope.provider = Provider::OpenCode);
+    fill(&mut rt, "live-draft-0", "/sessions");
+    key(&mut rt, Key::Enter, Mods::default());
+    advance(&mut rt, 0.2);
+    fill(
+        &mut rt,
+        "scoped-session-search",
+        "opencode://session/ses_Outside",
+    );
+    click(&mut rt, "attach-external");
+    let app = &mut crate::live::live_mut(&mut rt.state).app;
+    let owner = app.sessions[app.selected.unwrap()].key().unwrap();
+    assert_eq!(owner.scope.project, "/project");
+    assert_eq!(owner.id, "ses_Outside");
+    assert!(
+        app.commands()
+            .iter()
+            .any(|(_, c)| matches!(c, Command::Attach(k) if k == &owner))
+    );
+}
+
+#[test]
 fn sessions_slash_command_opens_provider_history_and_resumes_a_selected_session() {
     let mut rt = live_runtime_size((800.0, 620.0));
     rt.update(|s, _| {

@@ -92,7 +92,8 @@ impl Workspace {
         if s.key().as_ref() != Some(owner) || s.forgotten() {
             return false;
         }
-        if s.control_busy()
+        if !s.interactive()
+            || s.control_busy()
             || s.deleting()
             || s.archiving()
             || s.relocation.pending()

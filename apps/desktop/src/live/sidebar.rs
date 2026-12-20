@@ -410,18 +410,15 @@ fn scoped_sidebar(
     rows: Rc<Vec<FeedSession>>,
 ) -> El {
     let items = Rc::new(rows.iter().cloned().map(Item::Thread).collect::<Vec<_>>());
-    let empty = if filter.search.text.trim().is_empty() {
-        "No sessions"
-    } else {
-        "No matching sessions"
-    };
     root.child(filter.header(live(s), rows.len(), k))
         .child(search_field(&filter.search, true, false, k))
         .children(filter.notice(live(s)).map(|msg| ui::caption(msg, k).wrap()))
         .child(scroll(
             live(s),
-            if items.is_empty() {
-                empty_state(empty, k)
+            if let Some(action) = filter.attach_action(live(s), k) {
+                action
+            } else if items.is_empty() {
+                empty_state("No matching sessions", k)
             } else {
                 list::flat(k, items, true, None)
             },

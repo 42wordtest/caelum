@@ -104,6 +104,7 @@ impl Workspace {
         let request = self.next_request_id();
         let session = &mut self.sessions[index];
         if !session.scope.provider_available()
+            || !session.interactive()
             || session.forgotten()
             || session.archived()
             || session.disconnected

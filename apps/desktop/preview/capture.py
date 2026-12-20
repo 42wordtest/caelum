@@ -208,6 +208,7 @@ interactions = {
         {"t": 0.4, "type": "move", "x": 0, "y": 0},
     ]),
     "provider-history": ("session-feed", [{"t": 0.15, "key": "live-session-3"}, {"t": 0.3, "key": "live-draft-3"}, {"t": 0.4, "paste": "/sessions"}, {"t": 0.55, "type": "key", "name": "Enter"}]),
+    "external-picker": ("external-session", [{"t": 0.15, "key": "live-draft-0"}, {"t": 0.25, "type": "key", "name": "a", "cmd": True}, {"t": 0.4, "paste": "/sessions"}, {"t": 0.55, "type": "key", "name": "Enter"}]),
     "composer-focus": ("", [{"t": 0.25, "key": "live-draft-0"}]),
     "check-details": ("overview-blocked", [
         {"t": 0.25, "key": "review-checks-toggle"},
@@ -466,6 +467,7 @@ scenes += ("sidebar-worktrees", "sidebar-worktrees-many", "sidebar-worktrees-pro
 scenes += ("vercel-worktrees", "vercel-worktrees-empty", "worktree-manager", "worktree-discard")
 scenes += ("automations", "automations-empty", "automations-editor", "automations-gate", "automations-attention", "automations-artifact", "automations-storage")
 scenes += ("vercel-timeline",)
+scenes += ("external-session",)
 scenes += ("patch-short", "patch-long", "patch-multi", "vercel-patch-short", "vercel-patch-long", "vercel-patch-multi")
 scenes += ("about-checking", "about-current", "about-update", "about-release", "about-ahead", "about-error", "vercel-about", "vercel-about-update")
 scenes += ("tool-running", "tool-failure", "compaction", "compaction-running", "compaction-empty", "compaction-error", "compaction-interrupted", "vercel-compaction")

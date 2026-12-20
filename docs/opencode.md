@@ -24,6 +24,38 @@ session diffs, shell reads and inbox recovery skip the unused active-session map
 The application bundles resume metadata and the first history page in one worker
 completion; there is no cross-request metadata or activity cache.
 
+### Attach to an external turn
+
+Choose **OpenCode** in the same local or personal SSH checkout as the original
+client. Open **`/sessions`** and select a running session. Running sessions sort
+first. Hover a title for the checkout and full ID. To attach directly, including
+outside the recent list, paste the exact `ses_…` ID or `opencode://session/ses_…`
+into the search field and press Enter. The link supplies only an ID; it cannot
+choose a host, credentials or directory.
+
+Caelum checks the shared service and current checkout before opening the stream
+and history together. A private fallback server cannot stand in for the shared
+service. Attach reuses an existing local tab and leaves unsent work alone.
+
+* **Live · Interactive** supports prompts, queued follow-ups, answers,
+  one-shot approvals and **Cancel turn**. Cancelling affects the original
+  client too. Decisions made there dismiss the corresponding requests here.
+* **Live · View only** follows output when the service cannot synchronise
+  pending questions or permissions. Refresh to check again.
+* **Detach** stops following the turn here, leaving the service and turn
+  running. The loaded transcript becomes **History only**. **Reattach** checks
+  the service, ID and checkout again. A disconnect also requires a fresh check;
+  a saved external link opens detached after restarting Caelum.
+
+Other providers have history discovery, not external attachment. Local
+[Codex](codex.md) lists and resumes threads through Caelum’s own stdio
+app-server; its notifications, approvals and interrupts belong to that
+connection. Antigravity uses ACP `session/list` and `session/load` to replay
+history. Neither adapter can verify and take over another client’s live
+request channel. Their normal resumed conversations still support new turns.
+
+### Moved sessions
+
 If OpenCode moves a session to another linked Git worktree, refreshing or restoring
 it resolves its current directory and verifies that destination against Git's
 worktree list, preserving repository-subdirectory scope. Caelum rebinds the
