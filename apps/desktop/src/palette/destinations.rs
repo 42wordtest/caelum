@@ -78,6 +78,13 @@ fn search(state: &State, k: &Kit) -> El {
                 picker.reset_for_search();
             }
             remember_first(live_mut(s));
+            let matched = live(s)
+                .panels
+                .palette()
+                .is_some_and(|p| p.destination.is_some());
+            if super::clone::detect(s, tx, matched) {
+                return;
+            }
             tx.scroll_to_instant("launcher-projects-scroll", 0., 0.);
         },
         k,

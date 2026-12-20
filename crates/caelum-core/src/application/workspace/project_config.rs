@@ -17,6 +17,18 @@ pub struct PendingWorktreeSetup {
 }
 
 impl Workspace {
+    pub fn open_checkout(&mut self, path: String, setup: Option<ProjectConfig>) {
+        if let Some(config) = setup {
+            self.services
+                .checkouts
+                .entry(path.clone())
+                .or_default()
+                .project_config = Some(config);
+            self.handle_created_worktree_setup(&path, &path);
+        }
+        self.open_project(path);
+    }
+
     /// Returns the loaded `.caelum/config.toml` for `project`, falling back to its root
     /// repository checkout when inspecting a worktree before its own config loads.
     pub fn project_config(&self, project: &str) -> Option<&ProjectConfig> {

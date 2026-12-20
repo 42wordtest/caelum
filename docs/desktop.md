@@ -18,6 +18,18 @@ Select the conversation in the sidebar to continue it. Return to **Home** to
 start a separate conversation. Switching local folders on Home keeps your
 unsent text and attachments.
 
+To clone locally, paste an HTTPS or SSH Git URL or GitHub `owner/repo` into
+**⌘K** or the project picker. You can also choose **Clone repository…** on
+an empty Home. Check the destination, then select **Clone & Open**. Change
+the default `~/Projects` folder under **Settings → Worktrees → Local clone
+directory**. Use Git credentials or an SSH key configured on this computer;
+links containing passwords or tokens aren’t accepted.
+
+Caelum offers **Open existing project** for a matching checkout. A different
+folder at the destination is never replaced. Cancel stops the clone and
+leaves the form ready to retry. A fresh checkout uses the same setup approval
+as a new worktree.
+
 [Projects](#projects-and-sessions) · [Drafts and queues](#drafts-queues-and-requests) ·
 [Commands](#composer-context-and-commands) · [Files and worktrees](#files-changes-terminal-and-worktrees) ·
 [Monitors](#monitors) · [Settings](#appearance-and-window-lifecycle) · [Shortcuts](#shortcuts)

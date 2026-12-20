@@ -354,7 +354,9 @@ pub fn overlays(s: &Workspace, k: &Kit, layers: &mut Vec<El>) {
     } else if screen == Screen::RemoveVm {
         let available = shell.map_or(420.0, |r| (r[3] - 170.0).max(220.0));
         (460.0, frame.shrink().max_h(available))
-    } else if screen == Screen::Palette && crate::palette::destinations::shown(live(s)) {
+    } else if screen == Screen::Palette
+        && (crate::palette::destinations::shown(live(s)) || crate::palette::clone::shown(live(s)))
+    {
         let (width, height) = fixed_dialog_size(s, screen);
         let available = shell.map_or(height, |r| (r[3] - 170.0).max(220.0));
         (width, frame.shrink().max_h(height.min(available)))

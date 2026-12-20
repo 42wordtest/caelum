@@ -406,6 +406,7 @@ interactions = {
         {"t": 0.81, "key": "review-summary-input"}, {"t": 0.9, "paste": "The new reading position survives a refresh."},
     ]),
     "review-thread-reply": ("review", [{"t": 0.25, "key": "thread-reply-thread-0"}]),
+    "clone-project": ("home-empty", [{"t": 0.2, "key": "home-clone"}, {"t": 0.35, "key": "clone-source"}, {"t": 0.4, "paste": "caelurium/caelum"}]),
     "shells-waiting-session": ("shells-many", [{"t": 0.25, "key": "live-session-1"}, {"t": 0.5, "type": "move", "x": 0, "y": 0}]),
     "shells-hide": ("shells-many", [{"t": 0.25, "key": "toggle-background-shells"}, {"t": 0.55, "type": "move", "x": 0, "y": 0}]),
     "shells-reopen": ("shells-collapsed", [{"t": 0.25, "key": "toggle-background-shells"}, {"t": 0.55, "type": "move", "x": 0, "y": 0}]),
@@ -531,7 +532,7 @@ EXPECTATIONS = {
     "home": Expect((("image", "Caelum"), ("form", "Start a new session"))),
     "home-all-projects": Expect((("form", "Start a new session"), ("button", "Chats"), ("button", "rune threads"))),
     "sidebar-chats": Expect((("button", "Projects"), ("button", "New chat")), texts=("Workshop notes",)),
-    "home-empty": Expect((("image", "Caelum"), ("textbox", "Home message"))),
+    "home-empty": Expect((("image", "Caelum"), ("textbox", "Home message"), ("button", "Clone repository…"))),
     "home-draft": Expect((("button", "Remove src/workspace.rs"),), texts=("Help me make a little room",)),
     "home-continue-on-vm": Expect(
         (("region", "Continue on VM"), ("button", "Home draft"), ("button", "Refine the session workspace")),

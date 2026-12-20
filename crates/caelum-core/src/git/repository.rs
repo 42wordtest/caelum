@@ -1,7 +1,7 @@
 //! Only send portable Git addresses to the host. In particular, reject local
 //! paths, remote helpers, HTTP credentials and signed URLs.
 
-pub(super) fn valid(address: &str) -> bool {
+pub(crate) fn valid(address: &str) -> bool {
     if address.len() > 2048
         || address.contains(|c: char| c.is_whitespace() || c.is_control())
         || address.contains(['?', '#', '\\'])
