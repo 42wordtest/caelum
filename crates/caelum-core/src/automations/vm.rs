@@ -122,6 +122,27 @@ fn execute_with(
         },
         &artifact,
     );
+    save_outcome(&artifact, run_id, provider, prompt, result)
+}
+
+fn save_outcome(
+    artifact: &artifact::Artifact,
+    run_id: &str,
+    provider: AutomationProvider,
+    prompt: &str,
+    result: Result<(Turn, artifact::Summary), Failure>,
+) -> Outcome {
+    let result = match result {
+        Ok((turn, summary)) if matches!(summary.patch, artifact::Patch::Unavailable) => {
+            Err(Failure {
+                message: turn.message,
+                session_id: Some(turn.session_id),
+                root: None,
+                summary: Some(summary),
+            })
+        }
+        other => other,
+    };
     let (status, message, session_id, root, summary) = match &result {
         Ok((turn, summary)) => (
             "succeeded",
@@ -139,7 +160,7 @@ fn execute_with(
         ),
     };
     let saved = artifact::write_session(
-        &artifact,
+        artifact,
         &artifact::Session {
             run_id,
             provider,
