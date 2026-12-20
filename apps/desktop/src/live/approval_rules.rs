@@ -253,6 +253,7 @@ fn overview_rows(l: &Live) -> Option<std::collections::HashSet<usize>> {
 fn session_matches(l: &Live, index: usize, prompt: &ApprovalPrompt) -> bool {
     let session = &l.app.sessions[index];
     !session.archived()
+        && session.interactive()
         && !session.forgotten()
         && prompt.project_path == session.scope.project
         && prompt.provider == session.scope.provider.as_str()
@@ -279,6 +280,7 @@ fn owner_index(l: &Live, prompt: &ApprovalPrompt) -> Option<usize> {
 fn prompt_matches_session(l: &Live, index: usize, prompt: &ApprovalPrompt) -> bool {
     let session = &l.app.sessions[index];
     !session.archived()
+        && session.interactive()
         && !session.forgotten()
         && prompt.project_path == session.scope.project
         && prompt.provider == session.scope.provider.as_str()

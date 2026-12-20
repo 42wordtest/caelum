@@ -23,6 +23,7 @@ pub(crate) fn command(phase: &'static str, id: u64, command: &Command) {
     }
     let (label, key) = match command {
         Command::Resume(key) => ("resume", Some(key)),
+        Command::Attach(key) => ("attach", Some(key)),
         Command::History(key, _) => ("history", Some(key)),
         Command::Send(key, ..) => ("send", Some(key)),
         Command::Enqueue(key, ..) => ("enqueue", Some(key)),

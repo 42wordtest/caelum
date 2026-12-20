@@ -3,6 +3,9 @@ use crate::application::{inbox::Mutation, Command, Provider};
 
 impl Workspace {
     pub fn resume_queue(&mut self, index: usize) {
+        if !self.sessions[index].interactive() {
+            return;
+        }
         self.sessions[index].queue_state = super::QueueState::Active;
         self.resume_queue_inner(index);
     }
@@ -21,6 +24,7 @@ impl Workspace {
     pub fn refresh_inbox(&mut self, index: usize) {
         let session = &self.sessions[index];
         if session.scope.provider != Provider::OpenCode
+            || !session.interactive()
             || !session.scope.provider_available()
             || self
                 .pending
@@ -38,6 +42,9 @@ impl Workspace {
     }
 
     pub fn retry_queued(&mut self, index: usize, id: &str) {
+        if !self.sessions[index].interactive() {
+            return;
+        }
         if let Some(blocker) = self.worktree_prune_blocker(&self.sessions[index].scope.project) {
             self.sessions[index].error = Some(blocker.into());
             return;
@@ -71,6 +78,9 @@ impl Workspace {
     }
 
     pub fn remove_queued(&mut self, index: usize, id: &str) {
+        if !self.sessions[index].interactive() {
+            return;
+        }
         let session = &mut self.sessions[index];
         let Some(key) = session.key() else {
             return;

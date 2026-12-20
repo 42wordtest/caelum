@@ -114,11 +114,11 @@ impl ProviderRuntime {
         self.remote.shutdown();
         self.updates.shutdown();
         self.runner.shutdown();
+        self.opencode.shutdown();
         self.approvals.shutdown();
 
         self.processes.shutdown();
         self.codex.shutdown();
-        self.opencode.shutdown();
         self.antigravity.shutdown();
     }
 
@@ -521,6 +521,7 @@ impl ProviderRuntime {
             Command::VerifyOpenCodeMove { from, destination } => {
                 return self.verify_opencode_move(from, destination)
             }
+            Command::Attach(key) => return self.attach_opencode(key),
             Command::Resume(key) => {
                 return match key.scope.provider {
                     Provider::Codex => self

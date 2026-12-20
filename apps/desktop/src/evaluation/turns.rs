@@ -2,6 +2,46 @@
 use super::scene;
 use crate::Workspace;
 
+pub(super) fn external_session(s: &mut Workspace) {
+    use caelum_core::application::{Command, Event, Provider, Reply, Summary};
+    scene(s, "tool-running");
+    let l = crate::live::live_mut(s);
+    let session = &mut l.app.sessions[0];
+    session.scope.provider = Provider::OpenCode;
+    session.remote_id = Some("ses_external".into());
+    let key = session.key().unwrap();
+    l.app.attach_external(key.clone()).unwrap();
+    let request = l
+        .app
+        .commands()
+        .into_iter()
+        .find(|(_, command)| matches!(command, Command::Attach(_)))
+        .unwrap()
+        .0;
+    l.app.apply(Event::Completed(
+        request,
+        Ok(Reply::Attached {
+            summary: Summary {
+                key,
+                title: "Review tool output".into(),
+                options: Default::default(),
+                parent_id: None,
+                working: true,
+                updated_at: None,
+            },
+            history: caelum_protocol::SessionHistoryPage {
+                data: vec![],
+                next_cursor: None,
+                is_working: Some(true),
+                model: None,
+                effort: None,
+                agent: None,
+            },
+            interactive: true,
+        }),
+    ));
+}
+
 pub(super) fn timed_turn(s: &mut Workspace) {
     use caelum_core::application::{Entry, EntryKind};
     use serde_json::json;
@@ -58,6 +98,7 @@ pub(super) fn split_many(s: &mut Workspace) {
 
 pub(super) fn show(s: &mut Workspace, name: &str) -> bool {
     match name {
+        "external-session" => external_session(s),
         "overlapping-edits" | "overlapping-edits-many" => {
             overlapping_edits(s, name.ends_with("-many"))
         }

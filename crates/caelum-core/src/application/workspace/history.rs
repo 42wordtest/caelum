@@ -37,7 +37,7 @@ impl State {
         *self = Self::Idle(available);
     }
 
-    fn request(&self) -> Option<u64> {
+    pub(super) fn request(&self) -> Option<u64> {
         match self {
             Self::Idle(_) => None,
             Self::Resuming(_, read) | Self::Fetching(_, read) | Self::Paging(_, read) => {
@@ -118,6 +118,7 @@ impl Workspace {
             && self.has_question(&self.sessions[index]);
         let session = &mut self.sessions[index];
         if !session.scope.provider_available()
+            || session.detached()
             || session.question_wait.is_some()
             || session.loading()
             || session.submitting()
@@ -133,7 +134,15 @@ impl Workspace {
         };
         session.error = None;
         let revision = session.revision;
-        let request = self.request(Command::Resume(key), Pending::Resume(index));
+        let command = if session.external.is_some() {
+            if session.disconnected {
+                session.external = Some(super::ExternalSession::Connecting);
+            }
+            Command::Attach(key)
+        } else {
+            Command::Resume(key)
+        };
+        let request = self.request(command, Pending::Resume(index));
         let State::Idle(available) = std::mem::take(&mut self.sessions[index].history) else {
             unreachable!();
         };
@@ -143,6 +152,7 @@ impl Workspace {
     pub fn older(&mut self, index: usize) {
         let session = &self.sessions[index];
         if !session.scope.provider_available()
+            || session.detached()
             || session.rewinding()
             || session.relocation.pending()
             || session.forgotten()
@@ -170,6 +180,11 @@ impl Workspace {
     pub(super) fn fail_history(&mut self, index: usize, request: u64, error: String) {
         let session = &mut self.sessions[index];
         if session.history.request() == Some(request) {
+            if session.external.is_some() && matches!(session.history, State::Resuming(..)) {
+                self.detach_external(index);
+                self.sessions[index].error = Some(error);
+                return;
+            }
             session.cancel_history_read();
             let retrying = matches!(session.queue_state, super::QueueState::Retrying { .. })
                 && !session.queue.is_empty();

@@ -91,6 +91,7 @@ pub enum Command {
         Vec<crate::application::Attachment>,
     ),
     Resume(SessionKey),
+    Attach(SessionKey),
     VerifyOpenCodeMove {
         from: SessionKey,
         destination: String,
@@ -153,6 +154,11 @@ pub enum Reply {
         attachments: Vec<crate::application::Attachment>,
     },
     Resumed(Summary, SessionHistoryPage),
+    Attached {
+        summary: Summary,
+        history: SessionHistoryPage,
+        interactive: bool,
+    },
     SessionMoved(OpenCodeMove),
     Choices(ProviderChoices),
     History(SessionHistoryPage),

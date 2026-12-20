@@ -539,7 +539,7 @@ fn session_row(
                 )
             } else if let Some(prompt) = app.pending_approval_for(*index) {
                 Some(approval_actions(l, *index, prompt.clone(), k))
-            } else if session.working() && !session.stopping() {
+            } else if session.interactive() && session.working() && !session.stopping() {
                 let idx = *index;
                 Some(action_pill(
                     "Stop",

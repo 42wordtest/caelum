@@ -7,18 +7,20 @@ use serde_json::{json, Value};
 use std::{
     collections::HashSet,
     path::Path,
-    sync::{Arc, Mutex},
+    sync::{atomic::Ordering, Arc},
     thread,
 };
 
 impl super::OpenCodeProvider {
-    pub(super) fn recover_runner_permissions(
+    pub(super) fn recover_permissions(
         &self,
-        server: &OpenCodeServer,
+        server: &Arc<OpenCodeServer>,
         project: &crate::projects::Project,
+        session: Option<&str>,
     ) -> Result<(), super::OpenCodeError> {
         use super::OpenCodeError;
         let directory = project.path().to_string_lossy().into_owned();
+        let revision = *server.permission_revision.lock().unwrap();
         let result = server.request_json(
             Method::GET,
             "/api/permission/request",
@@ -28,9 +30,39 @@ impl super::OpenCodeProvider {
         if result["location"]["directory"] != directory {
             return Err(OpenCodeError::SessionNotInProject);
         }
-        for prompt in result["data"]
+        // Do not resurrect a decision made by another client during the GET.
+        let current = server.permission_revision.lock().unwrap();
+        if *current != revision || !server.alive.load(Ordering::Acquire) {
+            return Err(OpenCodeError::Protocol(
+                "Pending permissions changed. Refresh to interact.".into(),
+            ));
+        }
+        let pending = result["data"]
             .as_array()
-            .ok_or_else(|| OpenCodeError::Protocol("Invalid pending runner permissions.".into()))?
+            .ok_or_else(|| OpenCodeError::Protocol("Invalid pending permissions.".into()))?;
+        if let Some(session) = session {
+            // The original client may have answered while we were detached.
+            for p in self.inner.approvals.pending().into_iter().filter(|p| {
+                p.provider == PROVIDER_NAME
+                    && p.project_path == directory
+                    && p.session_id.as_deref() == Some(session)
+            }) {
+                let Some((_, request)) = p.request_id.split_once(':') else {
+                    continue;
+                };
+                if !pending
+                    .iter()
+                    .any(|v| v["sessionID"] == session && v["id"] == request)
+                {
+                    self.inner
+                        .approvals
+                        .dismiss(PROVIDER_NAME, &directory, &p.request_id);
+                }
+            }
+        }
+        for prompt in pending
+            .iter()
+            .filter(|p| session.is_none_or(|id| p["sessionID"] == id))
         {
             request_permission(
                 server,
@@ -45,7 +77,7 @@ impl super::OpenCodeProvider {
 }
 
 pub(super) fn request_permission(
-    server: &OpenCodeServer,
+    server: &Arc<OpenCodeServer>,
     approvals: &ApprovalBroker,
     project_path: &Path,
     subscribers: &EventSubscribers,
@@ -112,18 +144,40 @@ pub(super) fn request_permission(
         .lock()
         .unwrap_or_else(|poisoned| poisoned.into_inner())
         .insert(format!("{session_id}:{permission_id}"));
-    let server = server.clone_for_permission();
+    let server = Arc::clone(server);
+    let approvals = approvals.clone();
     let subscribers = Arc::clone(subscribers);
     let project_path = project_path.to_path_buf();
     let session_id = session_id.to_owned();
     let permission_id = permission_id.to_owned();
     let request_id = format!("{session_id}:{permission_id}");
     thread::spawn(move || {
-        let decision = waiter.wait(APPROVAL_TIMEOUT);
-        if server.attachment.as_ref().is_some_and(|vm| {
-            !vm.load(std::sync::atomic::Ordering::Acquire)
-                || !server.alive.load(std::sync::atomic::Ordering::Acquire)
-        }) {
+        // A shared service owns its wait. Timeout, dismissal and shutdown
+        // must never manufacture a reject on behalf of another client.
+        let decision = if server.process_id.is_some() {
+            Some(waiter.wait(APPROVAL_TIMEOUT))
+        } else {
+            waiter.decision(APPROVAL_TIMEOUT)
+        };
+        {
+            let mut revision = server.permission_revision.lock().unwrap();
+            if decision.is_some() {
+                *revision += 1;
+            }
+            if !approvals.pending().iter().any(|p| {
+                p.provider == PROVIDER_NAME
+                    && p.project_path == project_path.to_string_lossy()
+                    && p.request_id == request_id
+            }) {
+                server
+                    .pending_permission_ids
+                    .lock()
+                    .unwrap()
+                    .remove(&request_id);
+            }
+        }
+        let Some(decision) = decision else { return };
+        if !server.alive.load(Ordering::Acquire) {
             return;
         }
         let decision = permission_reply(decision);
@@ -134,11 +188,6 @@ pub(super) fn request_permission(
             &[],
             Some(json!({ "decision": decision })),
         );
-        server
-            .pending_permission_ids
-            .lock()
-            .unwrap_or_else(|poisoned| poisoned.into_inner())
-            .remove(&request_id);
         if let Err(error) = result {
             publish_event(
                 &subscribers,
@@ -189,26 +238,4 @@ fn valid_permission_id(value: &str) -> bool {
         && value
             .bytes()
             .all(|byte| byte.is_ascii_alphanumeric() || byte == b'_' || byte == b'-')
-}
-
-impl OpenCodeServer {
-    fn clone_for_permission(&self) -> Self {
-        Self {
-            attachment: self.attachment.clone(),
-            process_id: self.process_id,
-            base_url: self.base_url.clone(),
-            client: self.client.clone(),
-            event_client: self.event_client.clone(),
-            password: self.password.clone(),
-            alive: Arc::clone(&self.alive),
-            orchestrator_checked: std::sync::atomic::AtomicBool::new(true),
-            session_ids: Mutex::new(
-                self.session_ids
-                    .lock()
-                    .unwrap_or_else(|poisoned| poisoned.into_inner())
-                    .clone(),
-            ),
-            pending_permission_ids: Arc::clone(&self.pending_permission_ids),
-        }
-    }
 }

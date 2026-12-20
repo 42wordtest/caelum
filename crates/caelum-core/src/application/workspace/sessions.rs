@@ -625,7 +625,7 @@ impl Workspace {
                     continue;
                 }
                 session.observe_archive(archived, request);
-                if session.revision == 0 {
+                if session.revision == 0 && session.external.is_none() {
                     session.conversation.set_working(summary.working);
                     update_summary(session, summary, request);
                 }

@@ -100,9 +100,25 @@ pub(super) fn spawn_event_listener(
                 }
 
                 if event.event_type == "permission.asked" {
+                    let mut revision = server.permission_revision.lock().unwrap();
+                    *revision += 1;
                     request_permission(server, &approvals, project_path, &subscribers, &event.data);
                 }
                 match event.event_type.as_str() {
+                    "permission.replied" => {
+                        if let (Some(session), Some(request)) = (
+                            event.data["sessionID"].as_str(),
+                            event.data["requestID"].as_str(),
+                        ) {
+                            let mut revision = server.permission_revision.lock().unwrap();
+                            *revision += 1;
+                            approvals.dismiss(
+                                PROVIDER_NAME,
+                                &project_path.to_string_lossy(),
+                                &format!("{session}:{request}"),
+                            );
+                        }
+                    }
                     "form.created" => {
                         if let Ok((prompt, reply)) =
                             question_request(server, project_path, &event.data["form"])

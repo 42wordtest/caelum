@@ -110,7 +110,14 @@ class Handler(BaseHTTPRequestHandler):
             ]
             self.send_json({"data": sessions, "cursor": {"next": None}})
         elif path == "/api/session/active":
-            self.send_json({"data": {}})
+            self.send_json({"data": {"ses_external": {"type": "running"}}})
+        elif path == "/api/session/ses_external":
+            self.send_json({"data": {
+                "id": "ses_external", "title": "External turn",
+                "location": {"directory": str(Path.home() / "Remote only")},
+            }})
+        elif path == "/api/session/ses_external/message":
+            self.send_json({"data": [{"id": "msg_external", "type": "user", "text": "Review"}]})
         elif path == "/api/session/ses_ssh/message":
             self.send_json({"data": [{"type": "user", "id": "msg_1", "text": "before move"}]})
         elif path in self.server.sessions:

@@ -72,6 +72,7 @@ impl Workspace {
                 && !s.archiving()
                 && !s.forgotten()
                 && !s.disconnected
+                && s.interactive()
                 && s.scope.project == prompt.project_path
                 && s.scope.provider.as_str() == prompt.provider
                 && s.remote_id.as_ref() == Some(id)
@@ -112,6 +113,15 @@ impl Workspace {
     }
 
     pub fn approve(&mut self, prompt: ApprovalPrompt, decision: ApprovalDecision) {
+        if self.sessions.iter().any(|s| {
+            s.external.is_some()
+                && s.scope.project == prompt.project_path
+                && s.scope.provider.as_str() == prompt.provider
+                && s.remote_id == prompt.session_id
+                && (!s.can_answer_request() || !self.approvals.contains(&prompt))
+        }) {
+            return;
+        }
         if self.block_pruned_turn(&prompt.project_path) {
             return;
         }

@@ -418,17 +418,23 @@ fn spawn_forward_listener(
                                 let _ = child.kill().await;
                                 return;
                             }
+                            // A short-lived HTTP connection can exit before its
+                            // last response bytes have been read from ssh -W.
+                            // Drain stdout to EOF before reaping the child.
                             let copy = async {
-                                tokio::try_join!(
-                                    async {
-                                        tokio::io::copy(&mut reader, &mut stdin).await?;
-                                        tokio::io::AsyncWriteExt::shutdown(&mut stdin).await
-                                    },
-                                    async {
-                                        tokio::io::copy(&mut stdout, &mut writer).await?;
-                                        writer.shutdown().await
+                                let upload = async {
+                                    tokio::io::copy(&mut reader, &mut stdin).await?;
+                                    stdin.shutdown().await
+                                };
+                                let download = tokio::io::copy(&mut stdout, &mut writer);
+                                tokio::pin!(download);
+                                tokio::select! {
+                                    result = &mut download => result,
+                                    result = upload => {
+                                        result?;
+                                        download.await
                                     }
-                                )
+                                }
                             };
                             tokio::pin!(copy);
                             tokio::select! {

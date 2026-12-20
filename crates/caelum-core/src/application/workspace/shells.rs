@@ -13,6 +13,7 @@ pub(super) struct Read {
 impl Session {
     pub fn shell_controls_available(&self) -> bool {
         self.scope.provider == Provider::OpenCode
+            && self.interactive()
             && self.scope.provider_available()
             && self.remote_id.is_some()
             && !self.disconnected
