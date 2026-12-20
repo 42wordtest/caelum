@@ -1,5 +1,15 @@
 use serde_json::Value;
 
+pub(super) fn invocation<'a>(name: &str, input: &'a Value) -> Option<&'a str> {
+    input["command"]
+        .as_str()
+        .or_else(|| input["cmd"].as_str())
+        .or_else(|| match name {
+            "execute" => input["code"].as_str(),
+            _ => None,
+        })
+}
+
 /// Failed calls can carry the model's diagnostic in the error, output or both.
 /// Read only the envelope: a command's output may be a large JSON document.
 pub(crate) fn tool_diagnostic(text: &str) -> bool {
@@ -115,7 +125,7 @@ pub fn running_step(entry: &super::Entry, root: &str) -> String {
     if super::tool_label(entry) == "Run" {
         let command = match input.as_ref() {
             Some(Value::String(s)) => Some(s.as_str()),
-            Some(v) => v["command"].as_str().or_else(|| v["cmd"].as_str()),
+            Some(v) => invocation(&entry.name, v),
             None if entry.name == "commandExecution" => Some(entry.input.as_str()),
             None => None,
         };

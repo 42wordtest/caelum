@@ -337,6 +337,35 @@ fn model_diagnostics_stay_in_the_provider_record_without_hiding_real_output() {
 }
 
 #[test]
+fn opencode_execute_shows_code_in_live_and_restored_run_rows() {
+    let mut c = Conversation::default();
+    let short = "return search('caelum')";
+    c.apply(
+        Provider::OpenCode,
+        "session.tool.started",
+        &json!({"id":"run","name":"execute","input":{"code":short}}),
+    );
+    let entry = &c.entries[0];
+    assert_eq!(
+        presentation::running_step(entry, ""),
+        format!("Running {short}")
+    );
+    let tool = presentation::Tool::from_entry(entry, 0);
+    assert_eq!(tool.summary, short);
+    assert!(tool.input.is_empty());
+
+    let script = "const result = search('caelum');\nreturn result.items";
+    let mut restored = Conversation::default();
+    restored.history(Provider::OpenCode, &[json!({"id":"msg","type":"assistant","content":[
+        {"type":"tool","id":"run","name":"execute","state":{"status":"completed","input":{"code":script}}}
+    ]})], false);
+    let tool = presentation::Tool::from_entry(&restored.entries[0], 0);
+    assert_eq!(tool.summary, "const result = search('caelum'); …");
+    assert_eq!(tool.command.as_deref(), Some(script));
+    assert!(tool.input.is_empty());
+}
+
+#[test]
 fn long_commands_keep_the_complete_script_once_with_the_original_exit_code() {
     let command = format!("python3 -c 'print(\"{}\")'", "動".repeat(200));
     let mut c = Conversation::default();
