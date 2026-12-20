@@ -149,6 +149,42 @@ fn folded_groups_surface_hidden_activity_and_resume_the_selected_session() {
 }
 
 #[test]
+fn settled_summary_shares_the_pr_line_and_previews_without_reflow() {
+    let mut rt = design_runtime("session-feed-details", (800., 620.));
+    rt.update(|s, _| s.sidebar.set_width(200.));
+    advance(&mut rt, 0.3);
+    let row = element(&rt, "live-session-3");
+    let summary = element(&rt, "session-focus-3");
+    let pr = element(&rt, "session-pull-request-3");
+    assert!(summary.rect[0] + summary.rect[2] <= pr.rect[0]);
+    assert!((summary.rect[1] - pr.rect[1]).abs() < 2.);
+    assert!(row.rect[3] < element(&rt, "live-session-4").rect[3]);
+    assert!(row.description.unwrap().contains("fix/editor-focus"));
+    let (x, y) = rt.find("session-title-3").unwrap();
+    rt.pointer_move(x, y);
+    advance(&mut rt, 0.2);
+    assert!(rt.find("sidebar-session-preview").is_none());
+    advance(&mut rt, 0.8);
+    let preview = element(&rt, "sidebar-session-preview");
+    assert!(preview.rect[0] >= row.rect[0] + row.rect[2]);
+    assert!(preview.rect[0] + preview.rect[2] <= 800.);
+    assert_eq!(
+        element(&rt, "live-session-3").rect.map(f32::round),
+        row.rect.map(f32::round)
+    );
+    assert!(preview.visible[2] >= preview.rect[2] - 1.);
+    assert!(
+        rt.elements()
+            .iter()
+            .any(|e| e.path.starts_with(&preview.path)
+                && e.text.as_deref() == Some("Next: Review the keyboard shortcuts."))
+    );
+    rt.pointer_move(760., 500.);
+    advance(&mut rt, 0.5);
+    assert!(rt.find("sidebar-session-preview").is_none());
+}
+
+#[test]
 fn active_plan_keeps_activity_and_checkout_context_and_yields_to_queue_counts() {
     let mut rt = design_runtime("session-feed-details", (800., 620.));
     let task = "Verify narrow layouts on the checkout page before publishing the release";
@@ -187,7 +223,14 @@ fn active_plan_keeps_activity_and_checkout_context_and_yields_to_queue_counts() 
     let (x, y) = rt.find("session-focus-4").unwrap();
     rt.pointer_move(x, y);
     advance(&mut rt, 1.);
-    assert_eq!(rt.help_tooltip().unwrap().0, task);
+    let preview = element(&rt, "sidebar-session-preview");
+    assert!(
+        rt.elements()
+            .iter()
+            .any(|e| e.path.starts_with(&preview.path)
+                && e.text.as_deref() == Some(task)
+                && !e.text_cut)
+    );
     let actions = element(&rt, "session-actions-4");
     assert!(actions.opacity > 0.99 && action.rect[0] + action.rect[2] <= actions.rect[0]);
     assert_eq!(element(&rt, "session-focus-4").rect, progress.rect);

@@ -8,6 +8,7 @@ use std::{cell::Cell, collections::HashMap};
 #[derive(Default)]
 pub(super) struct Navigation {
     pointer: bool,
+    pub(super) preview: Option<usize>,
     keyboard: bool,
     order: HashMap<FeedSession, (usize, group::Temporal)>,
     deferred: Cell<bool>,

@@ -9,6 +9,8 @@ mod sections;
 mod session;
 mod vm;
 
+pub(super) use session::preview;
+
 use std::rc::Rc;
 
 use caelum_core::application::{FeedSession, Workspace as Application};
