@@ -51,7 +51,7 @@ fn prepared_vm(machine: Machine, branch: impl Into<String>) -> Outcome {
 }
 
 #[test]
-fn vm_feed_scopes_and_sorts_drafts_with_local_sessions_without_reordering_on_switch() {
+fn vm_drafts_are_switchable_but_only_submitted_turns_appear_in_the_sidebar() {
     use crate::application::{FeedSession, Provider, Scope, SessionScope};
 
     let mut app = Workspace::default();
@@ -80,16 +80,10 @@ fn vm_feed_scopes_and_sorts_drafts_with_local_sessions_without_reordering_on_swi
     let fresh = app.selected_feed_session().unwrap();
 
     app.preferences.session_scope = SessionScope::CurrentProject;
-    let expected = [fresh.clone(), FeedSession::Local(0), prior.clone()];
+    let expected = [FeedSession::Local(0)];
     assert_eq!(app.sidebar_sessions(None, "", false), expected);
-    assert_eq!(
-        app.sidebar_sessions(None, "feat/boat", false),
-        [fresh.clone(), prior.clone()]
-    );
-    assert_eq!(
-        app.sidebar_sessions(None, "RÉVISER", false),
-        std::slice::from_ref(&prior)
-    );
+    assert!(app.sidebar_sessions(None, "feat/boat", false).is_empty());
+    assert!(app.sidebar_sessions(None, "RÉVISER", false).is_empty());
     assert_eq!(
         app.sidebar_sessions(Some("/other"), "", false),
         [FeedSession::Local(1)]
@@ -141,12 +135,12 @@ fn vm_feed_scopes_and_sorts_drafts_with_local_sessions_without_reordering_on_swi
         .begin_submission();
     assert_eq!(
         app.sidebar_sessions(None, "", false),
-        [prior.clone(), fresh.clone(), FeedSession::Local(0)]
+        [prior.clone(), FeedSession::Local(0)]
     );
     app.sessions[0].conversation.set_working(true);
     assert_eq!(
         app.sidebar_sessions(None, "", false),
-        [FeedSession::Local(0), prior.clone(), fresh]
+        [FeedSession::Local(0), prior.clone()]
     );
     app.remote
         .saved
@@ -158,7 +152,7 @@ fn vm_feed_scopes_and_sorts_drafts_with_local_sessions_without_reordering_on_swi
     app.sessions[0].conversation.set_working(false);
     assert_eq!(app.sidebar_sessions(None, "", false), expected);
     app.preferences.session_scope = SessionScope::AllProjects;
-    assert_eq!(app.sidebar_sessions(None, "", false).len(), 4);
+    assert_eq!(app.sidebar_sessions(None, "", false).len(), 2);
     app.close_project("/root");
     assert_eq!(
         app.sidebar_sessions(None, "", false),

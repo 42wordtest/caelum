@@ -35,12 +35,39 @@ fn navigate(s: &mut Workspace, draft: &Draft, path: &str) {
     let l = live_mut(s);
     match draft {
         Draft::Session(i) if l.app.sessions[*i].scope.project == path => {}
+        Draft::Session(i) if l.retarget_draft(*i, path) => {}
         Draft::Session(_) if l.split.is_visible(l.window_width.get()) => {
             crate::split::choose_checkout(l, path);
         }
         _ => crate::checkouts::select(s, path),
     }
     live_mut(s).focus();
+}
+
+pub(super) fn projects(s: &Workspace, owner: &Draft) -> Vec<Item> {
+    let l = live(s);
+    let current = owner.project(l).map(|path| l.app.session_group(path));
+    l.app
+        .projects
+        .iter()
+        .filter(|p| l.app.group_path(&p.path) == p.path && l.app.checkout_available(&p.path))
+        .map(|p| {
+            let path = p.path.clone();
+            let draft = owner.clone();
+            let selected = current == Some(path.as_str());
+            Item::new(
+                format!("draft-project-{path}"),
+                &p.name,
+                &p.path,
+                move |s, _| {
+                    if !selected {
+                        navigate(s, &draft, &path);
+                    }
+                },
+            )
+            .current(selected)
+        })
+        .collect()
 }
 
 pub(super) fn machines(s: &Workspace, owner: &Draft) -> Vec<Item> {

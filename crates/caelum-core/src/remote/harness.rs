@@ -58,6 +58,8 @@ pub struct Thread {
     /// A fresh session needs an editor identity before Boat assigns a conversation ID.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub local_id: Option<String>,
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub(crate) draft_only: bool,
     #[serde(default = "opencode")]
     pub provider: VmProvider,
     /// Explicit Boat model ID; `None` delegates to this harness's Boat settings.
@@ -81,6 +83,7 @@ impl Default for Thread {
     fn default() -> Self {
         Self {
             local_id: None,
+            draft_only: false,
             provider: VmProvider::Codex,
             model: None,
             effort: None,

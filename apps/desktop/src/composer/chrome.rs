@@ -22,6 +22,10 @@ pub(crate) enum Draft {
 }
 
 impl Draft {
+    fn launching(&self, l: &Live) -> bool {
+        matches!(self, Self::Session(i) if l.app.sessions[*i].composer_draft())
+    }
+
     pub(crate) fn current(l: &Live) -> Option<Self> {
         match l.panels.screen {
             Screen::Home => Some(Self::Home(l.app.home.generation())),
@@ -71,6 +75,8 @@ impl Draft {
 
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum Kind {
+    Project,
+    Branch,
     Target,
     Add,
     Templates,
@@ -80,12 +86,16 @@ enum Kind {
 impl Kind {
     fn anchor(self) -> &'static str {
         match self {
+            Self::Project => "composer-project",
+            Self::Branch => "composer-branch",
             Self::Target => "composer-target",
             _ => "composer-add",
         }
     }
     fn label(self) -> &'static str {
         match self {
+            Self::Project => "Project",
+            Self::Branch => "Branches & worktrees",
             Self::Target => "Execution target",
             Self::Add => "Add to prompt",
             Self::Templates => "Prompt templates",
@@ -108,7 +118,7 @@ pub(crate) fn open_permissions(s: &mut Workspace) {
 fn open(s: &mut Workspace, kind: Kind) {
     let l = live_mut(s);
     let owner = Draft::current(l);
-    if matches!(kind, Kind::Target)
+    if matches!(kind, Kind::Target | Kind::Branch)
         && let Some(draft) = &owner
         && draft
             .checkout(l)
@@ -246,7 +256,7 @@ impl Item {
     }
 }
 
-fn target_button(glyph: &'static Icon, value: &str, k: &Kit) -> El {
+fn target_button(kind: Kind, glyph: &'static Icon, value: &str, k: &Kit) -> El {
     let control = row()
         .min_w(0.)
         .max_w(158.)
@@ -266,7 +276,6 @@ fn target_button(glyph: &'static Icon, value: &str, k: &Kit) -> El {
                 .shrink()
                 .truncate_middle(),
         );
-    let kind = Kind::Target;
     k.interactive(control)
         .role("button")
         .label(kind.label())
@@ -284,7 +293,7 @@ fn target_chip(s: &Workspace, k: &Kit) -> Option<El> {
     if let Some(pending) = &l.remote.ssh_switch {
         let label = format!("Opening {}…", pending.name());
         return Some(
-            target_button(&ui::SERVER, &label, k)
+            target_button(Kind::Target, &ui::SERVER, &label, k)
                 .label("Cancel target switch")
                 .help(format!("{label} Click to cancel"))
                 .on_press(crate::remote::ssh_target::cancel),
@@ -316,12 +325,31 @@ fn target_chip(s: &Workspace, k: &Kit) -> Option<El> {
     } else {
         &ui::COMPUTER
     };
-    let target = target_button(glyph, &value, k).expanded(
+    let target = target_button(Kind::Target, glyph, &value, k).expanded(
         l.composer
             .menu
             .as_ref()
             .is_some_and(|m| m.kind == Kind::Target),
     );
+    if draft.launching(l) {
+        let name = draft.project(l).map_or("No project", |path| {
+            crate::checkouts::project_name(&l.app, l.app.session_group(path))
+        });
+        let project = target_button(Kind::Project, &ui::FOLDER, name, k);
+        let branch = draft.project(l).map(|_| {
+            let name = targets::branch(l, &draft).unwrap_or("Branch");
+            target_button(Kind::Branch, &ui::BRANCH, name, k)
+        });
+        return Some(
+            row()
+                .min_w(0.)
+                .shrink()
+                .center_y()
+                .child(project)
+                .child(target)
+                .children(branch),
+        );
+    }
     let mut context = match &draft {
         _ if switching => return Some(target),
         Draft::Session(i) => {

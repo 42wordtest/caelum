@@ -26,6 +26,7 @@ pub struct Form {
 #[derive(Clone, Copy)]
 enum Destination {
     Session,
+    Draft(usize),
     Secondary(usize),
     Home(u64),
 }
@@ -34,6 +35,11 @@ impl Destination {
     fn navigation(l: &Live) -> Self {
         if l.panels.screen == Screen::Home {
             Self::Home(l.app.home.generation())
+        } else if l.panels.screen == Screen::Conversation
+            && let Some(i) = crate::split::composer_target(l)
+            && l.app.sessions[i].composer_draft()
+        {
+            Self::Draft(i)
         } else if let Some(i) =
             crate::split::composer_target(l).filter(|i| Some(*i) != l.app.selected)
         {
@@ -381,6 +387,7 @@ fn submit(s: &mut Workspace) {
     }
     let destination = match form.destination {
         Destination::Home(g) => WorktreeDestination::Home(g),
+        Destination::Draft(i) => WorktreeDestination::Draft(i),
         Destination::Secondary(_) => WorktreeDestination::Background(form.provider),
         Destination::Session => WorktreeDestination::Session(form.provider),
     };
@@ -401,6 +408,7 @@ pub(super) enum Completion {
     CreatedPrimary(Option<u64>),
     OpenedPrimary(Option<usize>),
     CreatedSecondary { index: usize, path: String },
+    Retargeted { index: usize, path: String },
 }
 
 impl Completion {
@@ -427,6 +435,10 @@ impl Completion {
         }
         match form.destination {
             Destination::Session => Some(Self::CreatedPrimary(l.app.project_open_request())),
+            Destination::Draft(index) => Some(Self::Retargeted {
+                index,
+                path: path.clone(),
+            }),
             Destination::Secondary(owner) if crate::split::composer_target(l) == Some(owner) => {
                 Some(Self::CreatedSecondary {
                     index: l.app.sessions.len(),
@@ -453,6 +465,15 @@ impl Completion {
             }
             Self::OpenedPrimary(previous) if previous != l.app.selected => {
                 l.panels.screen = Screen::Conversation
+            }
+            Self::Retargeted { index, path }
+                if crate::split::composer_target(l) == Some(index)
+                    && l.app
+                        .checkout_directory(&l.app.sessions[index].scope.project)
+                        == path =>
+            {
+                l.app.refresh_project();
+                l.app.refresh_files();
             }
             Self::CreatedSecondary { index, path }
                 if l.app

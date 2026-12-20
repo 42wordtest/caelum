@@ -303,7 +303,8 @@ fn colliding_machine_paths_and_session_ids_keep_independent_editors_brokers_and_
         app.apply(binding.incoming(event).unwrap());
         bindings.push((i, binding));
     }
-    assert_eq!(app.sidebar_sessions(Some(path), "", false).len(), 5);
+    assert_eq!(app.sidebar_sessions(Some(path), "", false).len(), 3);
+    assert_eq!(app.dashboard_sessions("", false).len(), 5);
     assert!(app.commands().iter().all(|(_, c)| !matches!(
         c,
         Command::VerifyOpenCodeMove { .. } | Command::Start(..) | Command::Send(..)

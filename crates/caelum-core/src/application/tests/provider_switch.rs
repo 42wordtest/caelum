@@ -41,11 +41,11 @@ fn machine_switch_keeps_one_session_and_sends_context_to_the_destination_only() 
         .unwrap();
     let project = crate::remote::native::project_key(&format!("{checkout}/opencode"));
     app.sessions[i].conversation.set_working(true);
-    assert!(app.retarget_ssh_session(i, &project).is_err());
+    assert!(app.retarget_session(i, &project).is_err());
     assert_eq!(app.sessions[i].key(), Some(old.key.clone()));
     app.sessions[i].conversation.settle();
     let listing = discover_session_list(&mut app, &old.key.scope, false);
-    assert_eq!(app.retarget_ssh_session(i, &project), Ok(true));
+    assert_eq!(app.retarget_session(i, &project), Ok(true));
     app.apply(Event::Completed(listing, Ok(Reply::Sessions(vec![old]))));
     assert_eq!(app.selected, Some(i));
     assert_eq!(app.sessions.len(), 1);

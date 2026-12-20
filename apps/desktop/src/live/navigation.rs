@@ -81,8 +81,28 @@ impl Live {
         self.sync_editors();
         self.attach_menu = None;
         self.panels.screen = Screen::Conversation;
-        self.focus_session(index);
+        if self.app.selected != Some(index) {
+            crate::split::choose_session(self, index);
+        } else {
+            self.focus_session(index);
+        }
         self.sync_tabs();
+    }
+
+    pub(crate) fn retarget_draft(&mut self, index: usize, path: &str) -> bool {
+        if !self.app.sessions[index].composer_draft() {
+            return false;
+        }
+        match self.app.retarget_session(index, path) {
+            Ok(true) => {
+                self.app.refresh_project();
+                self.app.refresh_files();
+            }
+            Ok(false) => return false,
+            Err(error) => self.app.sessions[index].error = Some(error.into()),
+        }
+        self.focus_session(index);
+        true
     }
 
     pub(crate) fn focus_session(&mut self, index: usize) {

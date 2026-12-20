@@ -6,7 +6,7 @@ use crate::{
 use caelum_core::remote::{Line, Page, RunStatus, Speaker, ToolState, TurnEnd};
 
 #[test]
-fn sessions_sidebar_shows_and_selects_a_new_vm_draft_before_send() {
+fn new_vm_draft_stays_in_its_tab_until_send() {
     let mut rt = design_runtime("", (800., 620.));
     rt.update(|s, _| crate::remote::scene(s, "remote-machine"));
     advance(&mut rt, 0.2);
@@ -59,9 +59,7 @@ fn sessions_sidebar_shows_and_selects_a_new_vm_draft_before_send() {
     let editor = live(&rt.state).app.selected.unwrap();
     let fresh = format!("live-session-{editor}");
     assert_eq!(count(&rt), before + 1);
-    let new_row = element(&rt, &fresh);
-    assert_eq!(new_row.label.as_deref(), Some("New session"));
-    assert!(new_row.item_selected && new_row.visible[3] > 0.);
+    assert!(rt.find(&fresh).is_none());
     assert_eq!(
         element(&rt, "sidebar-project-name").text.as_deref(),
         Some("caelum")
@@ -76,7 +74,7 @@ fn sessions_sidebar_shows_and_selects_a_new_vm_draft_before_send() {
 
     click(&mut rt, "new-session");
     assert_eq!(count(&rt), before + 1);
-    assert!(element(&rt, &fresh).item_selected);
+    assert_eq!(live(&rt.state).app.selected, Some(editor));
     fill(&mut rt, &format!("live-draft-{editor}"), "A separate task");
     assert_eq!(
         live(&rt.state).app.sessions[editor].draft,
@@ -95,11 +93,11 @@ fn sessions_sidebar_shows_and_selects_a_new_vm_draft_before_send() {
             .unwrap()
             .contains("Draft")
     );
-    assert!(!element(&rt, &fresh).item_selected);
+    assert!(rt.find(&fresh).is_none());
 
-    key(&mut rt, Key::Up, Mods::default());
+    click(&mut rt, &format!("t-local-{editor}"));
     advance(&mut rt, 0.2);
-    assert!(element(&rt, &fresh).item_selected);
+    assert!(rt.find(&fresh).is_none());
     let app = &mut live_mut(&mut rt.state).app;
     assert_eq!(app.selected, Some(editor));
     assert_eq!(app.sessions[editor].draft, "A separate task");
@@ -212,8 +210,9 @@ fn new_session_shortcuts_use_codex_on_the_vm_even_with_opencode_selected_for_loc
     shortcut(&mut rt, false);
     let app = &mut live_mut(&mut rt.state).app;
     let second = app.selected.unwrap();
-    assert_eq!(second, first, "the displayed native draft keeps its slot");
-    assert_eq!(app.sessions.len(), before);
+    assert_ne!(second, first);
+    assert!(app.sessions[second].draft.is_empty());
+    assert_eq!(app.sessions.len(), before + 1);
     assert_eq!(app.sessions[second].scope, app.sessions[first].scope);
     assert_eq!(app.sessions[second].scope.provider, Provider::Codex);
     assert_eq!(app.sessions[first].draft, "Second draft");

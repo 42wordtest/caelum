@@ -24,17 +24,11 @@ pub(in crate::palette) fn local(s: &mut Workspace, path: &str) {
     if !live(s).app.checkout_available(path) {
         return;
     }
-    let owns_focused_draft = {
-        let l = live(s);
-        l.panels.screen == Screen::Conversation
-            && crate::split::composer_target(l).is_some_and(|index| {
-                l.app
-                    .sessions
-                    .get(index)
-                    .is_some_and(|session| session.scope.project == path)
-            })
-    };
-    if !owns_focused_draft {
+    let l = live_mut(s);
+    let handled = l.panels.screen == Screen::Conversation
+        && crate::split::composer_target(l)
+            .is_some_and(|i| l.app.sessions[i].scope.project == path || l.retarget_draft(i, path));
+    if !handled {
         crate::checkouts::select(s, path);
     }
     settle(s);

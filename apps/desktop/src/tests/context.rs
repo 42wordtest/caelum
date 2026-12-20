@@ -591,6 +591,10 @@ fn general_session_actions_offer_attach_from_both_entry_points() {
     rt.update(|s, _| crate::live::new_general_session(s));
     advance(&mut rt, 0.2);
     let index = rt.state.live.as_ref().unwrap().app.selected.unwrap();
+    rt.update(|s, _| {
+        s.live.as_mut().unwrap().app.sessions[index].remote_id = Some("general-chat".into());
+    });
+    advance(&mut rt, 0.2);
     secondary(&mut rt, &format!("live-session-{index}"));
     let context = session_menu_entries(&rt, "context-menu");
     assert!(

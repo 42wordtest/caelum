@@ -28,6 +28,11 @@ pub enum SessionScope {
 
 impl Session {
     pub fn display_title(&self) -> &str {
+        if self.composer_draft() {
+            if let Some(line) = self.draft.lines().map(str::trim).find(|s| !s.is_empty()) {
+                return line;
+            }
+        }
         if self.title.trim().is_empty() {
             "Untitled session"
         } else {

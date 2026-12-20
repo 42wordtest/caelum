@@ -372,10 +372,10 @@ fn attach_transition_keeps_the_local_slot_tab_and_draft() {
     let help = preview_text(&rt);
     assert!(help.contains("\nChats · ") && !help.contains("/project"));
     assert!(
-        element(&rt, "composer-target")
+        element(&rt, "composer-project")
             .help
             .unwrap()
-            .contains("Chats")
+            .contains("No project")
     );
     rt.pointer_move(0., 0.);
 
@@ -415,22 +415,20 @@ fn new_thread_ignores_configured_defaults_and_uses_the_displayed_conversation() 
         live_mut(s).app.preferences.default_provider = Provider::OpenCode;
     });
     click(&mut rt, "thread-tabs-new");
-    assert_eq!(live(&rt.state).app.selected, Some(0));
+    let empty = live(&rt.state).app.selected.unwrap();
+    assert_ne!(empty, 0);
     assert_eq!(
         live(&rt.state).drafts[0].text,
         "Keep the Codex draft",
-        "the displayed Codex conversation reuses its draft despite the OpenCode default"
+        "the displayed Codex draft is preserved"
     );
 
-    // Make the displayed conversation no longer reusable: the next tab must still be Codex.
-    rt.update(|s, _| {
-        live_mut(s).app.sessions[0].remote_id = Some("displayed-codex".into());
-    });
+    // Repeating New on an empty editor only focuses it.
     advance(&mut rt, 0.1);
     click(&mut rt, "thread-tabs-new");
     let l = live(&rt.state);
     let fresh = l.app.selected.unwrap();
-    assert_ne!(fresh, 0);
+    assert_eq!(fresh, empty);
     assert_eq!(l.app.sessions[fresh].scope.provider, Provider::Codex);
     assert_eq!(l.app.sessions[fresh].scope.project, "/project");
 
@@ -900,7 +898,7 @@ fn new_tab_is_reachable_at_800_with_the_older_tab_and_draft_intact() {
 }
 
 #[test]
-fn a_secondary_split_opens_the_new_thread_in_the_focused_primary_editor() {
+fn a_secondary_split_opens_the_new_thread_in_the_focused_editor() {
     use caelum_core::application::Provider;
 
     for click_plus in [true, false] {
@@ -931,18 +929,10 @@ fn a_secondary_split_opens_the_new_thread_in_the_focused_primary_editor() {
         }
         advance(&mut rt, 0.2);
         let l = live(&rt.state);
-        let fresh = l.app.selected.unwrap();
+        let fresh = l.secondary_session().unwrap();
+        assert_eq!(l.app.selected, Some(0));
         assert_ne!(fresh, 1);
-        assert_eq!(
-            l.split.active,
-            crate::split::ActivePane::Primary,
-            "the newly opened primary editor takes focus"
-        );
-        assert_eq!(
-            l.split.visible_secondary(),
-            Some(&crate::split::SecondaryPane::Session(1)),
-            "the split keeps its old secondary pane"
-        );
+        assert_eq!(l.split.active, crate::split::ActivePane::Secondary);
         assert_eq!(
             l.app.sessions[fresh].scope.provider,
             Provider::OpenCode,
