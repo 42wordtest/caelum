@@ -436,6 +436,7 @@ fn spawn_forward_listener(
                                     }
                                 }
                             };
+                            tokio::pin!(copy);
                             tokio::select! {
                                 _ = closing.changed() => {
                                     let _ = child.kill().await;
@@ -443,7 +444,16 @@ fn spawn_forward_listener(
                                 _ = retiring.changed() => {
                                     let _ = child.kill().await;
                                 },
-                                result = copy => {
+                                status = child.wait() => {
+                                    // ssh -W can exit with the last HTTP response
+                                    // still buffered in stdout. Finish the same copy
+                                    // before closing the local end of the tunnel.
+                                    let _ = tokio::time::timeout(Duration::from_secs(3), &mut copy).await;
+                                    if !matches!(status,Ok(status) if status.success()) {
+                                        let _ = failed.send(());
+                                    }
+                                },
+                                result = &mut copy => {
                                     if result.is_err() {
                                         let _ = child.kill().await;
                                     } else {

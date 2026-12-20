@@ -1,9 +1,23 @@
 //! Reconnect provider-moved sessions without changing their stable local slots.
 use super::{Pending, Workspace};
 use crate::application::{Command, OpenCodeMove, Provider, Reply, Scope, SessionKey, Task};
+use crate::remote::native::{checkout_id, runner_project};
+
+mod remote;
+
+// The destination connection can check its own metadata even if the source
+// directory is gone. Keep the previous owner only in the pending state.
+fn verification_key(from: &SessionKey, destination: &str) -> SessionKey {
+    let mut query = from.clone();
+    if runner_project(destination) {
+        query.scope.project = destination.into();
+    }
+    query
+}
 
 pub(super) enum Relocation {
     Settled(u64),
+    RefreshAfterMutation(u64),
     Checking {
         from: SessionKey,
         destination: String,
@@ -29,7 +43,7 @@ impl Relocation {
 
     fn destination(&self) -> Option<&str> {
         match self {
-            Self::Settled(_) => None,
+            Self::Settled(_) | Self::RefreshAfterMutation(_) => None,
             Self::Checking { destination, .. } => Some(destination),
             Self::Verified { change, .. } => Some(&change.project.path),
         }
@@ -38,6 +52,7 @@ impl Relocation {
     fn request(&self) -> u64 {
         match self {
             Self::Settled(request)
+            | Self::RefreshAfterMutation(request)
             | Self::Checking { request, .. }
             | Self::Verified { request, .. } => *request,
         }
@@ -46,27 +61,43 @@ impl Relocation {
 
 impl Workspace {
     fn has_open_checkout(&self, path: &str) -> bool {
+        if let Some(id) = checkout_id(path) {
+            return runner_project(path)
+                && self.can_open_vm_session(id)
+                && self
+                    .native_checkout(path)
+                    .is_some_and(|c| c.opencode_runner);
+        }
         self.projects.iter().any(|p| p.path == path)
     }
 
     pub(super) fn opencode_moved(&mut self, listener: &str, data: &serde_json::Value) {
-        if crate::remote::native::checkout_id(listener).is_some() {
-            return;
-        }
         let (Some(id), Some(destination)) = (
             data["sessionID"].as_str(),
             data["location"]["directory"].as_str(),
         ) else {
             return;
         };
-        let known = self.sessions.iter().position(|s| {
-            !s.forgotten()
-                && crate::remote::native::checkout_id(&s.scope.project).is_none()
-                && s.scope.provider == Provider::OpenCode
-                && s.remote_id.as_deref() == Some(id)
-        });
-        let open = self.has_open_checkout(destination);
-        match known {
+        let remote = checkout_id(listener).is_some();
+        if remote && (!crate::remote::valid_root(destination) || !self.has_open_checkout(listener))
+        {
+            return;
+        }
+        // Only the destination listener can attest to its own remote identity.
+        // Otherwise re-read the source; never look up a VM path on the laptop.
+        let (destination, open) = if remote {
+            if self.checkout_directory(listener) == destination {
+                (listener, true)
+            } else {
+                (destination, false)
+            }
+        } else {
+            if checkout_id(destination).is_some() {
+                return;
+            }
+            (destination, self.has_open_checkout(destination))
+        };
+        match self.opencode_session(listener, id) {
             Some(i) => {
                 let session = &self.sessions[i];
                 if session.external.is_some() {
@@ -90,15 +121,19 @@ impl Workspace {
                 if open {
                     self.check_discovered_move(i, destination, self.next_request + 1);
                 } else {
-                    let source_open = self.project_is_open(&session.scope.project);
-                    if session.relocation.pending() {
-                        self.sessions[i].relocation = Relocation::Settled(self.next_request);
-                        self.pending.retain(|_, p| !matches!(p, Pending::Resume(j) | Pending::History(j) if *j == i));
-                        self.sessions[i].cancel_history_read();
-                    }
-
+                    let source_open = remote || self.project_is_open(&session.scope.project);
+                    // A history request started before the event can still
+                    // report the old location. Always make a fresh request.
+                    self.pending.retain(
+                        |_, p| !matches!(p, Pending::Resume(j) | Pending::History(j) if *j == i),
+                    );
+                    self.sessions[i].cancel_history_read();
                     if source_open {
-                        self.refresh(i);
+                        self.sessions[i].relocation =
+                            Relocation::RefreshAfterMutation(self.next_request);
+                        self.finish_relocation(i);
+                    } else {
+                        self.sessions[i].relocation = Relocation::Settled(self.next_request);
                     }
                 }
             }
@@ -136,7 +171,7 @@ impl Workspace {
         };
         let request = self.request(
             Command::VerifyOpenCodeMove {
-                from: from.clone(),
+                from: verification_key(&from, destination),
                 destination: destination.into(),
             },
             Pending::VerifyOpenCodeMove(index),
@@ -174,8 +209,8 @@ impl Workspace {
             && self.has_open_checkout(destination)
         {
             match result {
-                Ok(Reply::SessionMoved(change))
-                    if change.from == *from
+                Ok(Reply::SessionMoved(mut change))
+                    if change.from == verification_key(from, destination)
                         && change.project.path == *destination
                         && !change.linked_worktree =>
                 {
@@ -183,6 +218,7 @@ impl Workspace {
                         self.sessions[index].relocation = Relocation::Settled(request);
                         self.refresh(index);
                     } else {
+                        change.from = from.clone();
                         self.verified_move(request, index, change);
                     }
                     return;
@@ -210,7 +246,9 @@ impl Workspace {
     }
 
     fn verified_move(&mut self, request: u64, index: usize, change: OpenCodeMove) {
-        let open = self.has_open_checkout(&change.project.path);
+        let unopened_local = checkout_id(&change.from.scope.project).is_none()
+            && !change.linked_worktree
+            && !self.has_open_checkout(&change.project.path);
         let session = &mut self.sessions[index];
         if change.from.scope.provider != Provider::OpenCode
             || session.key().as_ref() != Some(&change.from)
@@ -220,7 +258,7 @@ impl Workspace {
             return;
         }
         session.pause_queue();
-        if !change.linked_worktree && !open {
+        if unopened_local {
             session.detach_shells(&mut self.services);
             session.error = Some(format!(
                 "This OpenCode session is now in '{}'. Open that directory and refresh sessions to reconnect.",
@@ -233,6 +271,14 @@ impl Workspace {
     }
 
     pub(super) fn finish_relocation(&mut self, index: usize) {
+        let session = &self.sessions[index];
+        if let Relocation::RefreshAfterMutation(request) = session.relocation {
+            if !session.submitting() && !session.rewinding() {
+                self.sessions[index].relocation = Relocation::Settled(request);
+                self.refresh(index);
+            }
+            return;
+        }
         let Relocation::Verified { change, request } = &self.sessions[index].relocation else {
             return;
         };
@@ -245,16 +291,36 @@ impl Workspace {
             return;
         }
         let request = *request;
-        let Relocation::Verified { change, .. } = std::mem::replace(
+        let Relocation::Verified { mut change, .. } = std::mem::replace(
             &mut self.sessions[index].relocation,
             Relocation::Settled(request),
         ) else {
             unreachable!()
         };
-        let open = self.has_open_checkout(&change.project.path);
         if self.sessions[index].forgotten()
             || self.sessions[index].key().as_ref() != Some(&change.from)
-            || self.closed_since(&change.project.path, request)
+        {
+            return;
+        }
+        let remote = checkout_id(&change.from.scope.project).is_some();
+        if remote {
+            match self.remote_move_project(&change) {
+                Ok(project) => change.project.path = project,
+                Err(error) => {
+                    let session = &mut self.sessions[index];
+                    session.detach_shells(&mut self.services);
+                    session.error = Some(error);
+                    return;
+                }
+            }
+        } else if checkout_id(&change.project.path).is_some() {
+            return;
+        }
+        let open = self.has_open_checkout(&change.project.path);
+        if remote && !open {
+            return;
+        }
+        if self.closed_since(&change.project.path, request)
             || (!open
                 && (!change.linked_worktree
                     || self.closed_since(&change.from.scope.project, request)))
@@ -304,7 +370,11 @@ impl Workspace {
             self.remembered.insert(scope.project.clone(), index);
             self.remembered_checkouts
                 .insert(scope.project.clone(), index);
-            self.remembered.insert(root, index);
+            if remote {
+                self.remember_native_session(index);
+            } else {
+                self.remembered.insert(root, index);
+            }
         }
         self.refresh(index);
         self.refresh_choices_for(scope.clone());

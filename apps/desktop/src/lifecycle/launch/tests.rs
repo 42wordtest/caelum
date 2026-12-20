@@ -16,6 +16,19 @@ fn project_links_and_relative_paths_reach_the_same_absolute_launch_contract() {
 }
 
 #[test]
+fn restarting_a_remote_conversation_leaves_project_open_to_the_snapshot() {
+    for project in [
+        "ssh://checkout/ssh-box/opencode",
+        "boat://checkout/vm/opencode",
+    ] {
+        let mut state = project_argument(project).unwrap().workspace();
+        let live = state.live.as_mut().unwrap();
+        assert_eq!(live.panels.screen, crate::panels::Screen::Conversation);
+        assert!(!live.app.opening_project());
+    }
+}
+
+#[test]
 fn update_restores_the_selected_ssh_draft_without_opening_a_local_project() {
     use caelum_core::application::{Event, Provider, Reply, Scope, Workspace};
     use caelum_core::remote::native::project_key;

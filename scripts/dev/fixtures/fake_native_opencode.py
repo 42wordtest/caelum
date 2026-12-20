@@ -88,6 +88,15 @@ class Handler(BaseHTTPRequestHandler):
             try:
                 while True:
                     time.sleep(0.2)
+                    move = Path.home() / "move-session"
+                    session = self.server.sessions.get("/api/session/ses_ssh")
+                    if session and move.exists():
+                        directory = move.read_text()
+                        move.unlink()
+                        session["location"] = {"directory": directory}
+                        event = {"type": "session.moved", "location": session["location"],
+                                 "data": {"sessionID": session["id"], "location": session["location"]}}
+                        self.wfile.write(b"data: " + json.dumps(event).encode() + b"\n\n")
                     self.wfile.write(b": keepalive\n\n")
                     self.wfile.flush()
             except (BrokenPipeError, ConnectionResetError):
@@ -109,6 +118,8 @@ class Handler(BaseHTTPRequestHandler):
             }})
         elif path == "/api/session/ses_external/message":
             self.send_json({"data": [{"id": "msg_external", "type": "user", "text": "Review"}]})
+        elif path == "/api/session/ses_ssh/message":
+            self.send_json({"data": [{"type": "user", "id": "msg_1", "text": "before move"}]})
         elif path in self.server.sessions:
             self.send_json({"data": self.server.sessions[path]})
         elif path == "/api/form":
