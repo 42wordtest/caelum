@@ -338,8 +338,8 @@ fn wide_setting_controls_keep_their_width_and_wrap_below_the_label() {
 fn settings_save_notice_keeps_retry_reachable_in_a_short_window() {
     use caelum_core::application::{Command, Event, Reply};
     let mut rt = design_runtime("vercel-settings", (660.0, 480.0));
-    let path =
-        std::env::temp_dir().join(format!("caelum-settings-retry-{}.json", std::process::id()));
+    let temp = tempfile::tempdir().unwrap();
+    let path = temp.path().join("settings.json");
     rt.update(|s, _| {
         let app = &mut s.live.as_mut().unwrap().app;
         app.enable_store(path.clone());
@@ -382,8 +382,24 @@ fn settings_save_notice_keeps_retry_reachable_in_a_short_window() {
             .persistence_error()
             .is_none()
     );
-    drop(rt);
-    std::fs::remove_file(path).unwrap();
+    rt.update(|s, _| {
+        let app = &mut s.live.as_mut().unwrap().app;
+        let (id, store, snapshot) = app
+            .commands()
+            .into_iter()
+            .find_map(|(id, command)| match command {
+                Command::Save(store, snapshot) => Some((id, store, snapshot)),
+                _ => None,
+            })
+            .expect("retry should schedule a new save");
+        assert_eq!(store.0, path);
+        store.save(&snapshot).unwrap();
+        app.apply(Event::Completed(id, Ok(Reply::Done)));
+        assert_eq!(
+            store.load().unwrap().unwrap().preferences,
+            snapshot.preferences
+        );
+    });
 }
 
 #[test]

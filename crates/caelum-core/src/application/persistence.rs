@@ -4,16 +4,17 @@ use serde::{Deserialize, Serialize};
 use std::{
     collections::{BTreeMap, BTreeSet},
     fs,
-    io::Write,
     path::{Path, PathBuf},
 };
 
 mod appearance;
 mod migration;
 mod native_profiles;
+mod recovery;
 mod remote_history;
 
 pub use appearance::TranscriptDensity;
+pub use recovery::{RecoveryCopy, RecoveryPreview};
 
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -337,6 +338,9 @@ pub(crate) struct PreviousThread {
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct Snapshot {
     pub version: u32,
+    /// Consumed on first successful load, including after a crash during restore.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub recovered: bool,
     #[serde(default)]
     pub remote: crate::remote::Saved,
     #[serde(default)]
@@ -405,54 +409,31 @@ impl Store {
         Ok(StoreLock(file))
     }
     pub fn load(&self) -> Result<Option<Snapshot>, String> {
+        self.read_snapshot().map(|s| s.map(|(state, _)| state))
+    }
+    fn read_snapshot(&self) -> Result<Option<(Snapshot, Vec<u8>)>, String> {
         let bytes = match fs::read(&self.0) {
             Ok(bytes) => bytes,
             Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok(None),
             Err(e) => return Err(e.to_string()),
         };
-        let mut value: serde_json::Value = serde_json::from_slice(&bytes)
+        Self::decode(&bytes).map(|state| Some((state, bytes)))
+    }
+    fn decode(bytes: &[u8]) -> Result<Snapshot, String> {
+        let mut value: serde_json::Value = serde_json::from_slice(bytes)
             .map_err(|e| format!("Cannot read saved workspace: {e}"))?;
-
+        if value["version"] != 1 {
+            return Err("Unsupported workspace version; saved data was preserved".into());
+        }
         if value["preferences"]["blackBackgrounds"] == true {
             value["preferences"]["themeFamily"] = "vercel".into();
             value["preferences"]["accentColor"] = "theme".into();
         }
         remote_history::retire_vm_sessions(&mut value);
-        let state: Snapshot = serde_json::from_value(value)
-            .map_err(|e| format!("Cannot read saved workspace: {e}"))?;
-        if state.version != 1 {
-            return Err("Unsupported workspace version; saved data was preserved".into());
-        }
-        Ok(Some(state))
+        serde_json::from_value(value).map_err(|e| format!("Cannot read saved workspace: {e}"))
     }
     pub fn save(&self, state: &Snapshot) -> Result<(), String> {
         self.write(state)
             .map_err(|e| format!("Could not save drafts: {e}"))
-    }
-    fn write(&self, state: &Snapshot) -> Result<(), Box<dyn std::error::Error>> {
-        let parent = self
-            .0
-            .parent()
-            .filter(|p| !p.as_os_str().is_empty())
-            .unwrap_or(Path::new("."));
-        fs::create_dir_all(parent)?;
-        let temporary = self.0.with_extension(format!("{}.tmp", std::process::id()));
-        let mut options = fs::OpenOptions::new();
-        options.write(true).create(true).truncate(true);
-        #[cfg(unix)]
-        {
-            use std::os::unix::fs::OpenOptionsExt;
-            options.mode(0o600);
-        }
-        let mut file = options.open(&temporary)?;
-        {
-            let mut writer = std::io::BufWriter::new(&mut file);
-            serde_json::to_writer(&mut writer, state)?;
-            writer.flush()?;
-        }
-        file.sync_all()?;
-        fs::rename(&temporary, &self.0)?;
-        fs::File::open(parent)?.sync_all()?;
-        Ok(())
     }
 }

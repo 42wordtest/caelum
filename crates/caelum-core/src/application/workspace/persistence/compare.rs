@@ -11,6 +11,7 @@ impl Workspace {
     pub(super) fn matches_snapshot(&self, snapshot: &Snapshot) -> bool {
         let Snapshot {
             version,
+            recovered,
             remote,
             home,
             projects,
@@ -62,6 +63,7 @@ impl Workspace {
                 count == saved.len()
             };
         *version == 1
+            && !recovered
             && self.remote.saved == *remote
             && self.home.draft == *home
             && self.projects == *projects

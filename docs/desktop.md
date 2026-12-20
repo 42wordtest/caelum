@@ -859,3 +859,29 @@ if present, otherwise the legacy desktop workspace database. Sources are retaine
 provider conversations remain with the provider. Exported `caelum.settings.v1`
 JSON can be imported from Settings. See [migration details](design/rune-migration.md)
 for source paths, overrides and the remaining workflow gaps.
+
+### Workspace recovery
+
+If Caelum can’t read the workspace, choose a dated snapshot or **Import JSON…**.
+You can also open **Settings → About → Workspace recovery** to preview a copy,
+export the current workspace, or recover after an accidental edit. Reconnect a
+missing volume and retry, or use **Locate…** to associate a checkout with its
+new folder. Offline checkouts and unavailable providers keep their session links.
+You can switch unlinked drafts to an installed provider. If no valid snapshot
+remains, **Start empty and keep original** lets you import a copy later.
+
+**Restore workspace** replaces the workspace rather than merging it. Caelum
+keeps the original bytes as `original-*.json` in `workspace-v1.json.recovery/`
+beside the state file. These explicit originals are separate from automatic
+backups: the latest save, the first save in each of the last five active
+15-minute intervals, a settings-only copy and a pre-migration copy. Files are
+private to your user.
+Recovered queues, including unconfirmed sends, wait for you to resume them.
+Check the provider before resending. Setup trust and weekly cleanup are reset;
+automations stay off until the next normal launch.
+
+Exports contain local drafts, attachments, queued prompt text, project paths,
+session links and preferences. Treat them as private: prompts and attachments
+may contain sensitive text. They don’t include credentials, conversation history,
+provider-managed queues, automation definitions, or checkout files. Sign in to
+the original provider to load linked conversations.

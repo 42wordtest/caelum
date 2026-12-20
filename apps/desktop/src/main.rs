@@ -448,18 +448,11 @@ fn peaceful_toggle(s: &Workspace, k: &Kit) -> Option<El> {
     )
 }
 
-fn view(s: &Workspace, cx: &mut Cx<Workspace>) -> El {
-    let dark = match s.live.as_ref().map(|l| l.app.preferences.theme.as_str()) {
-        Some("dark") => true,
-        Some("light") => false,
-        _ => cx.system_dark(),
-    };
-    let preferences = s.live.as_ref().map(|l| &l.app.preferences);
-    theme::window(preferences, dark, |k, glass| window(s, cx, k, glass))
-}
-
 fn window(s: &Workspace, cx: &mut Cx<Workspace>, k: Kit, glass: bool) -> El {
     cx.help_look(theme::help_look(&k));
+    if s.live.as_ref().is_some_and(|l| l.recovery.is_some()) {
+        return live::recovery::view(s, &k, cx.titlebar_inset());
+    }
     let vercel = s
         .live
         .as_ref()

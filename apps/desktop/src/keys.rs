@@ -31,6 +31,13 @@ pub(super) fn preview(s: &mut Workspace, ev: &KeyEvent, tx: &mut Tx) -> bool {
 }
 
 pub(super) fn on_key(s: &mut Workspace, ev: &KeyEvent, tx: &mut Tx) -> bool {
+    if let Some(l) = s.live.as_mut().filter(|l| l.recovery.is_some()) {
+        if ev.key == Key::Escape && l.app.restored() {
+            l.recovery = None;
+            return true;
+        }
+        return lifecycle::on_key(s, ev, tx);
+    }
     // With no focused element Rune skips the workspace's capture-phase handler.
     if tx.focused().is_none() && preview(s, ev, tx) {
         return true;
