@@ -6,6 +6,7 @@ use caelum_core::application::TranscriptDensity;
 type Scene = (&'static str, fn(&mut Workspace));
 
 pub(crate) const SCENES: &[Scene] = &[
+    ("workspace-recovery", crate::live::recovery::scene),
     ("native-connected", |s| remote::scene(s, "native-connected")),
     ("native-auth", |s| remote::scene(s, "native-auth")),
     ("native-offline", |s| remote::scene(s, "native-offline")),

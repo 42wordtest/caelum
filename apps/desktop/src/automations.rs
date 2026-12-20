@@ -75,7 +75,7 @@ impl State {
         self.revision = 0;
     }
 
-    fn service(&self) -> Option<AutomationService> {
+    pub(crate) fn service(&self) -> Option<AutomationService> {
         self.service.clone()
     }
 

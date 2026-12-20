@@ -109,6 +109,23 @@ impl From<State> for Saved {
 }
 
 impl Thread {
+    /// Carry the editor and provider link, but no messages, run or replay cursor.
+    pub(crate) fn strip_history(&mut self) {
+        if self.local_id.is_none() {
+            self.local_id = self.continuation().map(|c| c.id.clone());
+        }
+        self.lines.clear();
+        self.state = match self.conversation() {
+            Some(id) => State::Managed {
+                conversation: id.into(),
+                cursor: None,
+                continued: None,
+                turn: Turn::Idle,
+            },
+            None => State::default(),
+        };
+    }
+
     pub fn with_continuation(provider: VmProvider, continued: Continuation, draft: String) -> Self {
         Self {
             provider,
