@@ -397,7 +397,7 @@ esac
         panic!("expected a worktree on the OpenCode connection");
     };
     assert_eq!(
-        PathBuf::from(child),
+        PathBuf::from(&child),
         crate::worktrees::destination_preview(&listing, "work/opencode")
     );
     let scope = Scope {
@@ -428,6 +428,69 @@ esac
         "{:?}",
         choices.models
     );
+    let Reply::Session(session) =
+        desktop.request(Command::Start(scope.clone(), Options::default()))
+    else {
+        panic!("expected a new remote OpenCode session");
+    };
+    fs::write(home.join("move-session"), &child).unwrap();
+    desktop.until(|n| match n {
+        Notice::Event(e)
+            if matches!(*e, Event::OpenCode(ref event)
+            if event.event_type == "session.moved" && event.project_path == scope.project) =>
+        {
+            Some(())
+        }
+        _ => None,
+    });
+    let Reply::SessionMoved(change) = desktop.request(Command::Resume(session.key.clone())) else {
+        panic!("expected a verified move on the remote host");
+    };
+    assert_eq!(change.from, session.key);
+    assert!(change.linked_worktree);
+    assert_eq!(change.project.path, child);
+    // The old connection must not fetch history for the new location.
+    assert!(desktop
+        .try_request(Command::History(session.key.clone(), None))
+        .is_err());
+    drop(desktop);
+    let mut desktop = connect();
+    let Reply::SessionMoved(reopened) = desktop.request(Command::Resume(session.key.clone()))
+    else {
+        panic!("the move should also be discoverable after reconnecting");
+    };
+    assert!(reopened.linked_worktree);
+    assert_eq!(reopened.project.path, child);
+    let mut destination = attach_with(
+        "127.0.0.1",
+        &child,
+        Some(port),
+        true,
+        "ssh-child/opencode",
+        None,
+    );
+    destination.connected();
+    let mut key = session.key;
+    key.scope.project.clone_from(&destination.binding.project);
+    let Reply::SessionMoved(verified) = destination.request(Command::VerifyOpenCodeMove {
+        from: key.clone(),
+        destination: key.scope.project.clone(),
+    }) else {
+        panic!("expected fresh ownership metadata on the destination");
+    };
+    assert_eq!(verified.project.path, key.scope.project);
+    let Reply::Resumed(resumed, page) = destination.request(Command::Resume(key.clone())) else {
+        panic!("expected history through the worktree's own connection");
+    };
+    assert_eq!(resumed.key, key);
+    assert_eq!(page.data[0]["text"], "before move");
+    drop(destination);
+    // Git still lists a removed worktree until it is pruned.
+    fs::rename(&child, home.join("removed-worktree")).unwrap();
+    let Reply::SessionMoved(stale) = desktop.request(Command::Resume(change.from)) else {
+        panic!("expected the unverified destination to remain a hint");
+    };
+    assert!(!stale.linked_worktree);
     drop(desktop);
     assert_eq!(fs::read_to_string(&starts).unwrap(), "start\n");
     assert!(matches!(

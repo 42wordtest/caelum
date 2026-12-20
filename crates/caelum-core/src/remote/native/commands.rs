@@ -92,6 +92,11 @@ pub(super) fn admitted(command: &Command, root: &str, runner: bool, host: Host) 
 
 fn runner_owner(command: &Command) -> Option<&str> {
     match command {
+        Command::VerifyOpenCodeMove { from, destination }
+            if from.scope.provider == Provider::OpenCode && from.scope.project == *destination =>
+        {
+            Some(destination)
+        }
         Command::List(s)
         | Command::ListArchived(s)
         | Command::Choices(s)
