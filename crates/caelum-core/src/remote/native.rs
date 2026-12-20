@@ -13,6 +13,7 @@ mod workspace;
 pub(crate) use automation::delete_environment as automation_delete_environment;
 pub(crate) use automation::diagnostic as automation_diagnostic;
 pub(crate) use automation::AutomationSession;
+pub(crate) use automation::Output as AutomationOutput;
 pub use binding::checkout_id;
 pub use binding::lane;
 pub use binding::project_key;
@@ -25,8 +26,9 @@ pub(crate) use profile::retire;
 pub(super) use runner::prepare_runner;
 pub(crate) use ssh::Access;
 pub use ssh::{
-    browse_ssh_directory, create_ssh_checkout, monitor_ssh_machine, SshCheckoutRequest,
-    SshCheckoutSource, SshDirectory, SshDirectoryRequest, SshStatsRequest,
+    add_ssh_worktree, browse_ssh_directory, create_ssh_checkout, inspect_ssh_worktrees,
+    monitor_ssh_machine, SshCheckoutRequest, SshCheckoutSource, SshDirectory, SshDirectoryRequest,
+    SshStatsRequest, SshWorktree,
 };
 
 use super::{
