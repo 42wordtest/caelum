@@ -199,7 +199,7 @@ pub(crate) fn open_for_thread(
     let index = if let Some(index) = remembered {
         index
     } else if lane.ends_with("/opencode") {
-        l.app.open_runner_lead_for(checkout, intent, displayed)?
+        l.app.open_runner_lead_for(&lane, intent, displayed)?
     } else {
         l.app.open_vm_session_for_thread(
             checkout,

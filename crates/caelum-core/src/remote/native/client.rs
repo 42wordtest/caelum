@@ -100,6 +100,33 @@ pub struct Client {
 }
 
 impl Client {
+    /// Worktree lanes never replace the saved VM root. Verify the original
+    /// checkout and its link to this worktree on every SSH connection.
+    pub fn start_boat(
+        target: NativeTarget,
+        binding: &super::Binding,
+        parent_store: PathBuf,
+        wake: impl Fn() + Send + Sync + 'static,
+    ) -> Result<Self, String> {
+        let Some(root) = super::worktree_root(&binding.project) else {
+            return Self::start(
+                target,
+                super::runner_project(&binding.project),
+                parent_store,
+                wake,
+            );
+        };
+        if target.machine.host != Host::Boat {
+            return Err("Expected a Boat worktree.".into());
+        }
+        target.root()?;
+        Self::with_tunnel(root.clone(), true, wake, async move || {
+            let mut tunnel = ssh::open(&target, &parent_store).await?;
+            tunnel.bind_worktree(&root).await?;
+            Ok(tunnel)
+        })
+    }
+
     pub fn start(
         target: NativeTarget,
         runner: bool,

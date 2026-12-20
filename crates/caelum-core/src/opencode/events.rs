@@ -45,7 +45,7 @@ pub(super) fn spawn_event_listener(
             &mut reader,
             || server.alive.load(Ordering::Acquire),
             |payload| {
-                let Ok(event) = parse_event(&payload, &project_path) else {
+                let Ok(mut event) = parse_event(&payload, &project_path) else {
                     return;
                 };
 
@@ -76,7 +76,17 @@ pub(super) fn spawn_event_listener(
                         );
                     }
                 }
-                if !event_belongs_to_project(
+                // A move can already carry the new directory in its envelope.
+                // Let the old runner recheck a known session, without admitting
+                // any other event or operation from a different worktree.
+                if server.attachment.is_some()
+                    && event.event_type == "session.moved"
+                    && event.data["sessionID"]
+                        .as_str()
+                        .is_some_and(|id| server.owns_session(id))
+                {
+                    event.location = None;
+                } else if !event_belongs_to_project(
                     event.location.as_ref(),
                     event.data.get("form").unwrap_or(&event.data),
                     project_path,

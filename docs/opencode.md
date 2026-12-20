@@ -40,6 +40,14 @@ in the destination’s OpenCode **`/sessions`** picker. Discovery requests the 1
 most recent active and 100 most recent archived sessions for that exact directory.
 A failed archive request keeps the local session available for refresh.
 
+On a Boat VM or personal SSH machine, Caelum follows moves to linked Git
+worktrees on that machine. If you were disconnected during the move, reopen
+the original conversation or refresh it. Caelum checks the location with
+OpenCode and Git on the host, then reconnects the same tab. Other sessions
+stay in their original checkouts. For a different repository on a personal
+SSH machine, open the destination checkout on that machine with **OpenCode**
+and refresh sessions there.
+
 `/fork` uses OpenCode's native session fork. For an earlier turn, the boundary
 is **before the following user message**, retaining the selected exchange. For
 the newest turn, Caelum checks that the end of history still matches the picker.

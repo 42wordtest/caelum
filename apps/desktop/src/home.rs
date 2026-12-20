@@ -57,7 +57,10 @@ pub fn is_home(s: &Workspace) -> bool {
 
 pub fn workspace(project: Option<String>) -> Workspace {
     let home = project.is_none();
-    let mut s = Workspace::live(project);
+    // The snapshot restores the selected remote session and its machine.
+    // Only a local directory needs an explicit project-open request.
+    let mut s =
+        Workspace::live(project.filter(|p| caelum_core::remote::native::checkout_id(p).is_none()));
     if home {
         open(&mut s);
     }
