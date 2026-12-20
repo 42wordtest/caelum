@@ -9,6 +9,42 @@ use caelum_protocol::{GitWorktrees, ProjectInfo};
 use std::collections::BTreeMap;
 
 impl Access {
+    /// A provider-reported path is only a hint. Require Git to list that
+    /// exact worktree before inspecting it, including detached worktrees.
+    pub(crate) async fn linked_worktree(&self, root: &str) -> Result<bool, String> {
+        if !valid_root(root) || root == self.root {
+            return Ok(false);
+        }
+        let listing = self
+            .run(
+                &format!("git -C {} worktree list --porcelain -z", quote(&self.root)),
+                8 * 1024 * 1024,
+                &[0],
+            )
+            .await?;
+        if !listing
+            .split(|&b| b == 0)
+            .any(|field| field.strip_prefix(b"worktree ") == Some(root.as_bytes()))
+        {
+            return Ok(false);
+        }
+        // A prunable entry can refer to a missing or replaced directory.
+        let script = format!(
+            r#"set -eu
+unset CDPATH GIT_DIR GIT_WORK_TREE GIT_COMMON_DIR
+cd -P -- {}
+common=$(cd -P -- "$(git rev-parse --git-common-dir)" && pwd -P)
+cd -P -- {root}
+test "$PWD" = {root}
+test "$(git rev-parse --show-toplevel)" = "$PWD"
+test "$(cd -P -- "$(git rev-parse --git-common-dir)" && pwd -P)" = "$common"
+printf verified"#,
+            quote(&self.root),
+            root = quote(root)
+        );
+        Ok(self.run(&script, 32, &[0, 1, 2, 128]).await? == b"verified")
+    }
+
     async fn worktree_command(&self, args: &[&str]) -> Result<Vec<u8>, String> {
         if args.iter().any(|arg| arg.contains('\0')) {
             return Err("Invalid Git branch.".into());

@@ -9,6 +9,40 @@ use wiremock::{
 };
 
 #[tokio::test]
+#[ignore = "run scripts/dev/smoke_native_workspace.py with the loopback SSH fixture"]
+async fn native_ssh_boat_worktree_requires_a_git_link_to_the_verified_vm_checkout() {
+    let fixture = PathBuf::from(std::env::var_os("CAELUM_NATIVE_SSH_FIXTURE").unwrap());
+    let root = std::env::var("CAELUM_NATIVE_SSH_ROOT").unwrap();
+    let unrelated = std::env::var("CAELUM_NATIVE_SSH_REMOTE_ROOT").unwrap();
+    let endpoint =
+        serde_json::from_slice(&fs::read(fixture.join("endpoint.json")).unwrap()).unwrap();
+    let mut tunnel = connect(
+        fixture.join("client"),
+        Endpoint::new(endpoint).unwrap(),
+        "example/project",
+        &root,
+    )
+    .await
+    .unwrap();
+    assert!(tunnel.bind_worktree(&unrelated).await.is_err());
+    assert_eq!(tunnel.access.root, root);
+    let child = fixture.join("Boat's detached worktree");
+    let child = child.to_str().unwrap();
+    tunnel
+        .access
+        .exec(
+            "git",
+            &["-C", &root, "worktree", "add", "--detach", child, "HEAD"],
+        )
+        .await
+        .unwrap()
+        .text()
+        .unwrap();
+    tunnel.bind_worktree(child).await.unwrap();
+    assert_eq!(tunnel.access.terminal_launch().unwrap().root(), child);
+}
+
+#[tokio::test]
 async fn reauthorizes_the_exact_machine_and_replaces_its_host_pin_after_resume() {
     let temp = tempfile::tempdir().unwrap();
     let (path_to_key, public) = identity(&temp.path().join("identity")).unwrap();

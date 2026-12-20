@@ -1,4 +1,5 @@
 use super::*;
+use crate::remote::native::{checkout_id, project_key, Binding};
 
 fn fixture() -> (Workspace, usize) {
     let mut app = Workspace::default();
@@ -90,6 +91,178 @@ fn move_check(app: &mut Workspace, path: &str) -> (u64, OpenCodeMove) {
     let check = checks.next().unwrap();
     assert!(checks.next().is_none(), "duplicate verification");
     check
+}
+
+fn ssh_runner(app: &mut Workspace, machine: &str, root: &str) -> Binding {
+    let id = app
+        .register_ssh_checkout(machine, root, Provider::OpenCode)
+        .unwrap();
+    Binding::new(
+        &format!("{id}/opencode"),
+        &app.remote.saved.checkouts[&id].native_target().unwrap(),
+    )
+    .unwrap()
+}
+
+#[test]
+fn a_live_ssh_move_follows_the_verified_worktree_only_on_the_owning_machine() {
+    let (mut app, local) = fixture();
+    let a = app.save_ssh_machine(None, "A", "alpha", None).unwrap();
+    let b = app.save_ssh_machine(None, "B", "beta", None).unwrap();
+    let other = ssh_runner(&mut app, &b, "/new");
+    let other_index = app.new_session(scope(Provider::OpenCode, &other.project));
+    app.sessions[other_index].remote_id = Some("ses_moved".into());
+    let source = ssh_runner(&mut app, &a, "/old");
+    let i = app.new_session(scope(Provider::OpenCode, &source.project));
+    app.sessions[i].remote_id = Some("ses_moved".into());
+    app.sessions[i].draft = "keep SSH draft".into();
+    let (stale, _) = refresh(&mut app, i);
+    for invalid in [&other.project[..], "../new", "/old/../new", "/new\n"] {
+        move_event(&mut app, &source.project, invalid);
+    }
+    assert!(app.commands().is_empty());
+    move_event(&mut app, &source.project, "/new");
+    let (request, command) = app
+        .commands()
+        .into_iter()
+        .find(|(_, c)| matches!(c, Command::Resume(_)))
+        .unwrap();
+    let Command::Resume(from) = source.outgoing(command).unwrap() else {
+        unreachable!()
+    };
+    assert_eq!(from.scope.project, "/old");
+    assert!(
+        app.ssh_checkout_at(&a, "/new").is_none(),
+        "event alone must not create a checkout"
+    );
+    let event = Event::Completed(
+        request,
+        Ok(Reply::SessionMoved(OpenCodeMove {
+            from,
+            project: ProjectInfo {
+                name: "new".into(),
+                path: "/new".into(),
+            },
+            linked_worktree: true,
+            archived: false,
+        })),
+    );
+    app.apply(source.incoming(event).unwrap());
+    app.apply(Event::Completed(stale, Err("stale".into())));
+    let id = app.ssh_checkout_at(&a, "/new").unwrap();
+    let project = project_key(&format!("{id}/opencode"));
+    assert_eq!(app.active_project.as_ref(), Some(&project));
+    assert_eq!(app.selected, Some(i));
+    assert_eq!(app.sessions[local].scope.project, "/old");
+    assert_eq!(app.sessions[other_index].scope.project, other.project);
+    assert_eq!(app.sessions[i].scope.project, project);
+    assert_eq!(app.sessions[i].draft, "keep SSH draft");
+    assert!(app.sessions[i].error.is_none());
+    assert_eq!(app.projects.len(), 1);
+    assert!(!app.project_roots.contains_key("/new"));
+    assert!(app.commands().iter().any(|(_, c)| matches!(c, Command::Resume(k) if k.scope.project == project && k.id == "ses_moved")));
+    assert!(app.snapshot().remembered_checkouts.contains_key(&project));
+}
+
+#[test]
+fn a_remote_move_during_prompt_submission_refreshes_after_admission() {
+    let mut app = Workspace::default();
+    let machine = app.save_ssh_machine(None, "A", "alpha", None).unwrap();
+    let source = ssh_runner(&mut app, &machine, "/old");
+    let i = app.new_session(scope(Provider::OpenCode, &source.project));
+    app.sessions[i].remote_id = Some("ses_moved".into());
+    assert!(app.send(i, "move to a worktree".into()));
+    let (send, Command::Send(..)) = app.commands().pop().unwrap() else {
+        panic!("expected prompt admission");
+    };
+    move_event(&mut app, &source.project, "/new");
+    assert!(app.commands().is_empty());
+    app.apply(Event::Completed(send, Ok(Reply::Done)));
+    let (request, Command::Resume(from)) = app
+        .commands()
+        .into_iter()
+        .find(|(_, command)| matches!(command, Command::Resume(_)))
+        .unwrap()
+    else {
+        unreachable!()
+    };
+    assert_eq!(from.scope.project, source.project);
+    moved(&mut app, request, from, "/new");
+    assert_eq!(
+        app.checkout_directory(&app.sessions[i].scope.project),
+        "/new"
+    );
+    assert_eq!(app.sessions.len(), 1);
+}
+
+#[test]
+fn an_unlinked_move_needs_same_machine_destination_discovery_and_fresh_metadata() {
+    let mut app = Workspace::default();
+    let machine = app.save_ssh_machine(None, "A", "alpha", None).unwrap();
+    let source = ssh_runner(&mut app, &machine, "/old");
+    let i = app.new_session(scope(Provider::OpenCode, &source.project));
+    app.sessions[i].remote_id = Some("ses_moved".into());
+    app.projects.push(ProjectInfo {
+        name: "local".into(),
+        path: "/other".into(),
+    });
+    let (request, from) = refresh(&mut app, i);
+    app.apply(Event::Completed(
+        request,
+        Ok(Reply::SessionMoved(OpenCodeMove {
+            from,
+            project: ProjectInfo {
+                name: "other".into(),
+                path: "/other".into(),
+            },
+            linked_worktree: false,
+            archived: false,
+        })),
+    ));
+    assert!(app.sessions[i].error.as_ref().unwrap().contains("/other"));
+    assert_eq!(app.sessions[i].scope.project, source.project);
+    assert!(app.ssh_checkout_at(&machine, "/other").is_none());
+    let dest = ssh_runner(&mut app, &machine, "/other");
+    let mixed = Command::VerifyOpenCodeMove {
+        from: app.sessions[i].key().unwrap(),
+        destination: dest.project.clone(),
+    };
+    assert!(source.outgoing(mixed).is_err());
+    let scope = scope(Provider::OpenCode, &dest.project);
+    let request = discover_session_list(&mut app, &scope, false);
+    app.apply(Event::Completed(
+        request,
+        Ok(Reply::Sessions(vec![summary(scope, "ses_moved")])),
+    ));
+    assert_eq!(app.sessions.len(), 1);
+    assert_eq!(app.sessions[i].scope.project, source.project);
+    let (check, cmd) = app
+        .commands()
+        .into_iter()
+        .find(|(_, c)| matches!(c, Command::VerifyOpenCodeMove { .. }))
+        .unwrap();
+    let Command::VerifyOpenCodeMove { from, destination } = dest.outgoing(cmd).unwrap() else {
+        unreachable!()
+    };
+    assert_eq!(destination, "/other");
+    assert_eq!(from.scope.project, destination);
+    let reply = Event::Completed(
+        check,
+        Ok(Reply::SessionMoved(OpenCodeMove {
+            from,
+            project: ProjectInfo {
+                name: "other".into(),
+                path: destination,
+            },
+            linked_worktree: false,
+            archived: true,
+        })),
+    );
+    app.apply(dest.incoming(reply).unwrap());
+    assert_eq!(app.sessions[i].scope.project, dest.project);
+    assert!(app.sessions[i].archived());
+    assert_ne!(checkout_id(&dest.project), checkout_id(&source.project));
+    assert!(app.sessions[i].error.is_none());
 }
 
 #[test]

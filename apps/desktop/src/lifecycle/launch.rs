@@ -166,7 +166,7 @@ pub(crate) fn run() {
 
 fn project_argument(value: &str) -> Result<Target, String> {
     // Older updaters pass the active checkout key as --project on the first upgrade.
-    if caelum_core::remote::native::checkout_id(value).is_some() {
+    if caelum_core::remote::native::checkout_id(value).is_some() && !value.contains('\0') {
         return Ok(Target::RestoreSession);
     }
     let path = if value.starts_with("caelum:") {
