@@ -1,6 +1,104 @@
 use super::*;
 
 #[test]
+fn an_export_dialog_cannot_write_a_later_workspace_preview() {
+    let mut rt = design_runtime("about", (800., 620.));
+    let temp = tempfile::tempdir().unwrap();
+    let path = temp.path().join("export.json");
+    reveal(&mut rt, "workspace-recovery");
+    click(&mut rt, "workspace-recovery");
+    reveal(&mut rt, "recovery-export");
+    click(&mut rt, "recovery-export");
+    rt.update(|s, _| {
+        let l = crate::live::live_mut(s);
+        l.app.sessions[0].draft = "Later preview".into();
+        crate::live::recovery::open(l);
+    });
+    rt.resolve_file_dialog(Some(path.clone())).unwrap();
+    advance(&mut rt, 0.1);
+    assert!(!path.exists());
+    reveal(&mut rt, "recovery-export");
+    click(&mut rt, "recovery-export");
+    rt.resolve_file_dialog(Some(path.clone())).unwrap();
+    advance(&mut rt, 0.1);
+    let preview = caelum_core::application::RecoveryPreview::read(&path).unwrap();
+    assert_eq!(preview.snapshot().sessions[0].draft, "Later preview");
+}
+
+#[test]
+fn failed_startup_previews_and_recovers_under_one_lock_without_starting_automations() {
+    use caelum_core::application::{Provider, Scope, Store, Workspace as Application};
+    use std::{
+        fs,
+        sync::{Arc, mpsc},
+        time::Duration,
+    };
+
+    let temp = tempfile::tempdir().unwrap();
+    let store = Store(temp.path().join("isolated.json"));
+    let mut original = Application::default();
+    let i = original.new_session(Scope {
+        provider: Provider::OpenCode,
+        project: "/missing-volume/checkout".into(),
+    });
+    original.sessions[i].draft = "unsent after crash".into();
+    original.home.draft.text = "home after crash".into();
+    store.save(&original.snapshot()).unwrap();
+    fs::write(&store.0, b"{").unwrap();
+    let (send, wakes) = mpsc::channel();
+    let mut state = Workspace::live(None);
+    state.live.as_mut().unwrap().start(
+        store.clone(),
+        Arc::new(move || {
+            let _ = send.send(());
+        }),
+    );
+    let app = spec();
+    let mut rt = Runtime::new(state, app.view, (800., 620.), Env::new(true, 1.0));
+    rt.poll = app.poll;
+    rt.on_key = app.on_key;
+    advance(&mut rt, 0.1);
+    while rt.find("recovery-restore").is_none() {
+        wakes
+            .recv_timeout(Duration::from_secs(10))
+            .expect("preview wake");
+        advance(&mut rt, 0.1);
+    }
+    assert!(rt.find("recovery-import").is_some());
+    assert!(rt.find("recovery-export").is_some());
+    assert!(rt.find("recovery-locate-0").is_some());
+    assert!(
+        rt.state
+            .live
+            .as_ref()
+            .unwrap()
+            .automations
+            .service()
+            .is_none()
+    );
+    assert_eq!(fs::read(&store.0).unwrap(), b"{");
+    assert!(store.lock().is_err());
+    reveal(&mut rt, "recovery-restore");
+    click(&mut rt, "recovery-restore");
+    while !rt.state.live.as_ref().unwrap().app.restored() {
+        wakes
+            .recv_timeout(Duration::from_secs(10))
+            .expect("reload wake");
+        advance(&mut rt, 0.1);
+    }
+    let l = rt.state.live.as_ref().unwrap();
+    assert!(l.automations.service().is_none());
+    assert!(store.lock().is_err());
+    assert_eq!(l.drafts[i].text, "unsent after crash");
+    assert_eq!(l.home.editor.text, "home after crash");
+    drop(rt);
+    assert!(store.lock().is_ok());
+    let saved = store.load().unwrap().unwrap();
+    assert_eq!(saved.sessions[i].draft, "unsent after crash");
+    assert!(!saved.recovered);
+}
+
+#[test]
 fn closing_projects_preserves_drafts_and_keeps_navigation_usable() {
     use caelum_core::application::{Command, Event, Reply};
     let mut rt = design_runtime("sidebar-projects", (800.0, 620.0));

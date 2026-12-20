@@ -38,18 +38,39 @@ impl Live {
                 return;
             }
         }
+        self.start_locked(store, wake);
+    }
+
+    fn start_locked(&mut self, store: Store, wake: Waker) {
         self.wake = Some(wake.clone());
         self.media = crate::media::State::new(wake.clone());
-        self.automations.attach(wake.clone());
         self.runtime = Some(Runtime::new(move || wake()));
         crate::composer::voice::refresh(self);
         self.app.enable_store(store.0);
+    }
+
+    /// Start a clean reducer under the same lock. The old runtime must never
+    /// flush its editor buffers over the replacement on drop.
+    pub(super) fn reopen(&mut self, store: Store) {
+        let wake = self.waker().expect("running desktop");
+        let mut next = Live::new(None);
+        next.store_lock = self.store_lock.take();
+        next.api = self.api.take();
+        next.notifications = std::mem::take(&mut self.notifications);
+        next.updates.restart = self.updates.restart.clone();
+        next.diagrams = crate::diagrams::State::new(wake.clone());
+        *self = next;
+        self.start_locked(store, wake);
+        self.schedule();
     }
 }
 
 impl Drop for Live {
     fn drop(&mut self) {
         drop(self.api.take());
+        if self.store_lock.is_none() {
+            return;
+        }
         self.app.home.draft.text.clone_from(&self.home.editor.text);
         self.panels.remember(&mut self.app);
         for (i, editor) in self.drafts.iter().enumerate() {

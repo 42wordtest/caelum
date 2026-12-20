@@ -434,6 +434,10 @@ impl Workspace {
                                     })
                                 }),
                         );
+                        if snapshot.recovered {
+                            // Leave all links dormant until the user selects a session.
+                            return;
+                        }
                         let details: Vec<_> = self
                             .sessions
                             .iter()
