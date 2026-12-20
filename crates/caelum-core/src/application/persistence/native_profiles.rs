@@ -102,9 +102,14 @@ impl Store {
     /// The main snapshot and migration receipt are replaced atomically. A profile
     /// still open in an older desktop is left alone and retried on the next launch.
     pub(crate) fn load_workspace(&self) -> Result<Option<Snapshot>, String> {
-        let Some(mut state) = self.load()? else {
+        let Some((mut state, original)) = self.read_snapshot()? else {
+            self.check_missing_workspace()?;
             return Ok(None);
         };
+        if state.recovered {
+            return Ok(Some(state));
+        }
+        state.repair_ssh_checkout_parents();
         let mut changed = false;
         for (id, c) in &mut state.remote.checkouts {
             // Personal checkouts never had a nearby Boat VM window profile.
@@ -205,8 +210,13 @@ impl Store {
             state.remote.imported_profiles.insert(id.clone());
             changed = true;
         }
-        if changed {
+        // Capture the exact input, including fields omitted by serde, before
+        // committing profile imports, SSH repairs or older wire formats.
+        if changed || serde_json::to_vec(&state).map_err(|e| e.to_string())? != original {
+            self.before_migration(&state, &original)?;
             self.save(&state)?;
+        } else {
+            self.seed_backup(&state, &original)?;
         }
         Ok(Some(state))
     }

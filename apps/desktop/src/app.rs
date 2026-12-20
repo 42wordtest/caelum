@@ -1,5 +1,15 @@
-use crate::{Workspace, evaluation, live, on_key, state, view};
-use rune::AppSpec;
+use crate::{Workspace, evaluation, live, on_key, state, theme, window};
+use rune::{AppSpec, Cx, El};
+
+fn view(s: &Workspace, cx: &mut Cx<Workspace>) -> El {
+    let preferences = s.live.as_ref().map(|l| &l.app.preferences);
+    let dark = match preferences.map(|p| p.theme.as_str()) {
+        Some("dark") => true,
+        Some("light") => false,
+        _ => cx.system_dark(),
+    };
+    theme::window(preferences, dark, |k, glass| window(s, cx, k, glass))
+}
 
 pub(super) fn spec() -> AppSpec<Workspace> {
     AppSpec {
