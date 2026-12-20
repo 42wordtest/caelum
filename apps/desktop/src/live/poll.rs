@@ -112,6 +112,7 @@ impl Live {
         {
             changed |= api.poll(&mut self.app, had_events);
         }
+        crate::automations::storage::poll(self, now, tx);
         changed |= crate::split::sync(self);
         if had_events {
             crate::completion::sync(self);
