@@ -19,6 +19,7 @@ pub use binding::lane;
 pub use binding::project_key;
 pub use binding::runner_project;
 pub use binding::Binding;
+pub(crate) use binding::{worktree_project, worktree_root};
 pub use client::Client;
 pub use client::Notice;
 pub use client::Status;

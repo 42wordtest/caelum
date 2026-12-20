@@ -4,6 +4,89 @@ use crate::remote::native::{project_key, Binding};
 use caelum_protocol::{ApprovalDecision, ApprovalPrompt, QuestionPrompt};
 
 #[test]
+fn a_boat_worktree_move_survives_restore_without_retargeting_the_vm_or_its_other_sessions() {
+    use crate::application::OpenCodeMove;
+    use crate::remote::native::{checkout_id, lane};
+    use caelum_protocol::ProjectInfo;
+
+    let mut app = Workspace::default();
+    let (id, req, _) = created(&mut app);
+    app.apply(Event::Completed(
+        req,
+        Ok(Reply::Remote(prepared_vm(machine("vm"), "main"))),
+    ));
+    let checkout = app.remote.saved.checkouts.get_mut(&id).unwrap();
+    checkout.opencode_runner = true;
+    let target = checkout.native_target().unwrap();
+    let other = app.open_runner_lead(&id, SessionIntent::New).unwrap();
+    app.sessions[other].remote_id = Some("ses_other".into());
+    let original = app.sessions[other].scope.project.clone();
+    let i = app.open_runner_lead(&id, SessionIntent::New).unwrap();
+    app.sessions[i].remote_id = Some("ses_changed".into());
+    app.sessions[i].draft = "in progress".into();
+    app.commands();
+    app.refresh(i);
+    let (request, Command::Resume(from)) = app.commands().pop().unwrap() else {
+        panic!()
+    };
+    let worktree = "/home/user/It's a worktree/opencode/feature";
+    let relocated = |from, path: &str| {
+        Ok(Reply::SessionMoved(OpenCodeMove {
+            from,
+            project: ProjectInfo {
+                name: "worktree".into(),
+                path: path.into(),
+            },
+            archived: false,
+            linked_worktree: true,
+        }))
+    };
+    app.apply(Event::Completed(request, relocated(from, worktree)));
+    let project = app.sessions[i].scope.project.clone();
+    assert_eq!(app.checkout_directory(&project), worktree);
+    assert_eq!(checkout_id(&project), Some(id.as_str()));
+    assert_ne!(lane(&project), lane(&original));
+    assert_eq!(app.sessions[other].scope.project, original);
+    assert_eq!(app.open_runner_lead(&id, SessionIntent::Reopen), Some(i));
+    assert_eq!(app.remote.saved.checkouts.len(), 1);
+    assert_eq!(
+        app.remote.saved.checkouts[&id].native_target().unwrap(),
+        target
+    );
+    let binding = Binding::new(lane(&project).unwrap(), &target).unwrap();
+    let snapshot = serde_json::to_vec(&app.snapshot()).unwrap();
+    let mut restored = Workspace::default();
+    restored.enable_store("workspace.json".into());
+    let load = restored.commands().pop().unwrap().0;
+    restored.apply(Event::Completed(
+        load,
+        Ok(Reply::Snapshot(Some(
+            serde_json::from_slice(&snapshot).unwrap(),
+        ))),
+    ));
+    let i = restored.selected.unwrap();
+    assert_eq!(restored.sessions[i].draft, "in progress");
+    assert_eq!(
+        restored.remembered_native_session(&original, Provider::OpenCode),
+        Some(i)
+    );
+    let (request, command) = restored
+        .commands()
+        .into_iter()
+        .find(|(_, c)| matches!(c, Command::Resume(_)))
+        .unwrap();
+    let Command::Resume(key) = binding.outgoing(command).unwrap() else {
+        unreachable!()
+    };
+    assert_eq!(key.scope.project, worktree);
+    assert_eq!(key.id, "ses_changed");
+    let back = Event::Completed(request, relocated(key, &target.checkout_root));
+    restored.apply(binding.incoming(back).unwrap());
+    assert_eq!(restored.sessions[i].scope.project, original);
+    assert_eq!(restored.remote.saved.checkouts.len(), 1);
+}
+
+#[test]
 fn stopped_vm_archive_survives_restart_and_active_discovery_without_reconnecting() {
     let mut app = Workspace::default();
     let (id, req, _) = created(&mut app);

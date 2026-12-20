@@ -565,7 +565,7 @@ impl Workspace {
             }
             self.restore_previous_pages(index);
         }
-        self.remember_personal_provider(index);
+        self.remember_native_session(index);
     }
 
     pub(super) fn creating(&self, scope: &Scope) -> bool {
@@ -592,16 +592,11 @@ impl Workspace {
             {
                 continue;
             }
-            if scope.provider == Provider::OpenCode
-                && crate::remote::native::checkout_id(&scope.project).is_none()
-            {
-                if let Some(index) = self.sessions.iter().position(|session| {
-                    session.scope.provider == Provider::OpenCode
-                        && crate::remote::native::checkout_id(&session.scope.project).is_none()
-                        && session.scope != *scope
-                        && !session.forgotten()
-                        && session.remote_id.as_deref() == Some(&summary.key.id)
-                }) {
+            if scope.provider == Provider::OpenCode {
+                if let Some(index) = self
+                    .opencode_session(&scope.project, &summary.key.id)
+                    .filter(|&i| self.sessions[i].scope != *scope)
+                {
                     self.check_discovered_move(index, &scope.project, request);
                     continue;
                 }
