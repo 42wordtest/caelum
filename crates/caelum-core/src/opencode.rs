@@ -81,6 +81,7 @@ struct ProviderInner {
 }
 
 struct OpenCodeServer {
+    registered_pid: Option<u64>,
     attachment: Option<Arc<AtomicBool>>,
     process_id: Option<ProcessId>,
     base_url: String,
@@ -90,7 +91,8 @@ struct OpenCodeServer {
     alive: Arc<AtomicBool>,
     orchestrator_checked: AtomicBool,
     session_ids: Mutex<HashSet<String>>,
-    pending_permission_ids: Arc<Mutex<HashSet<String>>>,
+    pending_permission_ids: Mutex<HashSet<String>>,
+    permission_revision: Mutex<u64>,
 }
 
 impl OpenCodeProvider {
@@ -542,7 +544,11 @@ impl OpenCodeProvider {
                 .into_iter()
                 .filter_map(|path| {
                     let server = servers.remove(&path)?.retire();
-
+                    deny_pending_approvals(
+                        &self.inner.approvals,
+                        Some(&path.to_string_lossy()),
+                        None,
+                    );
                     self.inner
                         .questions
                         .clear(PROVIDER_NAME, &path.to_string_lossy(), None);
@@ -560,13 +566,13 @@ impl OpenCodeProvider {
         let Some(servers) = self.inner.lock_servers().take() else {
             return;
         };
-        deny_pending_approvals(&self.inner.approvals, None, None);
         for (path, server) in servers {
             server.close(&self.inner.processes);
             self.inner
                 .questions
                 .clear(PROVIDER_NAME, &path.to_string_lossy(), None);
         }
+        deny_pending_approvals(&self.inner.approvals, None, None);
         self.inner.lock_subscribers().clear();
     }
 }
@@ -646,7 +652,7 @@ fn directory_matches(directory: &str, project_path: &Path) -> bool {
             .is_ok_and(|canonical| canonical == project_path)
 }
 
-fn valid_session_id(value: &str) -> bool {
+pub(crate) fn valid_session_id(value: &str) -> bool {
     value.starts_with("ses")
         && value.len() > 3
         && value
@@ -682,7 +688,6 @@ impl ProviderInner {
 
 impl Drop for ProviderInner {
     fn drop(&mut self) {
-        deny_pending_approvals(&self.approvals, None, None);
         let Some(servers) = self
             .servers
             .get_mut()
@@ -696,6 +701,7 @@ impl Drop for ProviderInner {
             self.questions
                 .clear(PROVIDER_NAME, &path.to_string_lossy(), None);
         }
+        deny_pending_approvals(&self.approvals, None, None);
     }
 }
 

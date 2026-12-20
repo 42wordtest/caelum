@@ -72,6 +72,7 @@ impl Workspace {
                         | Command::Shells(..)
                         | Command::BackgroundTasks(..)
                         | Command::Resume(..)
+                        | Command::Attach(..)
                         | Command::History(..)
                         | Command::HandoffChat(..)
                         | Command::CodexControlHistory(..)
@@ -303,6 +304,7 @@ impl Workspace {
                 session_indices.insert(index, saved_index);
                 Some(SavedSession {
                     local_id: s.local_id,
+                    external: s.external.is_some(),
                     previous_threads: s.provider_switch.threads.clone(),
                     needs_context: s.provider_switch.needs_context,
                     native_handoff: s.native_handoff.clone(),

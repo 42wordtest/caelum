@@ -48,11 +48,31 @@ class Handler(BaseHTTPRequestHandler):
             if os.path.exists('activity-error'): self.send_error(503)
             elif os.path.exists('activity-invalid'): self.reply({'data': []})
             else: self.reply({'data': {} if os.path.exists('idle') else {'ses_shared': {'type': 'running'}}})
-        elif path == '/api/session/ses_shared': self.reply({'data': session})
+        elif path == '/api/form':
+            self.reply({'location': session['location'], 'data': []})
+        elif path == '/api/permission/request':
+            if os.path.exists('view-only'):
+                self.send_error(404)
+                return
+            requests = [] if os.path.exists('answered') else [{'id':'per_external', 'sessionID':'ses_shared', 'action':'bash'}]
+            self.reply({'location': session['location'], 'data': requests})
+        elif path == '/api/session/ses_shared':
+            if os.path.exists('moved'):
+                self.reply({'data': dict(session, location={'directory':'/elsewhere'})})
+            else: self.reply({'data': session})
         elif path == '/api/session/ses_shared/message': self.reply({'data': [], 'cursor': {'next': None}})
         else: self.send_error(404)
     def do_POST(self):
         if not self.authorized(): return
+        if self.path == '/answer':
+            open('answered', 'w').close()
+            events.put({'type':'permission.replied','location':session['location'],'data':{'sessionID':'ses_shared','requestID':'per_external','reply':'once'}})
+            self.reply({})
+            return
+        if self.path != '/external':
+            open('unexpected-write', 'w').close()
+            self.send_error(409)
+            return
         events.put({'type': 'session.text.delta', 'location': {'directory': '/other-project'}, 'data': {'sessionID': 'ses_shared', 'delta': 'Wrong project'}})
         events.put({'type': 'session.reasoning.delta', 'data': {'sessionID': 'ses_shared', 'assistantMessageID': 'msg_external', 'ordinal': 0, 'delta': 'External thinking'}})
         self.reply({})

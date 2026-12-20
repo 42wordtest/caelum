@@ -210,6 +210,29 @@ impl OpenCodeProvider {
         })
     }
 
+    pub(crate) fn attach_session(
+        &self,
+        path: &str,
+        id: &str,
+    ) -> Result<(OpenCodeSession, SessionHistoryPage, bool), OpenCodeError> {
+        let project = self.project(path)?;
+        let server = self.shared_server(&project)?;
+        let session = self.session(&server, &project, id)?;
+        if session.archived || session.parent_id.is_some() {
+            return Err(OpenCodeError::Protocol(
+                "Choose an unarchived top-level session.".into(),
+            ));
+        }
+        let page = history_on(&server, &session, None)?;
+        let forms =
+            super::questions::sync_questions(&server, &self.inner.questions, project.path());
+        let permissions = self.recover_permissions(&server, &project, Some(id));
+        if !server.alive.load(std::sync::atomic::Ordering::Acquire) {
+            return Err(OpenCodeError::Closed);
+        }
+        Ok((session, page, forms.is_ok() && permissions.is_ok()))
+    }
+
     /// Restore metadata and the initial page from one fresh ownership/activity
     /// read. Both belong to the same application request and history generation.
     pub(crate) fn resume_with_history(

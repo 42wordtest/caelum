@@ -159,6 +159,9 @@ fn belongs(prompt: &QuestionPrompt, session: &caelum_core::application::Session)
 
 pub fn active(l: &Live, index: usize) -> Option<&QuestionPrompt> {
     let session = l.app.sessions.get(index)?;
+    if !session.interactive() {
+        return None;
+    }
 
     l.forms
         .order

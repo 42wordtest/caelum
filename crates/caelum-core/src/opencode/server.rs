@@ -139,6 +139,42 @@ impl ServerSlot {
 }
 
 impl OpenCodeProvider {
+    /// Attachment never starts a private fallback. Recheck the registration
+    /// even when discovery already opened the checkout's event stream.
+    pub(super) fn shared_server(
+        &self,
+        project: &Project,
+    ) -> Result<Arc<OpenCodeServer>, OpenCodeError> {
+        if project.is_remote() {
+            return self.server(project);
+        }
+        let mut registered = self
+            .inner
+            .service_file
+            .as_deref()
+            .and_then(discover_service)
+            .ok_or_else(|| {
+                OpenCodeError::Protocol(
+                    "OpenCode’s shared service is offline. Start OpenCode and retry.".into(),
+                )
+            })?;
+        let slot = self.server_slot(project)?;
+        let server = slot.connect(&self.inner.processes, |alive| {
+            Arc::get_mut(&mut registered)
+                .expect("fresh registration")
+                .alive = alive;
+            self.listen(&registered, project)?;
+            Ok(registered.clone())
+        })?;
+        if server.registered_pid != registered.registered_pid
+            || server.base_url != registered.base_url
+            || server.password != registered.password
+        {
+            return Err(OpenCodeError::Protocol("This checkout is connected to a different OpenCode service. Reopen it before attaching.".into()));
+        }
+        Ok(server)
+    }
+
     pub(super) fn server(&self, project: &Project) -> Result<Arc<OpenCodeServer>, OpenCodeError> {
         let slot = self.server_slot(project)?;
         slot.connect(&self.inner.processes, |alive| self.connect(project, alive))
@@ -346,7 +382,7 @@ impl OpenCodeProvider {
         let forms = sync_questions(server, &self.inner.questions, project.path());
         if project.is_remote() {
             forms?;
-            self.recover_runner_permissions(server, project)?;
+            self.recover_permissions(server, project, None)?;
         }
         Ok(())
     }
@@ -365,6 +401,7 @@ impl OpenCodeServer {
                 .redirect(reqwest::redirect::Policy::none())
         };
         Ok(Self {
+            registered_pid: None,
             attachment: None,
             process_id,
             base_url,
@@ -379,7 +416,8 @@ impl OpenCodeServer {
             alive: Arc::new(AtomicBool::new(true)),
             orchestrator_checked: AtomicBool::new(false),
             session_ids: Mutex::new(HashSet::new()),
-            pending_permission_ids: Arc::new(Mutex::new(HashSet::new())),
+            pending_permission_ids: Mutex::new(HashSet::new()),
+            permission_revision: Mutex::default(),
         })
     }
 
@@ -485,7 +523,7 @@ pub(super) fn discover_service(file: &Path) -> Option<Arc<OpenCodeServer>> {
     if !local || !matches!(url.scheme(), "http" | "https") {
         return None;
     }
-    let server = OpenCodeServer::new(
+    let mut server = OpenCodeServer::new(
         None,
         url.to_string(),
         registration
@@ -521,5 +559,6 @@ pub(super) fn discover_service(file: &Path) -> Option<Arc<OpenCodeServer>> {
     {
         return None;
     }
+    server.registered_pid = info["pid"].as_u64();
     Some(Arc::new(server))
 }

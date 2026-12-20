@@ -1,5 +1,181 @@
 use super::*;
 
+#[test]
+fn external_attachment_scopes_events_reuses_the_slot_and_never_submits() {
+    let mut app = Workspace::default();
+    let local = scope(Provider::OpenCode, "/a");
+    let key = local
+        .external_session("opencode://session/ses_one")
+        .unwrap();
+    assert!(local.external_session("ses_one/../other").is_none());
+    assert!(local
+        .external_session("https://untrusted/session/ses_one")
+        .is_none());
+    assert!(scope(Provider::Codex, "/a")
+        .external_session("ses_one")
+        .is_none());
+    assert!(scope(Provider::Antigravity, "/a")
+        .external_session("ses_one")
+        .is_none());
+    let remote = scope(Provider::OpenCode, "ssh://checkout/ssh-other/opencode");
+    let other = app.new_session(remote);
+    app.sessions[other].remote_id = Some(key.id.clone());
+    let i = app.new_session(local.clone());
+    app.sessions[i].remote_id = Some(key.id.clone());
+    app.sessions[i].invalidate_history();
+    app.sessions[i].draft = "local draft".into();
+    app.sessions[i].reading = 42.;
+    app.commands();
+    assert_eq!(app.attach_external(key.clone()), Some(i));
+    assert_eq!(app.attach_external(key.clone()), Some(i));
+    let commands = app.commands();
+    let [(request, Command::Attach(owner))] = commands.as_slice() else {
+        panic!("{commands:?}")
+    };
+    assert_eq!(owner, &key);
+    let delta = || {
+        event(
+            "session.text.delta",
+            json!({"assistantMessageID":"answer","delta":"work continues","_event_id":"evt_live"}),
+        )
+    };
+    app.apply(delta());
+    app.apply(event(
+        "session.tool.success",
+        json!({"id":"tool","name":"bash","output":"done"}),
+    ));
+    assert!(app.sessions[i].conversation.entries.is_empty());
+    let mut page = history(true);
+    page.data
+        .push(json!({"id":"answer","type":"assistant","content":[
+        {"type":"text","text":"The work"},
+        {"id":"tool","type":"tool","name":"bash","state":{"status":"running"}}]}));
+    let attached = |interactive| Reply::Attached {
+        summary: summary(local.clone(), "ses_one"),
+        history: page.clone(),
+        interactive,
+    };
+    app.apply(Event::Completed(*request, Ok(attached(true))));
+    app.apply(delta());
+    let entries = &app.sessions[i].conversation.entries;
+    assert_eq!(entries.len(), 3);
+    assert_eq!(entries[1].text, "The work continues");
+    assert_eq!(entries[2].output, "done");
+    assert!(app.sessions[other].conversation.entries.is_empty());
+    assert!(app.sessions[i].interactive());
+    assert!(app.sessions[i].working());
+    let commands = app.commands();
+    assert!(
+        commands.iter().all(|(_, c)| matches!(
+            c,
+            Command::Shells(_) | Command::Inbox(_) | Command::Task(_) | Command::RecordUsage(_)
+        )),
+        "{commands:?}"
+    );
+    app.detach_external(i);
+    app.apply(event(
+        "session.text.delta",
+        json!({"assistantMessageID":"ignored","delta":"detached"}),
+    ));
+    app.refresh(i);
+    app.cancel(i);
+    assert!(app.commands().is_empty());
+    assert_eq!(app.sessions[i].conversation.entries.len(), 3);
+    assert!(!app.sessions[i].can_submit());
+    assert_eq!(app.attach_external(key), Some(i));
+    let request = app.commands().pop().unwrap().0;
+    app.apply(Event::Completed(request, Ok(attached(false))));
+    app.cancel(i);
+    let s = &app.sessions[i];
+    assert_eq!(s.external(), Some(ExternalSession::Observing));
+    assert!(s.working() && !s.can_submit() && !s.can_answer_request());
+    assert_eq!(s.draft, "local draft");
+    assert_eq!(s.reading, 42.);
+    assert_eq!(app.sessions.len(), 2);
+    assert!(!app
+        .commands()
+        .iter()
+        .any(|(_, c)| matches!(c, Command::Cancel(_))));
+}
+
+#[test]
+fn external_reconnect_revalidates_and_rejects_late_or_wrong_owners() {
+    let mut app = Workspace::default();
+    let local = scope(Provider::OpenCode, "/a");
+    let key = local.external_session("ses_one").unwrap();
+    let i = app.attach_external(key.clone()).unwrap();
+    app.select(i);
+    let request = app.commands().pop().unwrap().0;
+    let reply = |scope| Reply::Attached {
+        summary: summary(scope, "ses_one"),
+        history: history(true),
+        interactive: true,
+    };
+    app.apply(Event::Completed(request, Ok(reply(local.clone()))));
+    app.commands();
+    app.apply(event("server.disconnected", json!({})));
+    let reconnect = app
+        .commands()
+        .into_iter()
+        .find_map(|(id, c)| matches!(c,Command::Attach(k) if k==key).then_some(id))
+        .unwrap();
+    assert!(!app.sessions[i].interactive());
+    app.apply(Event::Completed(
+        reconnect,
+        Ok(reply(scope(Provider::OpenCode, "/wrong"))),
+    ));
+    assert_eq!(app.sessions[i].external(), Some(ExternalSession::Detached));
+    app.attach_external(key);
+    let late = app.commands().pop().unwrap().0;
+    app.detach_external(i);
+    app.apply(Event::Completed(late, Ok(reply(local))));
+    assert!(!app.sessions[i].interactive());
+    assert!(!app.sessions[i].working());
+}
+
+#[test]
+fn external_link_restores_without_reconnecting_or_replaying_a_queue() {
+    let mut app = Workspace::default();
+    let key = scope(Provider::OpenCode, "/a")
+        .external_session("ses_one")
+        .unwrap();
+    let i = app.attach_external(key.clone()).unwrap();
+    app.select(i);
+    let request = app.commands().pop().unwrap().0;
+    app.apply(Event::Completed(
+        request,
+        Ok(Reply::Attached {
+            summary: summary(key.scope.clone(), &key.id),
+            history: history(true),
+            interactive: true,
+        }),
+    ));
+    app.send_background(i, "local follow-up".into()).unwrap();
+    app.sessions[i].draft = "still editing".into();
+    let mut restored = Workspace::default();
+    restored.enable_store("/unused-in-reducer-test".into());
+    let (load, _) = restored.commands().pop().unwrap();
+    restored.apply(Event::Completed(
+        load,
+        Ok(Reply::Snapshot(Some(Box::new(app.snapshot())))),
+    ));
+    restored.select(i);
+    let s = &restored.sessions[i];
+    assert_eq!(s.key(), Some(key));
+    assert_eq!(s.external(), Some(ExternalSession::Detached));
+    assert_eq!(s.draft, "still editing");
+    assert!(s.queue_paused());
+    assert_eq!(s.queue[0].text, "local follow-up");
+    assert!(!restored.commands().iter().any(|(_, c)| matches!(
+        c,
+        Command::Attach(_)
+            | Command::Resume(_)
+            | Command::Send(..)
+            | Command::Enqueue(..)
+            | Command::Start(..)
+    )));
+}
+
 fn begin(workspace: &mut Workspace) -> (usize, u64, Summary) {
     let summary = summary(scope(Provider::OpenCode, "/a"), "ses_one");
     let index = workspace.new_session(summary.key.scope.clone());

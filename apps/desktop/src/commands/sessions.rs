@@ -4,7 +4,7 @@ use crate::{
     quiet_button, ui,
 };
 use caelum_core::{
-    application::{FeedSession, Scope},
+    application::{ExternalSession, FeedSession, Provider, Scope, SessionKey},
     remote::VmLink,
 };
 use rune::{El, Key, KeyEvent, TextEdit, Tx, row};
@@ -30,6 +30,44 @@ pub(crate) fn row_key(session: &FeedSession) -> String {
 }
 
 impl Filter {
+    fn exact(&self) -> Option<SessionKey> {
+        let Source::History(scope) = &self.source else {
+            return None;
+        };
+        scope.external_session(&self.search.text)
+    }
+
+    fn exact_target(&self, l: &Live) -> Option<SessionKey> {
+        let key = self.exact()?;
+        // Keep matching rows searchable while an ID is being typed.
+        if !self.search.text.trim().starts_with("opencode://")
+            && l.app.sessions.iter().any(|s| {
+                s.scope == key.scope
+                    && !s.forgotten()
+                    && s.remote_id
+                        .as_deref()
+                        .is_some_and(|id| id != key.id && id.starts_with(&key.id))
+            })
+            && !l
+                .app
+                .sessions
+                .iter()
+                .any(|s| s.key().as_ref() == Some(&key))
+        {
+            return None;
+        }
+        Some(key)
+    }
+
+    pub fn attach_action(&self, l: &Live, k: &Kit) -> Option<El> {
+        self.exact_target(l).map(|key| {
+            ui::Button::new("Attach to OpenCode session")
+                .on_press_tx(move |s, tx| attach(s, key.clone(), tx))
+                .build(k)
+                .key("attach-external")
+        })
+    }
+
     pub fn rows(&self, l: &Live) -> Vec<FeedSession> {
         let query = self.search.text.trim().to_lowercase();
         let local = l.app.sessions.iter().enumerate().filter(|(_, s)| {
@@ -38,8 +76,12 @@ impl Filter {
                     Source::History(scope) => {
                         s.remote_id.is_some()
                             && s.scope.provider == scope.provider
-                            && l.app.group_path(&s.scope.project)
-                                == l.app.group_path(&scope.project)
+                            && if scope.provider == Provider::OpenCode {
+                                s.scope == *scope
+                            } else {
+                                l.app.group_path(&s.scope.project)
+                                    == l.app.group_path(&scope.project)
+                            }
                     }
                     Source::Machine(id) => {
                         caelum_core::remote::native::checkout_id(&s.scope.project)
@@ -58,7 +100,14 @@ impl Filter {
             })
             .map(|(i, _)| FeedSession::Local(i));
         let Source::Machine(id) = &self.source else {
-            return local.collect();
+            let mut rows: Vec<_> = local.collect();
+            if matches!(&self.source, Source::History(scope) if scope.provider == Provider::OpenCode)
+            {
+                rows.sort_by_key(
+                    |row| !matches!(row, FeedSession::Local(i) if l.app.sessions[*i].working()),
+                );
+            }
+            return rows;
         };
         let Some(c) = l.app.remote.saved.checkouts.get(id) else {
             return vec![];
@@ -129,7 +178,7 @@ impl Filter {
                 format!(
                     "{} · {}",
                     scope.provider.name(),
-                    checkouts::project_name(&l.app, l.app.group_path(&scope.project))
+                    checkouts::project_name(&l.app, &scope.project)
                 ),
                 quiet_button(&ui::REFRESH, "Refresh provider history")
                     .on_press(refresh)
@@ -245,6 +294,10 @@ fn refresh(s: &mut Workspace) {
         return;
     };
     let provider = scope.provider;
+    if provider == Provider::OpenCode {
+        l.app.discover_sessions(scope.clone());
+        return;
+    }
     let group = l.app.group_path(&scope.project);
     let mut paths: Vec<_> = l
         .app
@@ -296,6 +349,27 @@ fn new_native_session(s: &mut Workspace) {
     close(s);
 }
 
+fn attach(s: &mut Workspace, key: SessionKey, tx: &mut Tx) {
+    let l = live_mut(s);
+    if l.commands
+        .sessions
+        .as_ref()
+        .and_then(Filter::exact)
+        .as_ref()
+        != Some(&key)
+    {
+        return;
+    }
+    if let Some(index) = l.app.attach_external(key.clone()) {
+        l.sync_editors();
+        choose(s, &FeedSession::Local(index), tx);
+    } else {
+        l.app
+            .notices
+            .insert(key.scope, "Choose an active top-level session.".into());
+    }
+}
+
 pub fn choose(s: &mut Workspace, target: &FeedSession, tx: &mut Tx) {
     let l = live(s);
     if !target.can_open(&l.app)
@@ -309,6 +383,14 @@ pub fn choose(s: &mut Workspace, target: &FeedSession, tx: &mut Tx) {
     match target {
         FeedSession::Local(index) => {
             let index = *index;
+            let session = &l.app.sessions[index];
+            if (session.external() == Some(ExternalSession::Detached)
+                || (session.external().is_none() && session.working() && !session.loaded()))
+                && session.scope.provider == Provider::OpenCode
+                && let Some(key) = session.key()
+            {
+                live_mut(s).app.attach_external(key);
+            }
             live_mut(s).panels.clear_routes();
             crate::live::select_session(s, index);
             live(s).restore_reading(index, tx);
@@ -368,6 +450,13 @@ pub fn key(s: &mut Workspace, ev: &KeyEvent, tx: &mut Tx) -> bool {
         return false;
     }
     if !filter.can_switch(l) {
+        return true;
+    }
+    if ev.key == Key::Enter
+        && !tx.key_repeat()
+        && let Some(key) = filter.exact_target(l)
+    {
+        attach(s, key, tx);
         return true;
     }
     let rows = filter.rows(l);

@@ -49,6 +49,7 @@ impl Workspace {
             let owner = &self.sessions[index];
             if owner.scope.provider == Provider::OpenCode
                 && owner.scope.project == path
+                && !owner.detached()
                 && !owner.forgotten()
                 && owner.remote_id.as_deref() != Some(child)
                 && !self.subagent_needs_input(index, child)
@@ -80,8 +81,9 @@ impl Workspace {
     /// Interrupt a running child subagent without switching away from the parent session.
     pub fn stop_subagent(&mut self, parent: usize, entry_id: &str) -> bool {
         if !self.sessions.get(parent).is_some_and(|owner| {
-            crate::application::subagents::running_entries(&owner.conversation.entries)
-                .any(|entry| entry.id == entry_id)
+            owner.interactive()
+                && crate::application::subagents::running_entries(&owner.conversation.entries)
+                    .any(|entry| entry.id == entry_id)
         }) {
             return false;
         }
@@ -112,7 +114,7 @@ impl Workspace {
         if !visited.insert(parent) {
             return 0;
         }
-        let Some(owner) = self.sessions.get(parent) else {
+        let Some(owner) = self.sessions.get(parent).filter(|s| s.interactive()) else {
             return 0;
         };
         let mut children = std::collections::HashSet::new();

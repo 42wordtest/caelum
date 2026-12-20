@@ -338,6 +338,7 @@ impl Workspace {
         let stopped = self.project_vm_stopped(&self.sessions[index].scope.project);
         let session = &mut self.sessions[index];
         if needs_answer
+            || !session.interactive()
             || session.control_busy()
             || session.working()
             || !session.queue.is_empty()
