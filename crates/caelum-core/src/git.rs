@@ -11,8 +11,10 @@ use thiserror::Error;
 
 use crate::projects::{Project, ProjectError};
 
+pub mod clone;
 mod handoff;
 mod paths;
+pub(crate) mod repository;
 use paths::{
     git_path_string, project_relative_prefix, validate_project_relative_path, validate_scoped_file,
 };
@@ -25,7 +27,7 @@ pub(crate) const PORCELAIN_STATUS_ARGS: &[&str] = &[
     "--no-renames",
 ];
 
-/// Read-only Git inspection for projects opened in Caelum.
+/// Git operations for projects opened in Caelum.
 #[derive(Clone, Debug)]
 pub struct GitClient {
     executable: OsString,

@@ -16,6 +16,7 @@ pub(super) fn execute(s: &mut Workspace, tx: &mut Tx, action: Action) {
     }
     live_mut(s).panels.set_overlay(None);
     match action {
+        Action::Clone => super::clone::open(s),
         Action::NewSession => s.new_session(),
         Action::NewGeneralSession => crate::live::new_general_session(s),
         Action::AttachToProject(i) => live_mut(s).attach_menu = Some(i),
