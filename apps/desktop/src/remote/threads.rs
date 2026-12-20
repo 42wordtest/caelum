@@ -45,8 +45,7 @@ enum NewThread {
     Picker,
 }
 
-/// The titlebar and shortcut keep the displayed Boat draft, or start another
-/// conversation on the displayed provider when the current one is established.
+/// Only an empty editor can be reused by New.
 pub(crate) fn start_displayed(s: &mut Workspace, id: &str) {
     let l = live(s);
     let Some(checkout) = l.app.remote.saved.checkouts.get(id) else {
@@ -56,10 +55,12 @@ pub(crate) fn start_displayed(s: &mut Workspace, id: &str) {
     let native = l.app.can_open_vm_session(id);
     let boat = l.app.can_start_vm_session(id);
     let action = match thread.provider {
-        VmProvider::Codex | VmProvider::Pi if boat && thread.is_unsent() && !thread.is_blank() => {
+        VmProvider::Codex if native => NewThread::Native(Provider::Codex),
+        VmProvider::Codex | VmProvider::Pi
+            if boat && thread.is_unsent() && thread.draft.is_empty() =>
+        {
             NewThread::KeepDraft
         }
-        VmProvider::Codex if native => NewThread::Native(Provider::Codex),
         VmProvider::Codex | VmProvider::Pi if boat => NewThread::Boat,
         VmProvider::OpenCode if checkout.opencode_runner && native => {
             NewThread::Native(Provider::OpenCode)

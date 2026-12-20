@@ -4,7 +4,56 @@ use crate::split::{ActivePane, SecondaryPane, SplitOrientation};
 use caelum_core::application::{Provider, Scope};
 
 #[test]
-fn boat_new_thread_keeps_the_displayed_unsent_editor() {
+fn new_thread_retargets_the_same_editor_until_its_first_send() {
+    let mut rt = live_runtime_size((800., 620.));
+    fill(&mut rt, "live-draft-0", "Keep the original prompt");
+    rt.update(|s, _| {
+        let app = &mut live_mut(s).app;
+        for path in ["/other", "/tree"] {
+            app.projects.push(caelum_protocol::ProjectInfo {
+                name: path.into(),
+                path: path.into(),
+            });
+        }
+        app.services.checkouts.entry("/other".into()).or_default().worktrees = Some(
+            serde_json::from_value(serde_json::json!({
+                "project": {"name":"Other", "path":"/other"},
+                "storageDirectory": "/trees", "branches":["main","topic"], "defaultBase":"main",
+                "worktrees": [
+                    {"path":"/other","project":{"name":"Other","path":"/other"},"branch":"main","main":true,"available":true},
+                    {"path":"/tree","project":{"name":"Tree","path":"/tree"},"branch":"topic","main":false,"available":true}
+                ]
+            })).unwrap(),
+        );
+    });
+    click(&mut rt, "thread-tabs-new");
+    let i = live(&rt.state).app.selected.unwrap();
+    let field = format!("live-draft-{i}");
+    let row = format!("live-session-{i}");
+    let count = live(&rt.state).app.sessions.len();
+    fill(&mut rt, &field, "Run this on topic");
+    for (control, choice) in [
+        ("composer-project", "draft-project-/other"),
+        ("composer-branch", "branch-checkout-/tree"),
+    ] {
+        click(&mut rt, control);
+        click(&mut rt, choice);
+        let l = live(&rt.state);
+        assert_eq!(l.app.selected, Some(i));
+        assert_eq!(l.app.sessions.len(), count);
+        assert_eq!(l.drafts[i].text, "Run this on topic");
+        assert!(element(&rt, &field).focused);
+        assert!(rt.find(&row).is_none());
+    }
+    assert_eq!(live(&rt.state).app.sessions[i].scope.project, "/tree");
+    key(&mut rt, Key::Enter, Mods::default());
+    advance(&mut rt, 0.2);
+    assert!(rt.find(&row).is_some());
+    assert_eq!(live(&rt.state).drafts[0].text, "Keep the original prompt");
+}
+
+#[test]
+fn boat_new_thread_parks_the_unsent_editor_and_reuses_the_next_empty_one() {
     use caelum_core::remote::VmProvider;
 
     let id = "checkout-example";
@@ -13,6 +62,7 @@ fn boat_new_thread_keeps_the_displayed_unsent_editor() {
         rt.update(|s, _| {
             crate::remote::scene(s, "remote-model-draft");
             let checkout = live_mut(s).app.remote.saved.checkouts.get_mut(id).unwrap();
+            checkout.root = None;
             checkout.thread.provider = provider;
             if provider == VmProvider::Pi {
                 checkout.thread.local_id = Some("pi-draft".into());
@@ -22,7 +72,6 @@ fn boat_new_thread_keeps_the_displayed_unsent_editor() {
         let before = live(&rt.state).app.remote.saved.checkouts[id]
             .thread
             .clone();
-        let field = format!("remote-draft-{}", before.editor_key(id));
         assert!(!before.draft.is_empty());
 
         click(&mut rt, "thread-tabs-new");
@@ -38,8 +87,12 @@ fn boat_new_thread_keeps_the_displayed_unsent_editor() {
 
         let l = live(&rt.state);
         assert_eq!(l.panels.screen, crate::panels::Screen::Remote);
-        assert_eq!(l.app.remote.saved.checkouts[id].thread, before);
-        assert!(l.app.remote.saved.checkouts[id].other_threads.is_empty());
+        let checkout = &l.app.remote.saved.checkouts[id];
+        assert!(checkout.thread.draft.is_empty());
+        assert_eq!(checkout.thread.provider, provider);
+        assert_eq!(checkout.other_threads.len(), 1);
+        assert_eq!(checkout.other_threads[0].draft, before.draft);
+        let field = format!("remote-draft-{}", checkout.thread.editor_key(id));
         assert!(element(&rt, &field).focused);
     }
 }
@@ -76,7 +129,7 @@ fn split_secondary_new_thread_keeps_the_focused_draft_and_hidden_primary() {
 
     let l = live(&rt.state);
     assert_eq!(l.app.selected, Some(0), "the hidden primary stays selected");
-    assert_eq!(l.app.sessions.len(), before, "the focused draft is reused");
+    assert_eq!(l.app.sessions.len(), before + 1);
     assert_eq!(l.app.sessions[0].title, "Review the provider adapters");
     assert_eq!(l.app.sessions[0].draft, "Hidden primary work");
     assert_eq!(l.app.sessions[1].draft, "Focused secondary draft");
@@ -84,7 +137,7 @@ fn split_secondary_new_thread_keeps_the_focused_draft_and_hidden_primary() {
     assert_eq!(l.split.active, ActivePane::Secondary);
     assert_eq!(
         l.split.visible_secondary(),
-        Some(&SecondaryPane::Session(1))
+        Some(&SecondaryPane::Session(before))
     );
 }
 
@@ -120,7 +173,7 @@ fn palette_general_chat_opens_in_the_focused_split_with_both_project_drafts_kept
 }
 
 #[test]
-fn general_new_thread_keeps_the_displayed_nonempty_draft() {
+fn general_new_thread_parks_the_displayed_nonempty_draft() {
     let mut rt = live_runtime_size((800.0, 620.0));
     rt.update(|s, _| crate::live::new_general_session(s));
     advance(&mut rt, 0.2);
@@ -136,8 +189,9 @@ fn general_new_thread_keeps_the_displayed_nonempty_draft() {
     advance(&mut rt, 0.2);
 
     let l = live(&rt.state);
-    assert_eq!(l.app.selected, Some(index));
-    assert_eq!(l.app.sessions.len(), before, "no extra scratch session");
+    assert_eq!(l.app.selected, Some(before));
+    assert_eq!(l.app.sessions.len(), before + 1);
+    assert!(l.app.sessions[before].draft.is_empty());
     assert_eq!(l.app.sessions[index].draft, "Keep this general draft");
     assert_eq!(l.drafts[index].text, "Keep this general draft");
 }
@@ -230,11 +284,7 @@ fn native_new_thread_from_secondary_keeps_the_focused_unsent_draft() {
         Some(primary),
         "the hidden primary stays selected"
     );
-    assert_eq!(
-        l.app.sessions.len(),
-        before,
-        "the focused native draft is reused"
-    );
+    assert_eq!(l.app.sessions.len(), before + 1);
     assert_eq!(
         l.app.sessions[primary].draft,
         "Check the tests for this change."
@@ -244,7 +294,7 @@ fn native_new_thread_from_secondary_keeps_the_focused_unsent_draft() {
     assert_eq!(l.split.active, ActivePane::Secondary);
     assert_eq!(
         l.split.visible_secondary(),
-        Some(&SecondaryPane::Session(secondary))
+        Some(&SecondaryPane::Session(before))
     );
 }
 
@@ -297,16 +347,12 @@ fn runner_new_thread_from_secondary_does_not_select_the_hidden_primary() {
         Some(primary),
         "the hidden primary selection is untouched"
     );
-    assert_eq!(
-        l.app.sessions.len(),
-        before,
-        "the focused runner draft is reused"
-    );
+    assert_eq!(l.app.sessions.len(), before + 1);
     assert_eq!(l.app.sessions[primary].draft, "Hidden primary runner work");
     assert_eq!(l.app.sessions[secondary].draft, "Focused runner draft");
     assert_eq!(l.split.active, ActivePane::Secondary);
     assert_eq!(
         l.split.visible_secondary(),
-        Some(&SecondaryPane::Session(secondary))
+        Some(&SecondaryPane::Session(before))
     );
 }

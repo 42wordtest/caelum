@@ -11,6 +11,33 @@ use crate::{
 };
 
 impl Workspace {
+    /// A newly prepared machine can take over its launch editor. If the user
+    /// edited it while the VM was starting, preserve both versions instead.
+    fn native_editor(&mut self, scope: Scope, thread: &crate::remote::Thread, id: &str) -> usize {
+        if thread.draft_only {
+            if let Some(i) = self.sessions.iter().position(|s| {
+                s.composer_draft()
+                    && s.draft == thread.draft
+                    && s.vm_link.as_ref().is_some_and(|link| link.thread == id)
+            }) {
+                let options = self.project_options(&scope);
+                self.cancel_mentions(i);
+                let s = &mut self.sessions[i];
+                s.vm_link = None;
+                s.scope = scope;
+                s.options = options;
+                s.options_dirty = false;
+                s.revision += 1;
+                self.remember_changed_checkout(i);
+                self.select(i);
+                return i;
+            }
+        }
+        let i = self.new_session_slot(scope);
+        self.sessions[i].draft_only = thread.draft_only;
+        i
+    }
+
     pub fn open_runner_lead(&mut self, id: &str, intent: SessionIntent) -> Option<usize> {
         self.open_runner_lead_for(id, intent, self.selected)
     }
@@ -37,7 +64,7 @@ impl Workspace {
             let h = c.thread.take_native_continuation()?;
             let previous = c.other_threads.pop().unwrap_or_default();
             let thread = std::mem::replace(&mut c.thread, previous);
-            let i = self.new_session_slot(scope);
+            let i = self.native_editor(scope, &thread, &h.id);
             let s = &mut self.sessions[i];
             if thread.model.is_some() {
                 s.options.model = thread.model;
@@ -160,7 +187,7 @@ impl Workspace {
             let h = c.thread.take_native_continuation()?;
             let previous = c.other_threads.pop().unwrap_or_default();
             let thread = std::mem::replace(&mut c.thread, previous);
-            let i = self.new_session_slot(Scope { project, provider });
+            let i = self.native_editor(Scope { project, provider }, &thread, &h.id);
             let s = &mut self.sessions[i];
             if thread.model.is_some() {
                 s.options.model = thread.model;

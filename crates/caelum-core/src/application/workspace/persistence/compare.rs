@@ -224,6 +224,7 @@ impl Session {
             origin,
             pinned,
             unbound,
+            draft_only,
             bookmarked_entries,
             checkpoints,
         } = saved;
@@ -255,6 +256,7 @@ impl Session {
             && self.origin == *origin
             && self.pinned == *pinned
             && self.unbound == *unbound
+            && self.composer_draft() == *draft_only
             && self.bookmarked_entries == *bookmarked_entries
             && self.checkpoints == *checkpoints
     }

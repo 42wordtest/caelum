@@ -351,12 +351,12 @@ fn dismissing_provider_history_restores_sidebar_filters_visibility_and_draft() {
 }
 
 #[test]
-fn launcher_opens_a_worktree_in_the_focused_pane_and_reuses_its_draft() {
+fn launcher_opens_a_worktree_in_the_focused_pane_and_preserves_its_draft() {
     let mut rt = design_runtime("sidebar-worktrees-projects", (800., 620.));
     fill(&mut rt, "live-draft-0", "Leave this in the primary pane");
     rt.update(|s, _| crate::split::open_session(s, 1, crate::split::SplitOrientation::Horizontal));
     advance(&mut rt, 0.3);
-    let mut created = None;
+    let mut created: Option<usize> = None;
     for _ in 0..2 {
         show_launcher(&mut rt);
         fill(&mut rt, "launch-search", "rune key-navigation");
@@ -373,8 +373,9 @@ fn launcher_opens_a_worktree_in_the_focused_pane_and_reuses_its_draft() {
         let field = format!("live-draft-{index}");
         assert!(element(&rt, &field).focused);
         if let Some(previous) = created {
-            assert_eq!(index, previous);
-            assert_eq!(l.drafts[index].text, "The worktree draft");
+            assert_ne!(index, previous);
+            assert!(l.drafts[index].text.is_empty());
+            assert_eq!(l.drafts[previous].text, "The worktree draft");
         } else {
             created = Some(index);
             fill(&mut rt, &field, "The worktree draft");
@@ -383,7 +384,7 @@ fn launcher_opens_a_worktree_in_the_focused_pane_and_reuses_its_draft() {
 }
 
 #[test]
-fn launcher_reuses_the_selected_project_draft_and_returns_keyboard_focus() {
+fn launcher_focuses_an_empty_project_draft_and_new_preserves_it_after_typing() {
     let mut rt = live_runtime();
     fill(&mut rt, "live-draft-0", "Keep my original draft");
     key(
@@ -420,7 +421,7 @@ fn launcher_reuses_the_selected_project_draft_and_returns_keyboard_focus() {
     );
     assert_eq!(
         rt.state.live.as_ref().unwrap().app.sessions.len(),
-        caelum_core::application::Provider::ALL.len()
+        caelum_core::application::Provider::ALL.len() + 1
     );
     assert_eq!(
         rt.state.live.as_ref().unwrap().drafts[0].text,

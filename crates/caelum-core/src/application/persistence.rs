@@ -320,6 +320,8 @@ pub struct SavedSession {
     pub pinned: bool,
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub unbound: bool,
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub draft_only: bool,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub bookmarked_entries: Vec<String>,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]

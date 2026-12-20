@@ -321,6 +321,7 @@ impl Workspace {
                     origin: s.origin.clone(),
                     pinned: s.pinned,
                     unbound: s.unbound,
+                    draft_only: s.composer_draft(),
                     bookmarked_entries: s.bookmarked_entries.clone(),
                     checkpoints: s.checkpoints.clone(),
                 })

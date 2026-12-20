@@ -5,6 +5,7 @@ use crate::application::{Command, Provider, Reply, Scope, Task, TaskReply};
 pub enum WorktreeDestination {
     Session(Provider),
     Background(Provider),
+    Draft(usize),
     Home(u64),
 }
 
@@ -225,6 +226,14 @@ impl Workspace {
                 });
             }
             WorktreeDestination::Home(_) => self.home_select_project(path.into()),
+            WorktreeDestination::Draft(index) => {
+                if !self.sessions.get(index).is_some_and(|s| s.composer_draft()) {
+                    return;
+                }
+                if let Err(error) = self.retarget_session(index, path) {
+                    self.sessions[index].error = Some(error.into());
+                }
+            }
         }
     }
 

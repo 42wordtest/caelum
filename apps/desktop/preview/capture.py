@@ -258,6 +258,7 @@ interactions = {
     "worktrees-form": ("worktree-create", []),
     "worktree-prune-preview": ("worktrees", [{"t": 0.25, "key": "prune-worktrees"}]),
     "composer-add": ("composer-options", [{"t": 0.25, "key": "composer-add"}]),
+    "new-session-draft": ("session-feed", [{"t": 0.25, "key": "thread-tabs-new"}]),
     "composer-target": ("composer-options", [{"t": 0.25, "key": "composer-target"}]),
     "ssh-project-target": ("ssh-project", [{"t": 0.25, "key": "composer-target"}]),
     "ssh-clone": ("ssh-checkout-picker", [

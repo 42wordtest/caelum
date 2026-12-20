@@ -165,6 +165,7 @@ pub(super) fn saved(scope: Scope, remote_id: Option<String>) -> SavedSession {
         origin: None,
         pinned: false,
         unbound: false,
+        draft_only: false,
         bookmarked_entries: vec![],
         checkpoints: vec![],
     }

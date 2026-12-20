@@ -224,7 +224,9 @@ pub(crate) fn open_for_thread(
     l.panels.archived = false;
     crate::context::close_live(l);
     l.sync_editors();
-    l.focus_session(index);
+    if displayed.is_none() || l.app.selected == Some(index) {
+        l.focus_session(index);
+    }
     l.schedule();
     Some(index)
 }

@@ -124,6 +124,7 @@ impl Workspace {
             .enumerate()
             .filter(move |&(i, s)| {
                 FeedSession::Local(i).can_open(self)
+                    && !s.disposable_draft()
                     && (!s.archived() || !lowercase_query.is_empty())
                     && self.session_matches(s, lowercase_query)
             })
@@ -178,14 +179,17 @@ impl Workspace {
                 | Feed::Dashboard { archived: true }
         );
         let active_only = matches!(feed, Feed::Overview);
+        let sidebar = matches!(feed, Feed::Sidebar { .. } | Feed::General { .. });
         let query = query.trim().to_lowercase();
         let mut rows: Vec<_> = self
             .matching_local_sessions(&includes, include_unbound, &query, archived)
             .filter_map(|(i, s)| {
                 let active = !archived && self.overview_activity(s).is_some();
                 let pinned_order = !archived && s.pinned;
-                let activity_order =
-                    matches!(feed, Feed::Sidebar { .. } | Feed::General { .. }) && active;
+                if sidebar && !active && s.composer_draft() {
+                    return None;
+                }
+                let activity_order = sidebar && active;
                 (!active_only || active).then_some((
                     Reverse((pinned_order, activity_order, s.last_activity)),
                     FeedSession::Local(i),
@@ -195,7 +199,7 @@ impl Workspace {
         if !archived {
             for (link, t) in self.matching_vm_threads(&query, includes) {
                 let active = t.turn() != &Turn::Idle;
-                if active_only && !active {
+                if (active_only && !active) || (sidebar && (t.is_unsent() || t.draft_only)) {
                     continue;
                 }
                 let activity_order = matches!(feed, Feed::Sidebar { .. }) && active;
