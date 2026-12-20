@@ -295,6 +295,7 @@ impl Workspace {
                 let saved_index = session_indices.len();
                 session_indices.insert(index, saved_index);
                 Some(SavedSession {
+                    local_id: s.local_id,
                     external: s.external.is_some(),
                     previous_threads: s.provider_switch.threads.clone(),
                     needs_context: s.provider_switch.needs_context,

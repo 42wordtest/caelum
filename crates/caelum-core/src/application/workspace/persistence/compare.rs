@@ -197,6 +197,7 @@ impl Workspace {
 impl Session {
     fn matches_saved(&self, saved: &SavedSession) -> bool {
         let SavedSession {
+            local_id,
             external,
             previous_threads,
             needs_context,
@@ -227,7 +228,8 @@ impl Session {
             bookmarked_entries,
             checkpoints,
         } = saved;
-        self.vm_link == *vm_link
+        self.local_id == *local_id
+            && self.vm_link == *vm_link
             && self.external.is_some() == *external
             && (std::sync::Arc::ptr_eq(&self.provider_switch.threads, previous_threads)
                 || self.provider_switch.threads == *previous_threads)
