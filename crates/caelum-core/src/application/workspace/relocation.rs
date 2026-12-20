@@ -100,6 +100,15 @@ impl Workspace {
         match self.opencode_session(listener, id) {
             Some(i) => {
                 let session = &self.sessions[i];
+                if session.external.is_some() {
+                    if session.scope.project != destination && !session.detached() {
+                        self.detach_external(i);
+                        self.sessions[i].error = Some(
+                            "OpenCode moved this session. Attach from its new checkout.".into(),
+                        );
+                    }
+                    return;
+                }
                 if listener != destination
                     && listener != session.scope.project
                     && session.relocation.destination() != Some(listener)
@@ -138,6 +147,9 @@ impl Workspace {
 
     pub(super) fn check_discovered_move(&mut self, index: usize, destination: &str, observed: u64) {
         let session = &self.sessions[index];
+        if session.external.is_some() {
+            return;
+        }
 
         let barrier = match &session.relocation {
             Relocation::Checking { observed, .. } => *observed,
@@ -376,7 +388,7 @@ impl Workspace {
 }
 
 impl Pending {
-    fn location_read(&self, index: usize) -> bool {
+    pub(super) fn location_read(&self, index: usize) -> bool {
         matches!(self,
             Self::Resume(i) | Self::History(i) | Self::Details(i)
             | Self::BackgroundTasks(i, _) | Self::Shells(i, _) | Self::ShellHistory(i, _) | Self::Inbox(i, _) if *i == index)

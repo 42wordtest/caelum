@@ -343,6 +343,32 @@ pub(super) fn view(
         None => format!("{location}, {provider}"),
     };
     let mut indicator_help = provider;
+    let history = session
+        .remote_id
+        .as_deref()
+        .filter(|_| l.commands.sessions.is_some())
+        .map(|id| {
+            indicator_help.push_str(&format!(
+                "\n{}\n{id}",
+                app.checkout_directory(&session.scope.project)
+            ));
+            description.push_str(&format!(", {id}"));
+            let state = if session.archived()
+                || session.disconnected
+                || session.external() == Some(caelum_core::application::ExternalSession::Detached)
+                || session.scope.provider != caelum_core::application::Provider::OpenCode
+            {
+                "History"
+            } else if session.working() {
+                "Running"
+            } else {
+                "Idle"
+            };
+            format!(
+                "{state} · …{}",
+                &id[id.char_indices().rev().nth(7).map_or(0, |(i, _)| i)..]
+            )
+        });
     if (detail.is_empty() || focus.is_some()) && personal.is_none() && !session.unbound {
         indicator_help.push('\n');
         indicator_help.push_str(&location);
@@ -382,8 +408,8 @@ pub(super) fn view(
                 .label(text)
                 .truncate(),
         }),
-        status: badge,
-        detail,
+        status: badge.filter(|_| history.is_none() || pending || waiting),
+        detail: history.as_deref().unwrap_or(detail),
         machine: personal.map(|_| location.as_str()),
         title: &session.title,
         age: &age,

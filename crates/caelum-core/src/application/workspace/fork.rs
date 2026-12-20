@@ -269,7 +269,7 @@ impl Workspace {
         {
             return Err("Open an active conversation to use its history.");
         }
-        if s.disconnected {
+        if s.disconnected || !s.interactive() {
             return Err("Reconnect the session before using its history.");
         }
         if self

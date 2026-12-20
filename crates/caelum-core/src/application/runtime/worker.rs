@@ -47,6 +47,7 @@ impl Mailboxes {
         } else if matches!(
             command,
             Command::Resume(_)
+                | Command::Attach(_)
                 | Command::History(..)
                 | Command::HandoffChat(_)
                 | Command::CodexControlHistory(..)
