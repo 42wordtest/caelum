@@ -45,6 +45,19 @@ impl Drop for Tunnel {
     }
 }
 
+impl Tunnel {
+    pub(super) async fn bind_worktree(&mut self, root: &str) -> Result<(), String> {
+        if !self.access.linked_worktree(root).await? {
+            return Err(format!(
+                "The VM could not verify the Git worktree at '{root}'."
+            ));
+        }
+        let access = std::sync::Arc::get_mut(&mut self.access).ok_or("VM attachment is in use.")?;
+        root.clone_into(&mut access.root);
+        Ok(())
+    }
+}
+
 fn identity(directory: &Path) -> Result<(PathBuf, String), String> {
     fs::DirBuilder::new()
         .recursive(true)

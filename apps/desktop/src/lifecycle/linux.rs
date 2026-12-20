@@ -135,10 +135,13 @@ async fn connect(
             Ok(_) => return Ok(Some(connection)),
             Err(zbus::Error::NameTaken) => {
                 let proxy = zbus::Proxy::new(&connection, name, OBJECT, INTERFACE).await?;
-                match proxy
-                    .call::<_, _, ()>("Activate", &(project.as_deref().unwrap_or_default(),))
-                    .await
-                {
+                // A restart targeting a saved remote session only needs to
+                // raise the running workspace. Activate accepts local paths.
+                let path = project
+                    .as_deref()
+                    .filter(|p| caelum_core::remote::native::checkout_id(p).is_none())
+                    .unwrap_or_default();
+                match proxy.call::<_, _, ()>("Activate", &(path,)).await {
                     Ok(()) => return Ok(None),
 
                     Err(zbus::Error::FDO(error))

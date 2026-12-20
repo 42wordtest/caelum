@@ -86,9 +86,6 @@ impl ProviderRuntime {
                 page,
             )),
             Err(OpenCodeError::SessionNotInProject) => {
-                if self.vm.is_some() {
-                    return Err("The session moved outside its verified VM checkout.".into());
-                }
                 let (project, archived) = self
                     .opencode
                     .session_location(&key.scope.project, &key.id)
@@ -97,16 +94,19 @@ impl ProviderRuntime {
                 if project.path == key.scope.project {
                     return Err("OpenCode session moved during refresh; refresh again".into());
                 }
-                let linked_worktree = self
-                    .worktrees
-                    .list(&key.scope.project, "")
-                    .map_err(|e| e.to_string())?
-                    .is_some_and(|listing| {
-                        listing
-                            .worktrees
-                            .iter()
-                            .any(|tree| tree.available && tree.project.path == project.path)
-                    });
+                let linked_worktree = if let Some(vm) = &self.vm {
+                    vm.io.block_on(vm.linked_worktree(&project.path))?
+                } else {
+                    self.worktrees
+                        .list(&key.scope.project, "")
+                        .map_err(|e| e.to_string())?
+                        .is_some_and(|listing| {
+                            listing
+                                .worktrees
+                                .iter()
+                                .any(|tree| tree.available && tree.project.path == project.path)
+                        })
+                };
 
                 Ok(Reply::SessionMoved(OpenCodeMove {
                     from: key.clone(),
