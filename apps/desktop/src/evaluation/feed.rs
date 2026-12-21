@@ -232,6 +232,26 @@ pub(super) fn scene(state: &mut Workspace, name: &str) -> bool {
             .record_discovered_pull_request(path, branch, url);
     }
     if name == "session-feed-details" {
+        use caelum_core::application::{Event, Reply};
+        let mut saved = l.app.snapshot();
+        saved.sessions[3].brief = Some(
+            serde_json::from_value(json!({
+                "entry": "reply",
+                "progress": "Keyboard focus stays in the editor when switching tabs.",
+                "next": "Review the keyboard shortcuts."
+            }))
+            .unwrap(),
+        );
+        let mut restored = caelum_core::application::Workspace::default();
+        restored.enable_store("/unused/workspace.json".into());
+        let load = restored.commands()[0].0;
+        restored.apply(Event::Completed(
+            load,
+            Ok(Reply::Snapshot(Some(Box::new(saved)))),
+        ));
+        let mut finished = restored.sessions.remove(3);
+        finished.details = l.app.sessions[3].details.take();
+        l.app.sessions[3] = finished;
         let queued = &mut l.app.sessions[1];
         queued.title = "Check keyboard shortcuts".into();
         queued.last_activity = Some(NOW - 60_000);

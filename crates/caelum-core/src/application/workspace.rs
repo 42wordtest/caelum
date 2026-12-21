@@ -419,6 +419,8 @@ pub struct Workspace {
     pub project_roots: std::collections::BTreeMap<String, String>,
     pub sessions: Vec<Session>,
     pub selected: Option<usize>,
+    // Keep a manual reminder on the open conversation until the next selection.
+    unread_hold: Option<usize>,
     pub open_tabs: Vec<super::FeedSession>,
     pub active_project: Option<String>,
     pub choices: HashMap<Scope, ProviderChoices>,
