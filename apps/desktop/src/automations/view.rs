@@ -105,10 +105,10 @@ pub fn view(s: &Workspace, k: &Kit, layers: &mut Vec<El>) -> El {
     }
     let rows = if a.storage.open {
         super::storage::view(a, k)
-    } else if first_visit {
-        super::templates::starters(pane < 850., k)
     } else if a.inbox {
         inbox::rows(a, k, compact)
+    } else if first_visit {
+        super::templates::starters(pane < 850., k)
     } else {
         // Give the permission its own line until the execution column fits.
         manage(s, k, pane < 764.)

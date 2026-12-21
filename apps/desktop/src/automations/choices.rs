@@ -34,6 +34,8 @@ pub(super) fn select(
         Menu::Target => ("automation-target", "Execution target"),
         Menu::Provider => ("automation-provider", "Provider"),
         Menu::Policy => ("automation-policy", "Permission"),
+        Menu::Model => ("automation-model", "Model"),
+        Menu::Effort => ("automation-effort", "Reasoning effort"),
     };
     let state = &live(s).automations;
     let face = match menu {
@@ -143,6 +145,7 @@ pub(super) fn filters(s: &Workspace, k: &Kit, layers: &mut Vec<El>) -> El {
     let bar = row()
         .min_w(0.)
         .shrink()
+        .flex_wrap()
         .gap(6.)
         .center_y()
         .child(project(s, k, layers, false));
@@ -218,11 +221,15 @@ pub(super) fn filters(s: &Workspace, k: &Kit, layers: &mut Vec<El>) -> El {
 pub(super) fn fields(s: &Workspace, k: &Kit, layers: &mut Vec<El>, editor: &Editor) -> El {
     if editor.id.is_some() {
         let path = live(s).automations.project.as_deref().unwrap_or_default();
-        return crate::ui::caption(path, k)
-            .truncate()
-            .help_when_truncated(path)
-            .label("Project")
-            .a11y_value(path);
+        return super::editor::field(
+            "Project",
+            crate::ui::caption(project_name(path), k)
+                .truncate()
+                .help(path)
+                .label("Project")
+                .a11y_value(path),
+            k,
+        );
     }
     let body = row().w_full().gap(12.).child(super::editor::field(
         "Project",

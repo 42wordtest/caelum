@@ -93,6 +93,8 @@ pub enum Menu {
     Provider,
     Target,
     Policy,
+    Model,
+    Effort,
 }
 
 pub struct Editor {

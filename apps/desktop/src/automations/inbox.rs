@@ -114,6 +114,7 @@ fn result(run: &RunView, expanded: bool, compact: bool, k: &Kit) -> El {
         .child(title)
         .child(disclosure(run, expanded, k));
     if expanded {
+        let unread_id = (run.terminal && !run.read && !run.archived).then(|| run.id.clone());
         result = result.child(
             col()
                 .w_full()
@@ -129,9 +130,27 @@ fn result(run: &RunView, expanded: bool, compact: bool, k: &Kit) -> El {
                         .key(format!("automation-detail-{}", run.id))
                 }))
                 .child(
-                    ui::caption(format::run_context(run), k)
-                        .wrap_anywhere()
-                        .selectable(true),
+                    row()
+                        .w_full()
+                        .center_y()
+                        .flex_wrap()
+                        .gap(8.)
+                        .child(
+                            ui::caption(format::run_context(run), k)
+                                .wrap_anywhere()
+                                .selectable(true)
+                                .min_w(0.)
+                                .grow(1.),
+                        )
+                        .children(unread_id.map(|id| {
+                            controls::action(
+                                Button::new("Mark read").on_press(move |s: &mut Workspace| {
+                                    super::mark(s, &id, true, false);
+                                }),
+                                k,
+                            )
+                            .key(format!("automation-detail-read-{}", run.id))
+                        })),
                 ),
         );
     }
