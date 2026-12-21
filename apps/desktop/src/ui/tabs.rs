@@ -668,9 +668,8 @@ fn threads(s: &Workspace, k: &Kit, viewport: Option<f32>) -> El {
     });
     let labels = labels(l, selected, sizing.title, k);
     let slots: Vec<_> = labels.iter().map(|label| label.slot).collect();
-    // Rune paints the close control over this ground, including when hidden.
     let expanded = slots.iter().any(|slot| slot.expanded);
-    let ground = if expanded { k.c.layer_02 } else { k.c.bg_deep };
+    let group_kit = expanded.then(|| groups::strip_kit(k));
     let selected = selected.and_then(|i| slots.iter().position(|slot| slot.represents(i)));
     let titled = sizing
         .title
@@ -720,7 +719,6 @@ fn threads(s: &Workspace, k: &Kit, viewport: Option<f32>) -> El {
     let widths = Rc::new(layout.widths);
     let close_widths = widths.clone();
     let strip = TabStrip::new("thread-tabs-bar", TabOrientation::Horizontal)
-        .fill(ground)
         .label("Open threads")
         .tabs(items)
         .active(active.as_deref())
@@ -782,7 +780,7 @@ fn threads(s: &Workspace, k: &Kit, viewport: Option<f32>) -> El {
                 l.schedule();
             },
         )
-        .build(k)
+        .build(group_kit.as_ref().unwrap_or(k))
         .children(preview::view(s, k));
     row()
         .w_full()

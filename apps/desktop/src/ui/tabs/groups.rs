@@ -5,6 +5,17 @@ use std::collections::HashMap;
 
 const MIN_GROUP: usize = 2;
 
+pub(super) fn strip_kit(k: &rune_kit::Kit) -> rune_kit::Kit {
+    // Rune paints the strip background under every close/status mark. Let
+    // the individual tab surfaces show through when a group is expanded.
+    let mut strip = k.clone();
+    strip.c.bg_deep = rune::Color::TRANSPARENT;
+    // Both the tab and the mark paint these states, so composite them once.
+    strip.c.hover = rune_kit::over(k.c.hover, k.c.layer_02);
+    strip.c.pressed = rune_kit::over(k.c.pressed, k.c.layer_02);
+    strip
+}
+
 #[derive(Default)]
 pub(super) struct Groups {
     projects: HashMap<String, Project>,

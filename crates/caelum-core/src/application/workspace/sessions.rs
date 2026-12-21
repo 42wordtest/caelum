@@ -508,9 +508,23 @@ impl Workspace {
         )
     }
 
+    pub fn set_unread(&mut self, index: usize, unread: bool) {
+        let Some(session) = self.sessions.get_mut(index) else {
+            return;
+        };
+        if session.forgotten() || session.archived() {
+            return;
+        }
+        session.unread = unread;
+        if self.selected == Some(index) {
+            self.unread_hold = unread.then_some(index);
+        }
+    }
+
     pub fn acknowledge(&mut self) -> bool {
         if let Some(i) = self.selected {
-            if !self.window_background
+            if self.unread_hold != Some(i)
+                && !self.window_background
                 && !self.conversation_hidden
                 && self.sessions[i].loaded()
                 && !self.sessions[i].loading()
@@ -537,6 +551,7 @@ impl Workspace {
         if index >= self.sessions.len() || self.sessions[index].forgotten() {
             return;
         }
+        self.unread_hold = None;
         self.remote.saved.selected = None;
         if self.selected != Some(index) {
             self.refresh_bindings(index);

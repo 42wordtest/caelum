@@ -354,21 +354,22 @@ impl Tool {
                 .trim_matches('*')
                 .into()
         } else {
-            [
-                "command",
-                "cmd",
-                "description",
-                "path",
-                "filePath",
-                "file_path",
-                "pattern",
-                "query",
-            ]
-            .iter()
-            .find_map(|key| input[*key].as_str())
-            .map(str::to_owned)
-            .or_else(|| input.as_str().map(str::to_owned))
-            .unwrap_or_else(|| paths.join(", "))
+            tool_hint::invocation(&entry.name, &input)
+                .or_else(|| {
+                    [
+                        "description",
+                        "path",
+                        "filePath",
+                        "file_path",
+                        "pattern",
+                        "query",
+                    ]
+                    .iter()
+                    .find_map(|key| input[*key].as_str())
+                })
+                .map(str::to_owned)
+                .or_else(|| input.as_str().map(str::to_owned))
+                .unwrap_or_else(|| paths.join(", "))
         };
         let mut details = Vec::new();
         if let Some(cwd) = input["cwd"]
@@ -487,7 +488,7 @@ fn trim_tool_input(input: &mut Value, name: &str, patch: &str, summary: &str) {
                 {
                     return false;
                 }
-                !(matches!(key.as_str(), "command" | "cmd" | "description")
+                !(matches!(key.as_str(), "command" | "cmd" | "code" | "description")
                     && value.as_str() == Some(summary)
                     && (name == "Run" || summary.chars().count() <= 180))
             });

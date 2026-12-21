@@ -134,7 +134,10 @@ switches; archived sessions keep their recorded branch.
 current step or last outcome below the title. The bottom line shows the branch
 or PR alongside live activity such as **Reading…** or **Editing…**. After you
 switch away, **Draft** marks unsent text or attachments, and **2 queued** counts
-follow-ups. A dot marks unread replies. Hover over the session title for the
+follow-ups. A dot marks unread replies. To come back to a session later,
+right-click it and choose **Mark as unread**. Open it again to read it, or
+choose **Mark as read** to clear the reminder without switching sessions.
+Hover over the session title for the
 provider, model and full progress, or a PR number for its title and branch.
 
 For more specific labels, open **Settings → Providers**, choose the provider and

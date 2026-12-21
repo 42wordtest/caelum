@@ -33,6 +33,7 @@ fn open(s: &mut Workspace, anchor: Anchor, index: usize, place: Place) {
     let session = &live(s).app.sessions[index];
     let archived = session.archived();
     let pinned = session.pinned;
+    let unread = session.unread;
     let unbound = session.unbound && !live(s).split.is_visible(live(s).window_width.get());
     let title = session.display_title().to_owned();
     let owner = session.key();
@@ -40,18 +41,30 @@ fn open(s: &mut Workspace, anchor: Anchor, index: usize, place: Place) {
     let archive_disabled = crate::live::archive_disabled(live(s), index);
     let mut menu = Menu::new();
     if !archived {
-        menu = menu.item(
-            Item::new(
-                "pin",
-                if pinned {
-                    "Unpin session"
-                } else {
-                    "Pin session"
-                },
+        menu = menu
+            .item(
+                Item::new(
+                    "pin",
+                    if pinned {
+                        "Unpin session"
+                    } else {
+                        "Pin session"
+                    },
+                )
+                .key("pin-session")
+                .icon(&ui::PIN),
             )
-            .key("pin-session")
-            .icon(&ui::PIN),
-        );
+            .item(
+                Item::new(
+                    "read-state",
+                    if unread {
+                        "Mark as read"
+                    } else {
+                        "Mark as unread"
+                    },
+                )
+                .key("session-read-state"),
+            );
     }
     if id.is_some() {
         menu = menu
@@ -147,6 +160,7 @@ fn open(s: &mut Workspace, anchor: Anchor, index: usize, place: Place) {
             "pin" if !live(s).app.sessions[index].archived() => {
                 live_mut(s).app.toggle_pin(index);
             }
+            "read-state" => live_mut(s).app.set_unread(index, !unread),
             "copy" => tx.copy(title.clone()),
             "chatgpt" => {
                 if let Some(id) = runner {
