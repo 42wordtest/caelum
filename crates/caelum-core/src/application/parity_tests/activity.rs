@@ -150,6 +150,26 @@ fn provider_history_retains_output_agent_and_timing_when_available() {
 }
 
 #[test]
+fn manual_unread_survives_polling_until_the_session_is_reopened() {
+    let mut app = workspace();
+    app.set_unread(0, true);
+    app.set_unread(1, true);
+    app.set_unread(1, false);
+    assert!(!app.acknowledge());
+    assert!(app.snapshot().sessions[0].unread);
+    assert!(!app.sessions[1].unread);
+    assert_eq!(app.selected, Some(0));
+    app.select(1);
+    assert!(app.sessions[0].unread);
+    app.select(0);
+    assert!(app.acknowledge());
+    assert!(!app.sessions[0].unread);
+    app.set_unread(0, true);
+    app.select(0);
+    assert!(app.acknowledge());
+}
+
+#[test]
 fn unread_and_notifications_follow_visibility_and_do_not_replay_completed_activity() {
     let mut app = workspace();
     app.preferences.sound_volume = 0;
