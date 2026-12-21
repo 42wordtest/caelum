@@ -343,12 +343,22 @@ fn target_chip(l: &Live, draft: &Draft, k: &Kit) -> Option<El> {
         } else {
             name.to_owned()
         };
-        target_button(Kind::Project, &ui::FOLDER, &name, k)
+        target_button(Kind::Project, &ui::FOLDER, &name, k).expanded(
+            l.composer
+                .menu
+                .as_ref()
+                .is_some_and(|m| m.kind == Kind::Project),
+        )
     };
     if draft.launching(l) {
         let branch = draft.project(l).map(|_| {
             let name = targets::branch(l, draft).unwrap_or("Branch");
-            target_button(Kind::Branch, &ui::BRANCH, name, k)
+            target_button(Kind::Branch, &ui::BRANCH, name, k).expanded(
+                l.composer
+                    .menu
+                    .as_ref()
+                    .is_some_and(|m| m.kind == Kind::Branch),
+            )
         });
         return Some(
             row()

@@ -132,6 +132,7 @@ pub(super) fn pinned(s: &Workspace, k: &Kit, id: &str, c: &Checkout) -> Option<E
     };
     Some(
         ui::caption(process(p), k)
+            .px(8.)
             .truncate()
             .shrink()
             .min_w(0.0)

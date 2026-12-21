@@ -100,8 +100,13 @@ pub(super) fn timeline_row(
             let height = rune::memo::window_layout(&format!("{prefix}-transcript-{index}"))
                 .map_or(0., |r| r[3] - transcript_clearance(live) - 32.);
             let mut hints = row().w_full().flex_wrap().justify_center().gap(16.);
-            for hint in ["/ Commands", "@ Files", "# Pull requests"] {
-                hints = hints.child(ui::caption(hint, k));
+            let items: &[&str] = if session.unbound {
+                &["/ Commands"]
+            } else {
+                &["/ Commands", "@ Files", "# Pull requests"]
+            };
+            for hint in items {
+                hints = hints.child(ui::caption(*hint, k));
             }
             if session.scope.provider == caelum_core::application::Provider::OpenCode {
                 hints = hints.child(ui::caption("$ Skills", k));

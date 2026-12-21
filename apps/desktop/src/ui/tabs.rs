@@ -505,26 +505,6 @@ fn labels<'a>(
         .collect()
 }
 
-fn group_surface(slot: El, member: groups::Slot, k: &Kit) -> El {
-    let left = if member.header || member.first() && member.pinned {
-        k.radius.md
-    } else {
-        0.
-    };
-    let right = if member.last() { k.radius.md } else { 0. };
-    let fill = k.c.layer_02;
-    slot.fill(fill)
-        .corners([left, right, right, left])
-        .hover_radius(k.radius.md)
-        .children((!member.last()).then(|| {
-            rune::el()
-                .pin(None, Some(0.), Some(-layout::GAP), Some(0.))
-                .w(layout::GAP)
-                .fill(fill)
-                .a11y_hidden()
-        }))
-}
-
 fn item<'a>(
     s: &'a Workspace,
     k: &'a Kit,
@@ -548,9 +528,11 @@ fn item<'a>(
             .closable(false)
             .status(label.status)
             .decorate(move |mut slot, _| {
-                if expanded {
-                    slot = group_surface(slot, label.slot, k).help(label.text);
-                }
+                slot = if expanded {
+                    groups::surface(slot, label.slot, k).help(label.text)
+                } else {
+                    slot.help(format!("{} · {count} tabs", label.text))
+                };
                 crate::context::project_tab(slot, path, format!("t-project-{path}"))
                     .w(width)
                     .offset(shift, 0.)
@@ -588,7 +570,9 @@ fn item<'a>(
             slot = crate::context::project_tab(slot, path, format!("t-{}", label.tab.id()));
         }
         if label.slot.expanded {
-            slot = group_surface(slot, label.slot, k).label(label.title);
+            slot = groups::surface(slot, label.slot, k)
+                .hover_group()
+                .label(label.title);
             // Rune reserves a leading avatar even when empty. Let the label use
             // that space and keep the native close/status target at the end.
             if !editing {
@@ -610,6 +594,7 @@ fn item<'a>(
                                 } else {
                                     k.c.text_muted
                                 })
+                                .group_color(k.c.text_base)
                                 .truncate()
                                 .min_w(0.)
                                 .shrink()
