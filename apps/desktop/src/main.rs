@@ -457,7 +457,11 @@ fn window(s: &Workspace, cx: &mut Cx<Workspace>, k: Kit, glass: bool) -> El {
         .live
         .as_ref()
         .is_some_and(|l| theme::flat(&l.app.preferences, k.dark));
-    let pane_border = if vercel {
+    let pane_border = if vercel
+        && s.live
+            .as_ref()
+            .is_none_or(|l| l.app.preferences.contrast == 0)
+    {
         k.alpha(k.c.text_base, 0.12)
     } else {
         k.c.border_base
