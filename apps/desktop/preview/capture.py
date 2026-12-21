@@ -176,6 +176,7 @@ interactions = {
         {"t": 0.9, "type": "move", "x": 0, "y": 0},
     ]),
     "session-feed-hover": ("session-feed", [{"t": 0.7, "type": "move", "key": "live-session-4"}]),
+    "session-feed-preview": ("session-feed-details", [{"t": 0.2, "type": "move", "key": "session-title-3"}]),
     "session-feed-child-hover": ("session-feed-child", [{"t": 0.2, "type": "move", "key": "session-child-6"}]),
     "session-feed-search": ("session-feed", [
         {"t": 0.2, "key": "search-sessions"},
@@ -642,7 +643,7 @@ EXPECTATIONS = {
         ),
     ),
     "session-feed-details": Expect(
-        texts=("2 queued", "Draft", "fix/editor-focus", "Checking mobile navigation", "Reading…"),
+        texts=("2 queued", "Draft", "Keyboard focus stays in the editor when switching tabs.", "Checking mobile navigation", "Reading…"),
     ),
     "session-feed-search": Expect(
         (("listitem", "Keep keyboard focus in the editor"),),
