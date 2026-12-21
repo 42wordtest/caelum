@@ -129,13 +129,14 @@ fn tracking_records_codex_antigravity_and_boat_native_turns() {
             "ses-1",
             Some("gemini-pro"),
             "antigravity/turnCompleted",
-            &json!({"_created": 1_700_000_012_500_u64, "turnId": "ag-1"}),
+            &json!({"_created": 1_700_000_012_500_u64, "turnId": "ag-1", "stopReason":"end_turn"}),
             &conv,
         )
         .unwrap();
     assert_eq!(boat_record.provider, StatsProvider::Boat);
     assert_eq!(boat_record.session, "native:antigravity:ses-1");
     assert_eq!(boat_record.duration, 2500);
+    assert_eq!(boat_record.outcome, Some("success"));
     assert!(boat_record.estimated);
 }
 
@@ -176,6 +177,12 @@ fn local_steps_survive_reopen_and_legacy_turns_keep_their_baseline() {
     let path = dir.path().join("usage.sqlite3");
     let db = open(&path).unwrap();
     record.insert(&db).unwrap();
+    let outcome: String = db
+        .query_row("SELECT outcome FROM turns", [], |r| r.get(0))
+        .unwrap();
+    assert_eq!(outcome, "success");
+    db.execute("ALTER TABLE turns DROP COLUMN outcome", [])
+        .unwrap();
     let (stats, _) = query::read(&db, &Default::default(), false).unwrap();
     assert_eq!((stats.prompts, stats.steps, stats.unpriced), (1, 2, 1));
     assert_eq!(stats.models[0].model.id, "custom-model");
@@ -186,6 +193,10 @@ fn local_steps_survive_reopen_and_legacy_turns_keep_their_baseline() {
     drop(db);
     let db = open(&path).unwrap();
     let (legacy, _) = query::read(&db, &Default::default(), false).unwrap();
+    let outcome: Option<String> = db
+        .query_row("SELECT outcome FROM turns", [], |r| r.get(0))
+        .unwrap();
+    assert_eq!(outcome, None);
     assert_eq!(
         (legacy.prompts, legacy.steps, legacy.tokens.input),
         (1, 1, 30.)
@@ -219,6 +230,7 @@ fn store_persists_deduplicates_filters_and_merges_opencode_history() {
             ..Default::default()
         },
         estimated: false,
+        outcome: None,
     };
     store.record(codex_row.clone());
     // Duplicate primary key must be ignored.
@@ -242,6 +254,7 @@ fn store_persists_deduplicates_filters_and_merges_opencode_history() {
             ..Default::default()
         },
         estimated: false,
+        outcome: None,
     });
     // Invalid record increments dropped count.
     store.record(Record {
@@ -255,6 +268,7 @@ fn store_persists_deduplicates_filters_and_merges_opencode_history() {
         steps: 1,
         meter: Meter::default(),
         estimated: true,
+        outcome: None,
     });
 
     let (all, projects) = store.stats(None, &OpenCodeStatsFilter::default()).unwrap();
@@ -373,6 +387,7 @@ fn session_spend_is_scoped_deduplicated_and_restored_across_models() {
         duration: 1,
         steps: 1,
         estimated: false,
+        outcome: None,
         meter: Meter {
             input: 1000,
             cost: Some(0.),
@@ -441,6 +456,7 @@ fn spend_migration_never_labels_legacy_estimates_as_reported() {
         duration: 1,
         steps: 1,
         estimated: false,
+        outcome: None,
         meter: Meter {
             cost: Some(0.03),
             ..Default::default()
