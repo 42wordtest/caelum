@@ -198,11 +198,25 @@ fn font_fields(s: &Workspace, preferences: &Preferences, k: &Kit) -> El {
         .key("apply-fonts");
     row()
         .w_full()
-        .gap(6.0)
-        .center_y()
-        .child(ui_font.grow(1.0).min_w(0.0))
-        .child(code_font.grow(1.0).min_w(0.0))
-        .child(apply)
+        .gap(8.0)
+        .items_end()
+        .child(
+            col()
+                .grow(1.0)
+                .min_w(0.0)
+                .gap(4.0)
+                .child(ui::caption("Interface", k))
+                .child(ui_font),
+        )
+        .child(
+            col()
+                .grow(1.0)
+                .min_w(0.0)
+                .gap(4.0)
+                .child(ui::caption("Code", k))
+                .child(code_font),
+        )
+        .child(apply.self_end())
 }
 
 fn import_appearance(s: &mut Workspace, tx: &mut rune::Tx) {
@@ -540,7 +554,7 @@ pub(crate) fn appearance_settings(s: &Workspace, k: &Kit, layers: &mut Vec<El>) 
         .child(ui::divider(k))
         .child(switch_row(
             "Peaceful mode",
-            "Hide tool calls and reasoning in conversations.",
+            "",
             "peaceful-mode-switch",
             preferences.peaceful_mode,
             |p| p.peaceful_mode = !p.peaceful_mode,
@@ -549,7 +563,7 @@ pub(crate) fn appearance_settings(s: &Workspace, k: &Kit, layers: &mut Vec<El>) 
         .child(ui::divider(k))
         .child(switch_row(
             "Dim inactive split pane",
-            "Fade the unfocused pane while working in split view.",
+            "",
             "dim-inactive-split-switch",
             preferences.dim_inactive_split,
             |p| p.dim_inactive_split = !p.dim_inactive_split,

@@ -496,6 +496,13 @@ const SEARCH_ENTRIES: &[SearchEntry] = &[
     },
     SearchEntry {
         page: Page::About,
+        title: "Workspace recovery",
+        terms: "about workspace recovery backup restore snapshot export import json",
+        target: Target::Row("workspace-recovery"),
+        available: None,
+    },
+    SearchEntry {
+        page: Page::About,
         title: "Check for updates",
         terms: "about updates check download release",
         target: Target::control("check-updates"),
