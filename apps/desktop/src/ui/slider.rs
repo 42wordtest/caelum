@@ -97,7 +97,7 @@ fn slider_controls(
                 .map_or("Default", |s| s.label),
         )
         .cursor(Cursor::Pointer)
-        .children(orbit.map(|style| style.sky(track_width, k)))
+        .children(orbit.map(|style| style.sky(track_width, progress, k)))
         .child(track_part(inset, usable, rail_height).fill(k.c.border_base))
         .child(match orbit {
             Some(style) => style.fill(active, usable),

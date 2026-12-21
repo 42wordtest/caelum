@@ -399,14 +399,14 @@ pub(super) fn view(
         child,
         owner,
         pull_request,
-        summary: summary.map(|text| {
-            ui::caption(ui::tabs::title_line(text), k)
+        summary: summary.map(|text| super::row::Summary {
+            index,
+            running,
+            line: ui::caption(ui::tabs::title_line(text), k)
                 .key(format!("session-focus-{index}"))
                 .role("status")
                 .label(text)
-                .truncate()
-                .help_when_truncated(text)
-                .help_side(rune::Side::Right)
+                .truncate(),
         }),
         status: badge.filter(|_| history.is_none() || pending || waiting),
         detail: history.as_deref().unwrap_or(detail),
@@ -420,6 +420,7 @@ pub(super) fn view(
     .description(description)
     .key(format!("live-session-{index}"))
     .on_press(move |s: &mut Workspace| {
+        super::live_mut(s).feed.navigation.preview = None;
         super::select(s, index);
     });
     crate::context::session(
@@ -427,6 +428,63 @@ pub(super) fn view(
         index,
         crate::commands::rename::Place::Row,
     )
+}
+
+pub(in crate::live) fn preview(s: &Workspace, k: &Kit) -> Option<El> {
+    let l = live(s);
+    let index = l.feed.navigation.preview?;
+    let session = l.app.sessions.get(index)?;
+    let title = ui::tabs::title_line(&session.title);
+    let progress = session.focus_progress()?;
+    let next = session.focus_next().map(|text| format!("Next: {text}"));
+    let location = crate::checkouts::session_context(l, session);
+    let provider = super::row::provider_help(
+        session.scope.provider.name(),
+        session.options.model.as_deref(),
+    );
+    let body = rune::col()
+        .key("sidebar-session-preview")
+        .role("tooltip")
+        .label(title)
+        .w(292.)
+        .px(12.)
+        .py(10.)
+        .gap(6.)
+        .child(
+            rune::text(title)
+                .font(k.ty.body_medium)
+                .color(k.c.text_base)
+                .wrap_anywhere()
+                .max_lines(3),
+        )
+        .child(
+            rune::text(progress)
+                .font(k.ty.small)
+                .color(k.c.text_base)
+                .wrap_anywhere()
+                .max_lines(6),
+        )
+        .children(next.map(|line| ui::caption(line, k).wrap_anywhere().max_lines(3)))
+        .child(ui::divider(k))
+        .child(
+            rune::col()
+                .w_full()
+                .gap(2.)
+                .child(ui::caption(location, k).wrap_anywhere().max_lines(4))
+                .child(ui::caption(provider, k).wrap_anywhere().max_lines(2)),
+        );
+    Some(rune_kit::popover::anchored(
+        k,
+        k.elevate(
+            body.radius(k.radius.lg)
+                .fill(k.c.surface_float)
+                .border(1., k.c.border_base),
+            &k.elevation.md,
+        ),
+        &format!("live-session-{index}"),
+        rune_kit::Placement::Right,
+        ui::POPUP_OFFSET,
+    ))
 }
 
 fn pr_number(number: u64, ink: rune::Color, k: &Kit) -> El {

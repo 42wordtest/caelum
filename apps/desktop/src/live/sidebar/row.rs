@@ -25,6 +25,24 @@ pub(super) struct Child {
     pub adjacent: bool,
 }
 
+pub(super) struct Summary {
+    pub index: usize,
+    pub running: bool,
+    pub line: El,
+}
+
+fn preview_trigger(label: El, index: usize) -> El {
+    use std::time::Duration;
+    label
+        .hover_delays(Duration::from_millis(500), Duration::ZERO)
+        .on_hover_change(move |s: &mut crate::Workspace, inside, _| {
+            let preview = &mut super::live_mut(s).feed.navigation.preview;
+            if inside || *preview == Some(index) {
+                *preview = inside.then_some(index);
+            }
+        })
+}
+
 pub(super) struct Card<'a> {
     pub grouped: bool,
     pub unread: bool,
@@ -32,7 +50,7 @@ pub(super) struct Card<'a> {
     pub child: Option<Child>,
     pub owner: Option<&'a str>,
     pub pull_request: Option<El>,
-    pub summary: Option<El>,
+    pub summary: Option<Summary>,
     pub status: Option<(&'a str, &'a str, Color, Option<String>)>,
     pub detail: &'a str,
     pub machine: Option<&'a str>,
@@ -122,29 +140,42 @@ impl Card<'_> {
                     .a11y_hidden(),
             );
         }
-        let heading = heading.child(
-            text(title)
-                .font(rune::TextStyle {
-                    weight: if selected || self.unread {
-                        600.0
-                    } else {
-                        k.ty.ui_medium.weight
-                    },
-                    ..crate::theme::row_title(k)
-                })
-                .color(k.c.text_base)
-                .truncate()
+        let label = text(title)
+            .font(rune::TextStyle {
+                weight: if selected || self.unread {
+                    600.0
+                } else {
+                    k.ty.ui_medium.weight
+                },
+                ..crate::theme::row_title(k)
+            })
+            .color(k.c.text_base)
+            .truncate()
+            .min_w(0.0)
+            .grow(1.0);
+        let heading = heading.child(if let Some(summary) = &self.summary {
+            let index = summary.index;
+            preview_trigger(label.key(format!("session-title-{index}")), index)
+        } else {
+            label
                 .help(format!("{title}\n{}", self.indicator_help))
                 .help_side(Side::Right)
-                .min_w(0.0)
-                .grow(1.0),
-        );
+        });
+        let settled = self.summary.as_ref().is_some_and(|s| !s.running)
+            && !selected
+            && self.owner.is_none()
+            && self.child.is_none()
+            && self.status.is_none();
         let content = if compact {
             heading.h(32.).child(trailing(self.age, self.actions, k))
         } else {
-            // Give the summary the title's full width. The last line owns the
-            // timestamp and actions, even when there's no checkout metadata.
-            let extra_line = has_metadata && self.summary.is_some();
+            let metadata = has_metadata && !settled;
+            let extra_line = metadata && self.summary.is_some();
+            let heading = if settled {
+                heading.child(trailing(self.age, self.actions.take(), k))
+            } else {
+                heading
+            };
             let summary = self.summary.take().map(|summary| {
                 row()
                     .w_full()
@@ -152,8 +183,15 @@ impl Card<'_> {
                     .pl(title_inset)
                     .gap(4.)
                     .center_y()
-                    .child(summary.min_w(0.).grow(1.))
-                    .children((!has_metadata).then(|| trailing(self.age, self.actions.take(), k)))
+                    .child(preview_trigger(
+                        summary.line.min_w(0.).grow(1.),
+                        summary.index,
+                    ))
+                    .children(if settled {
+                        self.pull_request.take()
+                    } else {
+                        (!metadata).then(|| trailing(self.age, self.actions.take(), k))
+                    })
             });
             col()
                 .w_full()
@@ -162,7 +200,7 @@ impl Card<'_> {
                 .gap(if extra_line { 1. } else { 2. })
                 .child(heading)
                 .children(summary)
-                .children(has_metadata.then(|| self.metadata(k)))
+                .children(metadata.then(|| self.metadata(k)))
         };
         let hover =
             k.c.hover

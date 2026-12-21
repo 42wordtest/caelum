@@ -1,4 +1,4 @@
-use super::{Position, Stop, TRACK_HEIGHT, slider_controls};
+use super::{Position, Stop, TRACK_HEIGHT, slider_controls, track_part};
 use crate::{Workspace, theme::palette_ink};
 use rune::{Color, El, Icon, Shape, canvas, col, el, icon, row};
 use rune_kit::Kit;
@@ -71,41 +71,72 @@ impl Orbit {
     }
 
     pub(super) fn star(&self, center: f32, t: f32, lit: bool, k: &Kit) -> El {
-        let color = self.color_at(t);
+        if !lit {
+            return track_part(center - 2., 4., 4.).fill(k.c.border_strong);
+        }
         icon(&STAR, 12.)
             .absolute(center - 6., TRACK_HEIGHT / 2. - 6.)
-            .color(if lit {
-                color
-            } else {
-                k.c.border_strong.mix(color, 0.24)
-            })
+            .color(self.color_at(t))
             .a11y_hidden()
     }
 
-    pub(super) fn sky(&self, width: f32, k: &Kit) -> El {
-        // Fixed points above and below the track, independent of selection and redraws.
-        let heights = [
-            4., 20., 18., 22., 3., 19., 3., 22., 4., 1., 20., 4., 19., 22., 3.,
+    pub(super) fn sky(&self, width: f32, progress: f32, k: &Kit) -> El {
+        // Keep two specks by Low, then reveal denser clusters along the filled rail.
+        let points = [
+            (0.01, 3.),
+            (0.06, 21.),
+            (0.19, 18.),
+            (0.23, 2.),
+            (0.31, 21.),
+            (0.38, 3.),
+            (0.44, 19.),
+            (0.53, 2.),
+            (0.61, 5.),
+            (0.65, 20.),
+            (0.71, 1.),
+            (0.78, 21.),
+            (0.83, 4.),
+            (0.88, 18.),
+            (0.92, 22.),
+            (0.98, 3.),
         ];
+        let usable = width - TRACK_HEIGHT;
         let mut sky = Shape::new();
-        for (i, y) in heights.into_iter().enumerate() {
-            let t = (i + 1) as f32 / (heights.len() + 1) as f32;
-            let x = (width * t).round();
+        for (t, y) in points {
+            if t > progress.max(0.06) {
+                break;
+            }
+            let x = (TRACK_HEIGHT / 2. + usable * t).round();
             sky = sky.rounded_rect([x, y, 1.5, 1.5], 0.75, k.alpha(self.color_at(t), 0.55));
         }
         canvas(sky)
             .absolute(0., 0.)
             .size(width, TRACK_HEIGHT)
             .radial_gradient(
-                [0.5, 0.5],
-                [width / 2., TRACK_HEIGHT / 2.],
-                [(0., k.alpha(self.ramp[1], 0.18)), (1., Color::TRANSPARENT)],
+                [(TRACK_HEIGHT + usable * progress) / (2. * width), 0.5],
+                [(TRACK_HEIGHT + usable * progress) / 2., TRACK_HEIGHT / 2.],
+                [
+                    (0., k.alpha(self.ramp[1], 0.18 * progress)),
+                    (1., Color::TRANSPARENT),
+                ],
             )
-            .children([(0.17, 1.), (0.57, 17.), (0.82, 0.)].map(|(t, y)| {
-                icon(&STAR, 5.)
-                    .absolute(width * t, y)
-                    .color(k.alpha(self.color_at(t), 0.8))
-            }))
+            .children(
+                [
+                    (0.14, 1.),
+                    (0.35, 17.),
+                    (0.57, 17.),
+                    (0.69, 4.),
+                    (0.8, 0.),
+                    (0.94, 2.),
+                ]
+                .into_iter()
+                .filter(|(t, _)| *t <= progress)
+                .map(|(t, y)| {
+                    icon(&STAR, 5.)
+                        .absolute(TRACK_HEIGHT / 2. + usable * t - 2.5, y)
+                        .color(k.alpha(self.color_at(t), 0.8))
+                }),
+            )
             .a11y_hidden()
     }
 }
