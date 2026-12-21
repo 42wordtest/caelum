@@ -627,6 +627,29 @@ token per four visible message bytes. Costs use reported USD when available,
 otherwise a known model’s standard API rates; they are not subscription charges.
 Unpriced turns are marked and excluded from cost totals.
 
+### Optional Resonance export
+
+To send new, measured turns from the desktop, create `~/.caelum/resonance.json`
+with a map of project paths to registered aliases and restart Caelum:
+
+```json
+{"/Users/example/Projects/demo": "demo"}
+```
+
+The primary Git checkout also covers linked worktrees. An exact entry takes
+precedence; set it to `""` to exclude a worktree. Aliases are 1–64 lowercase
+letters, digits, underscores or hyphens, starting with a letter or digit.
+Store `client-id:client-secret` as a generic password for `ingest.caelurium.dev`,
+account `caelum`, in macOS Keychain or the unlocked Linux Secret Service
+(`service` and `account` attributes). Remove the file and restart to disable.
+
+For each newly stored turn with a known outcome and reported usage, Caelum
+sends a `model` span to `https://ingest.caelurium.dev/v1/traces`: alias, hashed
+identifiers, timing, outcome, token totals and fully reported USD cost when
+available. Paths, model names, prompts, replies and estimated usage stay local.
+The background worker retries once. Pending exports are best-effort and may
+be lost on shutdown or when the 64-turn queue fills. History is not backfilled.
+
 ## Files, changes, Terminal and worktrees
 
 Press **Control + backtick** or choose **… → Open Terminal** to focus a shell in
