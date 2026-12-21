@@ -174,16 +174,20 @@ pub(crate) fn displayed_project(l: &Live) -> Option<&str> {
 /// Boat runners use the base VM's terminal. Personal machines use the open
 /// provider's verified transport, including on an OpenCode-only host.
 pub(crate) fn displayed_checkout(l: &Live) -> Option<String> {
-    use caelum_core::remote::native::{checkout_id, lane, project_key};
+    use caelum_core::remote::native::project_key;
     if l.panels.screen == Screen::Remote {
         return l.app.remote.saved.selected.as_deref().map(project_key);
     }
-    let project = displayed_project(l)?;
-    Some(match checkout_id(project) {
+    Some(terminal_checkout(l, displayed_project(l)?))
+}
+
+pub(crate) fn terminal_checkout(l: &Live, project: &str) -> String {
+    use caelum_core::remote::native::{checkout_id, lane, project_key};
+    match checkout_id(project) {
         Some(id) if l.app.personal_checkout(id) => project_key(lane(project).unwrap_or(id)),
         Some(id) => project_key(id),
         None => project.to_owned(),
-    })
+    }
 }
 
 pub fn select_project(s: &mut Workspace, path: &str) {

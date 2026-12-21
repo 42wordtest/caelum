@@ -322,7 +322,7 @@ pub(super) fn changes(s: &Workspace, k: &Kit) -> El {
     {
         if multi {
             content = content.child(
-                ui::caption(format!("{p} · {f}"), k)
+                ui::caption(format!("{} · {f}", live(s).app.checkout_directory(p)), k)
                     .truncate_middle()
                     .px(12.),
             );
@@ -333,7 +333,16 @@ pub(super) fn changes(s: &Workspace, k: &Kit) -> El {
             .checkouts
             .get(p)
             .is_some_and(|c| c.diffs.contains_key(f));
-        content = content.child(if ready {
+        let task = Task::Diff {
+            project: p.clone(),
+            path: f.clone(),
+        };
+        content = content.child(if let Some(error) = live(s).app.services.error(&task) {
+            ui::caption(error, k)
+                .color(k.c.danger.fg)
+                .wrap()
+                .padding(12.)
+        } else if ready {
             diff_view(s, k, false)
         } else {
             ui::skeleton("Loading patch", 5, k).padding(12.0)
@@ -357,7 +366,9 @@ fn repository(s: &Workspace, k: &Kit, project: &str, multi: bool, writable: bool
         project: project.into(),
     };
     let busy = live(s).app.services.busy(&task);
-    let name = std::path::Path::new(project)
+    let error = live(s).app.services.error(&task);
+    let directory = live(s).app.checkout_directory(project);
+    let name = std::path::Path::new(directory.as_ref())
         .file_name()
         .and_then(|s| s.to_str())
         .unwrap_or(project);
@@ -368,6 +379,10 @@ fn repository(s: &Workspace, k: &Kit, project: &str, multi: bool, writable: bool
         .get(project)
         .and_then(|c| c.git.as_ref());
     let branch_text = git.map(|g| g.branch.as_deref().unwrap_or("Detached / non-repository"));
+    let review = git
+        .filter(|_| multi)
+        .and_then(|g| g.branch.as_deref())
+        .and_then(|branch| live(s).app.services.branch_pull_request(project, branch));
     let file_count = git.map(|g| {
         format!(
             "{} {}",
@@ -393,8 +408,8 @@ fn repository(s: &Workspace, k: &Kit, project: &str, multi: bool, writable: bool
             .gap(6.0)
             .child(rune::icon(&ui::BRANCH, 14.0).color(k.c.icon_muted))
             .child(
-                text(name)
-                    .help(project)
+                text(name.to_owned())
+                    .help(directory.to_string())
                     .font(k.ty.ui_medium)
                     .color(k.c.text_base)
                     .truncate(),
@@ -414,6 +429,17 @@ fn repository(s: &Workspace, k: &Kit, project: &str, multi: bool, writable: bool
             } else {
                 file_count.map(|count| ui::caption(count, k))
             })
+            .children(review.map(|pr| {
+                let path = project.to_owned();
+                let url = pr.url.clone();
+                quiet_button(&ui::PULL_REQUEST, "Review pull request")
+                    .on_press(move |s: &mut Workspace| {
+                        super::open_review(s, path.clone(), url.clone())
+                    })
+                    .build(k)
+                    .key(format!("{prefix}review"))
+                    .help(format!("{directory} · #{} {}", pr.number, pr.title))
+            }))
             .children(writable.then(|| {
                 let path = project.to_owned();
                 quiet_button(&ui::TERMINAL, "Open repository terminal")
@@ -422,7 +448,7 @@ fn repository(s: &Workspace, k: &Kit, project: &str, multi: bool, writable: bool
                     })
                     .build(k)
                     .key(format!("{prefix}publish-terminal"))
-                    .help(format!("Commit, push or open a PR in {project}"))
+                    .help(format!("Commit, push or open a PR in {directory}"))
             }))
             .child(
                 quiet_button(&ui::REFRESH, "Refresh changes")
@@ -432,6 +458,9 @@ fn repository(s: &Workspace, k: &Kit, project: &str, multi: bool, writable: bool
                     .key(format!("{prefix}refresh-changes")),
             ),
     );
+    if let Some(error) = error {
+        return content.child(ui::caption(error, k).color(k.c.danger.fg).wrap().px(12.));
+    }
     if let Some(git) = git {
         let mut files = col().w_full().px(8.0).gap(2.0);
         for change in &git.changes {

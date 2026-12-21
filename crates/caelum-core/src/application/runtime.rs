@@ -563,7 +563,8 @@ impl ProviderRuntime {
                     .map_err(|e| e.to_string())?;
                 return self.history_page(key, None).map(Reply::History);
             }
-            Command::RunOpenCodeCommand(key, prompt, options) => {
+            Command::RunOpenCodeCommand(key, prompt, options, projects) => {
+                self.project_context(key, projects.as_deref())?;
                 self.run_opencode_command(key, prompt, options)
             }
             Command::Send(key, prompt, options, skills, message_id, projects) => {

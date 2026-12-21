@@ -50,6 +50,29 @@ impl ProviderRuntime {
         }
     }
 
+    pub(super) fn project_context(
+        &self,
+        key: &SessionKey,
+        projects: Option<&[crate::application::Binding]>,
+    ) -> Result<Option<String>, String> {
+        let Some(projects) = projects.filter(|_| key.scope.provider != Provider::Codex) else {
+            return Ok(None);
+        };
+        key.scope.provider.validate_access(projects)?;
+        let group = crate::application::ProjectGroup {
+            worktree: key.scope.project.clone(),
+            projects: projects.to_vec(),
+        };
+        group.verify_git(self.vm.as_deref())?;
+        let context = group.provider_context();
+        if key.scope.provider == Provider::OpenCode {
+            self.opencode
+                .project_instructions(&key.scope.project, &key.id, &context)
+                .map_err(|e| e.to_string())?;
+        }
+        Ok(Some(context))
+    }
+
     pub(super) fn send_prompt(
         &self,
         key: &SessionKey,
@@ -59,9 +82,7 @@ impl ProviderRuntime {
         message_id: Option<&str>,
         projects: Option<&[crate::application::Binding]>,
     ) -> Result<Reply, String> {
-        if projects.is_some() && (self.vm.is_some() || key.scope.provider != Provider::Codex) {
-            return Err("Multiple projects require local Codex".into());
-        }
+        let context = self.project_context(key, projects)?;
         let excerpt = crate::application::split_context(prompt).0;
         let mut checkpoint = self
             .vm
@@ -101,13 +122,16 @@ impl ProviderRuntime {
             }
             Provider::Antigravity => self
                 .antigravity
-                .send_prompt_with_options(
+                .send_project_prompt(
                     &key.scope.project,
                     &key.id,
                     prompt,
-                    options.model.as_deref(),
-                    options.effort.as_deref(),
-                    options.agent.as_deref(),
+                    (
+                        options.model.as_deref(),
+                        options.effort.as_deref(),
+                        options.agent.as_deref(),
+                    ),
+                    context.as_deref(),
                 )
                 .map_err(|e| e.to_string()),
         };

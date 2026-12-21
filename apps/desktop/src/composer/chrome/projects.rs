@@ -3,9 +3,9 @@ use caelum_core::application::{Access, Binding, ProjectGroup};
 
 pub(super) fn supported(l: &Live, owner: &Draft) -> bool {
     matches!(owner, Draft::Session(_))
-        && owner.provider(l) == Provider::Codex
-        && owner.project(l).is_some()
-        && owner.checkout(l).is_none()
+        && owner
+            .project(l)
+            .is_some_and(|p| l.app.project_machine(p).is_ok())
 }
 
 pub(super) fn bindings<'a>(l: &'a Live, owner: &Draft) -> &'a [Binding] {
@@ -32,6 +32,8 @@ pub(super) fn items(s: &Workspace, owner: &Draft, query: &str) -> Vec<Item> {
     };
     let session = &l.app.sessions[index];
     let primary = &session.scope.project;
+    let machine = l.app.project_machine(primary).unwrap();
+    let provider = session.scope.provider;
     let current = bindings(l, owner);
     let mut items = Vec::new();
     let idle = session.can_send() && session.queue.is_empty() && session.inbox.items.is_empty();
@@ -46,7 +48,7 @@ pub(super) fn items(s: &Workspace, owner: &Draft, query: &str) -> Vec<Item> {
                     "Primary · {}",
                     crate::checkouts::checkout_label(&l.app, primary)
                 ),
-                primary,
+                l.app.checkout_directory(primary).into_owned(),
                 |_, _| {},
             )
             .current(true)
@@ -54,14 +56,43 @@ pub(super) fn items(s: &Workspace, owner: &Draft, query: &str) -> Vec<Item> {
         );
     }
     for (name, group) in &l.app.preferences.project_groups {
-        if group.worktree != *primary && (!owner.launching(l) || !current.is_empty()) {
-            continue;
-        }
-        let group = group.clone();
-        let detail = format!("{} +{}", group.worktree, group.projects.len());
+        let resolved = l
+            .app
+            .resolve_group(group, machine.as_deref(), provider)
+            .and_then(|g| {
+                if g.worktree != *primary
+                    && (!owner.launching(l)
+                        || !current.is_empty()
+                        || l.app
+                            .native_checkout(primary)
+                            .is_some_and(|c| c.ssh_machine_id().is_none()))
+                {
+                    return Err(format!(
+                        "Select primary {}",
+                        l.app.checkout_directory(&g.worktree)
+                    ));
+                }
+                provider.validate_access(&g.projects)?;
+                Ok(g)
+            });
+        let detail = match &resolved {
+            Ok(g) => format!(
+                "{} +{}",
+                l.app.checkout_directory(&g.worktree),
+                g.projects.len()
+            ),
+            Err(e) => e.clone(),
+        };
         items.push(
             Item::new(format!("load-group-{name}"), name, detail, move |s, _| {
                 let l = live_mut(s);
+                let group = match &resolved {
+                    Ok(g) => g,
+                    Err(reason) => {
+                        l.app.sessions[index].error = Some(reason.clone());
+                        return;
+                    }
+                };
                 let mut scope = l.app.sessions[index].scope.clone();
                 scope.project.clone_from(&group.worktree);
                 if let Err(e) = l.app.validate_projects(&scope, &group.projects) {
@@ -69,6 +100,7 @@ pub(super) fn items(s: &Workspace, owner: &Draft, query: &str) -> Vec<Item> {
                     return;
                 }
                 if l.app.sessions[index].scope != scope {
+                    l.app.enable_personal_lane(&scope);
                     l.retarget_draft(index, &scope.project);
                     if l.app.sessions[index].scope != scope {
                         return;
@@ -106,7 +138,7 @@ pub(super) fn items(s: &Workspace, owner: &Draft, query: &str) -> Vec<Item> {
             Item::new(
                 "save-group",
                 format!("{verb} group “{query}”"),
-                primary,
+                l.app.checkout_directory(primary).into_owned(),
                 move |s, _| {
                     let app = &mut live_mut(s).app;
                     if let Err(e) = app.save_project_group(&name, group.clone()) {
@@ -120,25 +152,44 @@ pub(super) fn items(s: &Workspace, owner: &Draft, query: &str) -> Vec<Item> {
         let path = &binding.worktree;
         let access = match binding.access {
             Access::Read => "read only",
+            Access::Write if provider != Provider::Codex => "provider permissions",
             Access::Write => "read & write",
         };
         let name = crate::checkouts::checkout_label(&l.app, path);
         items.push(
-            checkout_item(path, format!("{name} · {access}"))
+            checkout_item(l, path, format!("{name} · {access}"))
                 .current(true)
                 .enabled(idle),
         );
     }
-    for project in &l.app.projects {
-        let path = &project.path;
-        if path == primary
-            || current.iter().any(|b| b.worktree == *path)
-            || l.app.native_checkout(path).is_some()
-            || !l.app.checkout_available(path)
-        {
-            continue;
+    if let Some(host) = machine {
+        for (id, checkout) in &l.app.remote.saved.checkouts {
+            let path = caelum_core::application::Workspace::member_scope(id, provider).project;
+            if l.app.project_machine(&path).ok().flatten().as_ref() != Some(&host)
+                || !l.app.can_open_vm_session(id)
+                || (provider == Provider::OpenCode
+                    && checkout.ssh_machine_id().is_none()
+                    && !checkout.opencode_runner)
+            {
+                continue;
+            }
+            if path != *primary && !current.iter().any(|p| p.worktree == path) {
+                let name = crate::checkouts::checkout_label(&l.app, &path);
+                items.push(checkout_item(l, &path, format!("Add {name}…")).enabled(idle));
+            }
         }
-        items.push(checkout_item(path, format!("Add {}…", project.name)).enabled(idle));
+    } else {
+        for project in &l.app.projects {
+            let path = &project.path;
+            if path == primary
+                || current.iter().any(|b| b.worktree == *path)
+                || l.app.native_checkout(path).is_some()
+                || !l.app.checkout_available(path)
+            {
+                continue;
+            }
+            items.push(checkout_item(l, path, format!("Add {}…", project.name)).enabled(idle));
+        }
     }
     if owner.launching(l) && current.is_empty() {
         let mut primary_choices = targets::projects(s, owner);
@@ -148,14 +199,19 @@ pub(super) fn items(s: &Workspace, owner: &Draft, query: &str) -> Vec<Item> {
     items
 }
 
-fn checkout_item(path: &str, label: String) -> Item {
+fn checkout_item(l: &Live, path: &str, label: String) -> Item {
     let root = path.to_owned();
-    Item::new(format!("checkout-{path}"), label, path, move |s, _| {
-        open(s, Kind::Project);
-        if let Some(menu) = &mut live_mut(s).composer.menu {
-            menu.checkout = Some(root.clone());
-        }
-    })
+    Item::new(
+        format!("checkout-{path}"),
+        label,
+        l.app.checkout_directory(path).into_owned(),
+        move |s, _| {
+            open(s, Kind::Project);
+            if let Some(menu) = &mut live_mut(s).composer.menu {
+                menu.checkout = Some(root.clone());
+            }
+        },
+    )
 }
 
 fn access_items(l: &Live, index: usize, path: &str, current: &[Binding], idle: bool) -> Vec<Item> {
@@ -166,6 +222,8 @@ fn access_items(l: &Live, index: usize, path: &str, current: &[Binding], idle: b
         .compact(true),
     ];
     let name = crate::checkouts::checkout_label(&l.app, path);
+    let provider = l.app.sessions[index].scope.provider;
+    let detail = l.app.checkout_directory(path);
     if current.iter().any(|b| b.worktree == path) {
         let mut next = current.to_vec();
         next.retain(|b| b.worktree != path);
@@ -173,14 +231,22 @@ fn access_items(l: &Live, index: usize, path: &str, current: &[Binding], idle: b
             Item::new(
                 "remove-checkout",
                 format!("Remove {name}"),
-                path,
+                detail.to_string(),
                 move |s, _| apply(s, index, next.clone()),
             )
             .enabled(idle),
         );
     }
-    if l.app.checkout_available(path) {
+    if l.app.checkout_available(path) || l.app.native_checkout(path).is_some() {
         for (access, label) in [(Access::Write, "Read & write"), (Access::Read, "Read only")] {
+            if provider != Provider::Codex && access == Access::Read {
+                continue;
+            }
+            let label = if provider == Provider::Codex {
+                label
+            } else {
+                "Provider permissions"
+            };
             let mut next = current.to_vec();
             if let Some(existing) = next.iter_mut().find(|p| p.worktree == *path) {
                 if existing.access == access {
@@ -197,7 +263,7 @@ fn access_items(l: &Live, index: usize, path: &str, current: &[Binding], idle: b
                 Item::new(
                     format!("bind-{label}-{path}"),
                     format!("{label} · {name}"),
-                    path,
+                    detail.to_string(),
                     move |s, _| {
                         apply(s, index, next.clone());
                         open(s, Kind::Project);
@@ -206,14 +272,25 @@ fn access_items(l: &Live, index: usize, path: &str, current: &[Binding], idle: b
                 .enabled(idle),
             );
         }
-        if l.app.group_path(path) == path && !current.iter().any(|b| b.worktree == path) {
+        if l.app
+            .native_checkout(path)
+            .is_none_or(|c| c.ssh_machine_id().is_some())
+            && (l.app.native_checkout(path).is_some() || l.app.group_path(path) == path)
+            && !current.iter().any(|b| b.worktree == path)
+        {
             let root = path.to_owned();
             items.push(
                 Item::new(
                     format!("isolate-{path}"),
                     format!("New writable worktree · {name}"),
-                    path,
+                    detail.to_string(),
                     move |s, _| {
+                        live_mut(s)
+                            .app
+                            .enable_personal_lane(&caelum_core::application::Scope {
+                                project: root.clone(),
+                                provider,
+                            });
                         crate::worktree::additional(s, root.clone(), index);
                     },
                 )

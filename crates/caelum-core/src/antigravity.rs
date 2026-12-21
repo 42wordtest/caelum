@@ -25,6 +25,7 @@ mod tests;
 mod titles;
 pub(crate) mod tools;
 mod transport;
+mod turn;
 
 use crate::{
     approvals::ApprovalBroker,
@@ -609,14 +610,13 @@ impl AntigravityProvider {
         }
     }
 
-    pub fn send_prompt_with_options(
+    pub(crate) fn send_project_prompt(
         &self,
         project_path: impl AsRef<Path>,
         session_id: &str,
         prompt: &str,
-        model: Option<&str>,
-        effort: Option<&str>,
-        agent: Option<&str>,
+        (model, effort, agent): (Option<&str>, Option<&str>, Option<&str>),
+        context: Option<&str>,
     ) -> Result<(), AntigravityError> {
         let project = Project::open(project_path)?;
         let connection = self.connection(&project)?;
@@ -637,7 +637,10 @@ impl AntigravityProvider {
         self.apply_options(&connection, session_id, &mut opts, model, effort, agent)?;
         lock(&connection.session_options).insert(session_id.to_owned(), opts);
 
-        let blocks = protocol::prompt_blocks(prompt);
+        let mut blocks = protocol::prompt_blocks(prompt);
+        if let Some(context) = context {
+            blocks.push(json!({"type":"text","text":context}));
+        }
         lock(&connection.transcripts).record_user_prompt(session_id, prompt);
         self.inner.questions.clear(
             PROVIDER_NAME,
@@ -669,29 +672,6 @@ impl AntigravityProvider {
             return Err(error);
         }
         Ok(())
-    }
-
-    pub fn cancel_turn(
-        &self,
-        project_path: impl AsRef<Path>,
-        session_id: &str,
-    ) -> Result<(), AntigravityError> {
-        let project = Project::open(project_path)?;
-        let connection = self.connection(&project)?;
-        let result = connection.notify("session/cancel", json!({ "sessionId": session_id }));
-        if result.is_ok() {
-            let effect = lock(&connection.progress).on_cancel(session_id);
-            if let Some(effect) = effect {
-                transport::dispatch_progress_effect(
-                    &project.path().to_string_lossy(),
-                    effect,
-                    &self.inner.subscribers,
-                    &connection.progress,
-                    &self.inner.questions,
-                );
-            }
-        }
-        result
     }
 
     fn load_session(

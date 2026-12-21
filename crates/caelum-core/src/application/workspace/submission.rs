@@ -221,7 +221,12 @@ impl Workspace {
             session.draft.clear();
             session.options_dirty = false;
             let command = if provider_command {
-                Command::RunOpenCodeCommand(key, prompt.clone(), session.options.clone())
+                Command::RunOpenCodeCommand(
+                    key,
+                    prompt.clone(),
+                    session.options.clone(),
+                    session.projects.clone(),
+                )
             } else {
                 Command::Send(
                     key,
@@ -238,6 +243,7 @@ impl Workspace {
         }
         if session.working()
             && session.scope.provider == Provider::OpenCode
+            && session.projects.is_none()
             && !session.options_dirty
             && session.queue.is_empty()
             && !session.queue_paused()
@@ -308,7 +314,13 @@ impl Workspace {
 
     pub fn review_blocker(&self, index: usize, project: &str) -> Option<&'static str> {
         let session = self.sessions.get(index)?;
-        if session.scope.project != project {
+        if session.scope.project != project
+            && !session
+                .projects
+                .iter()
+                .flatten()
+                .any(|b| b.worktree == project && b.access == crate::application::Access::Write)
+        {
             return Some("Choose a session in this checkout");
         }
         if session.working() {
@@ -338,6 +350,14 @@ impl Workspace {
             .and_then(|r| r.address_prompt())
         else {
             return false;
+        };
+        let prompt = if self.sessions[index].scope.project != project {
+            format!(
+                "Address this review in checkout {}:\n{prompt}",
+                self.checkout_directory(project)
+            )
+        } else {
+            prompt
         };
         self.send_raw(index, prompt)
     }
@@ -490,7 +510,12 @@ impl Workspace {
             && key.scope.provider == Provider::OpenCode
             && text == attempt.prompt.text
         {
-            Command::RunOpenCodeCommand(key.clone(), text, attempt.prompt.options.clone())
+            Command::RunOpenCodeCommand(
+                key.clone(),
+                text,
+                attempt.prompt.options.clone(),
+                self.sessions[index].projects.clone(),
+            )
         } else {
             Command::Send(
                 key.clone(),

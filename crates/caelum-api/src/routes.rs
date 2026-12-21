@@ -15,6 +15,7 @@ pub(super) enum Request {
     Projects(Uuid, Vec<Binding>),
     Groups,
     Save(String, ProjectGroup),
+    SaveSsh(String, String, ProjectGroup),
     Delete(String),
     Prompt(Uuid, String),
     Messages(Uuid, Page),
@@ -49,11 +50,16 @@ impl Request {
         };
         match (method.as_str(), path.as_slice()) {
             ("GET", ["", "api", "groups"]) => Ok(Self::Groups),
-            ("POST", ["", "api", "groups"]) => Ok(Self::Save(
-                text("name")?,
-                serde_json::from_value(data["group"].clone())
-                    .map_err(|e| error(400, &e.to_string()))?,
-            )),
+            ("POST", ["", "api", "groups"]) => {
+                let name = text("name")?;
+                let group = serde_json::from_value(data["group"].clone())
+                    .map_err(|e| error(400, &e.to_string()))?;
+                Ok(if data.get("machine").is_some() {
+                    Self::SaveSsh(text("machine")?, name, group)
+                } else {
+                    Self::Save(name, group)
+                })
+            }
             ("POST", ["", "api", "groups", "delete"]) => Ok(Self::Delete(text("name")?)),
             ("POST", ["", "api", "sessions", s, "projects"]) => Ok(Self::Projects(
                 id(s)?,
@@ -125,13 +131,22 @@ impl Request {
         }
         let id = match self {
             Self::Machines => return (200, Value::Array(app.remote.saved.ssh_machines.iter()
-                .map(|(id,m)| json!({"id":id,"name":m.name,"address":m.display_address()})).collect())),
+                .map(|(id,m)| json!({"id":id,"name":m.name,"address":m.display_address()})).chain(crate::boat::machines(app)).collect())),
             Self::List => return (200, Value::Array(app.sessions.iter().filter(|s| !s.forgotten())
                 .map(|s| summary(app,s)).collect())),
             Self::Worktrees => return (200, Value::Array(app.projects.iter().map(|p|
                 json!({"path":p.path,"project":app.group_path(&p.path),"available":app.checkout_available(&p.path)})
             ).collect())),
-            Self::Groups => return (200,json!(app.preferences.project_groups)),
+            Self::Groups => {
+                let mut groups=json!({});
+                for (name,group) in &app.preferences.project_groups {
+                    let mut row=json!(app.physical_group(&group.worktree,&group.projects));
+                    if let Ok(Some(machine))=app.project_machine(&group.worktree){row["machine"]=json!(machine);}
+                    groups[name]=row;
+                }
+                return (200,groups);
+            }
+            Self::SaveSsh(..) => return error(409,"SSH inspection required"),
             Self::Save(name,group) => return match app.save_project_group(&name,group) {
                 Ok(()) => (200,json!(app.preferences.project_groups[&name])),
                 Err(e) => error(409,&e)
@@ -144,8 +159,12 @@ impl Request {
                 let mut bindings = projects;
                 if let Some(name) = group {
                     let Some(saved) = app.preferences.project_groups.get(&name) else { return error(404,"Unknown project group") };
-                    if saved.worktree != scope.project { return error(409,"Group primary does not match worktree"); }
-                    bindings.get_or_insert_with(|| saved.projects.clone());
+                    let mut saved=saved.clone();
+                    if bindings.is_some(){saved.projects.clear();}
+                    let machine=match app.project_machine(&scope.project){Ok(m)=>m,Err(e)=>return error(409,&e)};
+                    let group=match app.resolve_group(&saved,machine.as_deref(),scope.provider){Ok(g)=>g,Err(e)=>return error(409,&e)};
+                    if group.worktree != scope.project { return error(409,"Group primary does not match worktree"); }
+                    bindings.get_or_insert(group.projects);
                 }
                 if let Some(projects) = &bindings {
                     if let Err(e) = app.validate_projects(&scope,projects) { return error(409,&e); }
@@ -182,7 +201,14 @@ fn create(
     prompt: Option<String>,
     projects: Option<Vec<Binding>>,
 ) -> Reply {
-    if !app.checkout_available(&scope.project)
+    if let Some(id) = caelum_core::remote::native::checkout_id(&scope.project) {
+        if !scope.project.starts_with("boat://") || !app.can_open_vm_session(id) {
+            return error(409, "Use a ready machine checkout");
+        }
+        if let Err(e) = app.validate_projects(&scope, projects.as_deref().unwrap_or_default()) {
+            return error(409, &e);
+        }
+    } else if !app.checkout_available(&scope.project)
         || !app
             .available_providers(Some(&scope.project))
             .contains(&scope.provider)
@@ -190,7 +216,12 @@ fn create(
         return error(409, "Unavailable worktree or provider");
     }
     let i = app.new_background_session(scope);
-    app.sessions[i].projects = projects;
+    if let Some(projects) = projects {
+        if let Err(e) = app.set_session_projects(i, projects) {
+            app.sessions.pop();
+            return error(409, &e);
+        }
+    }
     if let Some(prompt) = prompt {
         if let Err(reason) = app.send_background(i, prompt) {
             app.sessions.pop();
@@ -224,15 +255,29 @@ pub(super) fn summary(app: &Workspace, s: &Session) -> Value {
     } else {
         "idle"
     };
-    let ssh = app
-        .native_checkout(&s.scope.project)
-        .and_then(|c| Some((c.ssh_machine_id()?, c.root.as_deref()?)));
-    let machine = ssh.map(|(id, _)| id);
+    let machine = app.project_machine(&s.scope.project).ok().flatten();
+    let members = s
+        .projects
+        .iter()
+        .flatten()
+        .map(|binding| {
+            let path = &binding.worktree;
+            let branch = app
+                .services
+                .checkouts
+                .get(path)
+                .and_then(|c| c.git.as_ref())
+                .map(|g| g.branch.as_deref())
+                .unwrap_or_else(|| app.native_checkout(path).and_then(|c| c.branch()));
+            json!({"worktree":app.checkout_directory(path),"branch":branch,"access":binding.access})
+        })
+        .collect::<Vec<_>>();
     json!({"id":s.local_id.to_string(),"title":s.title,"provider":s.scope.provider.as_str(),
-        "projects":s.projects.as_deref().unwrap_or_default(),
-        "machine":machine,"machine_name":machine.and_then(|id|app.remote.saved.ssh_machines.get(id)).map(|m| &m.name),
+        "projects":app.physical_group(&s.scope.project,s.projects.as_deref().unwrap_or_default()).projects,
+        "project_status":members,
+        "machine":machine,"machine_name":machine.as_ref().and_then(|id|app.remote.saved.ssh_machines.get(id)).map(|m| &m.name).or_else(||app.native_checkout(&s.scope.project)?.machine().map(|m|&m.name)),
         "branch":app.session_branch(s),"model":s.options.model,"effort":s.options.effort,
-        "worktree":ssh.map_or(s.scope.project.as_str(), |(_,root)|root),"status":status,"error":failure,
+        "worktree":app.checkout_directory(&s.scope.project),"status":status,"error":failure,
         "queued":s.queue.len()+s.inbox.items.len()})
 }
 
@@ -339,6 +384,7 @@ pub(super) fn spec() -> Value {
                 schema = super::ssh_schema(name);
             } else if name == "groups_save" {
                 schema = json!({"type":"object","required":["name","group"],"properties":{"name":{"type":"string"},"group":group_schema()}});
+                schema["properties"]["machine"] = json!({"type":"string"});
             } else if name == "groups_delete" {
                 schema = json!({"type":"object","required":["name"],"properties":{"name":{"type":"string"}}});
             } else if name == "sessions_projects" {

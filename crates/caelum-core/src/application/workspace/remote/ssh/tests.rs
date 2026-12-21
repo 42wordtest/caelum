@@ -100,6 +100,52 @@ fn registration_rejects_unknown_machines_and_non_absolute_roots() {
 }
 
 #[test]
+fn a_group_only_resolves_through_exact_pairings_on_the_selected_machine() {
+    use crate::application::{Access, Binding, ProjectGroup};
+    let mut app = Workspace::default();
+    let host = save(&mut app, "Aegis", "aegis");
+    let other = save(&mut app, "Other", "other");
+    let group = ProjectGroup {
+        worktree: "/src/caelum".into(),
+        projects: vec![Binding {
+            worktree: "/src/nova".into(),
+            access: Access::Write,
+        }],
+    };
+    app.register_ssh_target(&host, "/srv/caelum", Provider::Codex, "/src/caelum")
+        .unwrap();
+    let foreign = app
+        .register_ssh_target(&other, "/srv/nova", Provider::Codex, "/src/nova")
+        .unwrap();
+    assert!(app
+        .resolve_group(&group, Some(&host), Provider::OpenCode)
+        .is_err());
+    app.register_ssh_target(&host, "/work/nova-main", Provider::Codex, "/src/nova")
+        .unwrap();
+    let resolved = app
+        .resolve_group(&group, Some(&host), Provider::OpenCode)
+        .unwrap();
+    let scope = Scope {
+        project: resolved.worktree.clone(),
+        provider: Provider::OpenCode,
+    };
+    app.validate_projects(&scope, &resolved.projects).unwrap();
+    assert_eq!(
+        app.physical_group(&scope.project, &resolved.projects)
+            .projects[0]
+            .worktree,
+        "/work/nova-main"
+    );
+    assert_eq!(
+        app.resolve_group(&resolved, None, Provider::Codex).unwrap(),
+        group
+    );
+    let mut members = resolved.projects;
+    members[0].worktree = Workspace::member_scope(&foreign, Provider::OpenCode).project;
+    assert!(app.validate_projects(&scope, &members).is_err());
+}
+
+#[test]
 fn codex_and_opencode_share_one_ready_personal_checkout() {
     let mut app = Workspace::default();
     let machine = save(&mut app, "Workstation", "devbox");

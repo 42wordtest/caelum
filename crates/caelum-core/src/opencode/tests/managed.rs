@@ -72,6 +72,15 @@ fn managed_server_lists_creates_restores_prompts_streams_and_shuts_down() {
         .unwrap()
         .to_string_lossy()
         .into_owned();
+    for context in ["primary and /work/nova", "primary only"] {
+        provider
+            .project_instructions(&path, "ses_fake", context)
+            .unwrap();
+        assert_eq!(
+            fs::read_to_string(project_path.join("project-instructions")).unwrap(),
+            context
+        );
+    }
     assert_eq!(questions.pending().len(), 4);
     assert!(questions
         .pending()

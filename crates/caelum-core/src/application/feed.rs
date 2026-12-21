@@ -279,7 +279,7 @@ impl Workspace {
         }
         for binding in session.projects.iter().flatten() {
             fields.push(' ');
-            fields.push_str(&binding.worktree);
+            fields.push_str(&self.checkout_directory(&binding.worktree));
             if let Some(project) = self.projects.iter().find(|p| p.path == binding.worktree) {
                 fields.push(' ');
                 fields.push_str(&project.name);

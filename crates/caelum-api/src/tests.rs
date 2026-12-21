@@ -82,6 +82,17 @@ fn project_groups_snapshot_membership_and_reject_invalid_changes_atomically() {
         .commands()
         .iter()
         .any(|(_, c)| matches!(c, Command::Start(..) | Command::Send(..))));
+    for provider in ["opencode", "antigravity"] {
+        let mut args = launch.clone();
+        args["provider"] = json!(provider);
+        let (code, reason) = post(&mut app, "/api/sessions", args.clone());
+        assert_eq!(code, 409, "{reason}");
+        assert!(reason["error"].as_str().unwrap().contains("read-only"));
+        args["projects"] = json!([projects[0]]);
+        let (code, session) = post(&mut app, "/api/sessions", args);
+        assert_eq!(code, 201, "{session}");
+        assert_eq!(session["projects"], json!([projects[0]]));
+    }
     assert_eq!(
         post(&mut app, "/api/groups/delete", json!({"name":"test"})).0,
         200
@@ -359,5 +370,67 @@ fn invalid_creation_and_stale_handles_cannot_target_another_session() {
     assert_eq!(
         routes::spec()["paths"]["/api/sessions"]["post"]["operationId"],
         "sessions_create"
+    );
+}
+#[test]
+fn boat_members_must_match_the_exact_account_machine_and_registered_root() {
+    use caelum_core::remote::{Checkout, Host, Machine, MachineId, Phase, Source};
+    let mut app = Workspace::default();
+    for (name, account) in [("caelum", "team"), ("nova", "team"), ("foreign", "other")] {
+        app.remote.saved.checkouts.insert(
+            name.into(),
+            Checkout {
+                source: Source {
+                    project: format!("/src/{name}"),
+                    account: account.into(),
+                    repository: format!("team/{name}"),
+                    base: "main".into(),
+                    publish: None,
+                    published_tip: None,
+                    environment: None,
+                },
+                phase: Phase::Ready {
+                    machine: Machine {
+                        key: MachineId {
+                            host: Host::Boat,
+                            account: account.into(),
+                            id: "vm1".into(),
+                        },
+                        name: "dev".into(),
+                        state: "ready".into(),
+                        auto_stop_unix: None,
+                    },
+                    branch: "main".into(),
+                },
+                root: Some(format!("/work/{name}")),
+                thread: Default::default(),
+                other_threads: vec![],
+                opencode_runner: true,
+                pinned_stats: false,
+                defaults: None,
+                lifetime: Default::default(),
+            },
+        );
+    }
+    let host = "boat:team:vm1";
+    let mut args = json!({"worktree":"/work/caelum","provider":"codex","projects":[{"worktree":"/work/foreign","access":"read"}]});
+    let launch = |app: &mut Workspace, args| {
+        crate::boat::dispatch(app, "ssh_sessions_create", host, args).unwrap_or_else(|r| r)
+    };
+    assert_eq!(launch(&mut app, args.clone()).0, 409);
+    assert!(app.sessions.is_empty());
+    args["projects"][0]["worktree"] = json!("/work/nova");
+    let (code, session) = launch(&mut app, args.clone());
+    assert_eq!(code, 201, "{session}");
+    assert_eq!(session["machine"], host);
+    assert_eq!(session["projects"], args["projects"]);
+    assert_eq!(app.sessions[0].scope.project, "boat://checkout/caelum");
+    args["provider"] = json!("opencode");
+    assert_eq!(launch(&mut app, args.clone()).0, 409);
+    args["projects"][0]["access"] = json!("write");
+    assert_eq!(launch(&mut app, args).0, 201);
+    assert_eq!(
+        app.sessions[1].scope.project,
+        "boat://checkout/caelum/opencode"
     );
 }

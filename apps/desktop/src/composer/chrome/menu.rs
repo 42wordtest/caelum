@@ -131,7 +131,12 @@ pub(super) fn popup(s: &Workspace, k: &Kit, draft: &Draft, layers: &mut Vec<El>)
     };
     let kind = menu.kind;
     let target = kind == Kind::Target;
-    let anchor = kind.anchor();
+    let single = !draft.launching(live(s)) && super::projects::bindings(live(s), draft).is_empty();
+    let anchor = if kind == Kind::Project && single {
+        Kind::Target.anchor()
+    } else {
+        kind.anchor()
+    };
     let window = rune::memo::window_layout("shell").unwrap_or([0., 0., 800., 620.]);
     let room = rune::memo::window_layout(anchor).map_or(300., |r| {
         (r[1] - window[1]).max(window[1] + window[3] - r[1] - r[3])
@@ -151,6 +156,19 @@ pub(super) fn popup(s: &Workspace, k: &Kit, draft: &Draft, layers: &mut Vec<El>)
         Kind::Target => (targets::machines(s, draft), targets::branches(s, draft)),
         _ => (actions::items(s, draft, kind), vec![]),
     };
+    if target && single && super::projects::supported(live(s), draft) {
+        let list = if branches.is_empty() {
+            &mut items
+        } else {
+            &mut branches
+        };
+        list.push(
+            Item::new("add-session-projects", "Add projects…", "", |s, _| {
+                super::open(s, Kind::Project)
+            })
+            .compact(true),
+        );
+    }
     // Measure before filtering so neither the search field nor the pointer target moves.
     let mut height = items.iter().chain(&branches).map(Item::height).sum::<f32>();
     if target {

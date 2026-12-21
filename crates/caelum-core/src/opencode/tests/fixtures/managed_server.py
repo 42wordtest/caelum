@@ -191,6 +191,16 @@ class Handler(BaseHTTPRequestHandler):
         else:
             self.send_error(404)
 
+    def do_PUT(self):
+        if not self.authorized():
+            return
+        assert self.path == "/api/experimental/session/ses_fake/instructions/entries/caelum.projects"
+        body = json.loads(self.rfile.read(int(self.headers["Content-Length"])))
+        with open(os.path.join(PROJECT, "project-instructions"), "w") as file:
+            file.write(body["value"])
+        self.send_response(204)
+        self.end_headers()
+
     def do_PATCH(self):
         if not self.authorized(): return
         assert urlsplit(self.path).path == "/api/session/ses_fake"

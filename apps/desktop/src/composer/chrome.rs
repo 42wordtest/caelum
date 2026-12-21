@@ -334,7 +334,7 @@ fn target_chip(s: &Workspace, k: &Kit) -> Option<El> {
             .as_ref()
             .is_some_and(|m| m.kind == Kind::Target),
     );
-    let multi = projects::supported(l, &draft);
+    let multi = !projects::bindings(l, &draft).is_empty();
     let project = || {
         let name = draft.project(l).map_or("No project", |path| {
             crate::checkouts::project_name(&l.app, l.app.session_group(path))
@@ -379,9 +379,9 @@ fn target_chip(s: &Workspace, k: &Kit) -> Option<El> {
         context.push_str(" · ");
         context.push_str(branch);
     }
-    let target = target
-        .a11y_value(&context)
-        .help(format!("{context}\nChoose a machine, branch or worktree"));
+    let target = target.a11y_value(&context).help(format!(
+        "{context}\nChoose a machine, project, branch or worktree"
+    ));
     Some(if multi {
         row()
             .min_w(0.)

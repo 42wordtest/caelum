@@ -21,6 +21,16 @@ impl Workspace {
         {
             return;
         }
+        if permissions == CodexPermissions::FullAccess
+            && self.sessions[index]
+                .projects
+                .as_ref()
+                .is_some_and(|p| !p.is_empty())
+        {
+            self.sessions[index].error =
+                Some("Remove additional projects before choosing full access.".into());
+            return;
+        }
         self.sessions[index].options.permissions = Some(permissions);
         self.options_changed(index);
         self.edit_provider_options(&scope, |o| o.permissions = Some(permissions));

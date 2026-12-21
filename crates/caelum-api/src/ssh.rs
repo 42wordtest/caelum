@@ -5,23 +5,26 @@ use super::{
     Endpoint, Reply,
 };
 use caelum_core::{
-    application::{Provider, Workspace},
+    application::{Binding, ProjectGroup, Provider, Workspace},
     remote::{
         native::{add_ssh_worktree, inspect_ssh_worktrees, SshWorktree},
         SshMachine,
     },
 };
 use serde_json::{json, Value};
+mod projects;
 
 /// Shared by the OpenAPI document and the stdio tool definitions.
 pub fn ssh_schema(name: &str) -> Value {
     let text = json!({"type":"string","minLength":1});
     let mut fields = json!({
-        "machine":{"type":"string","minLength":1,"description":"Saved SSH machine ID or unique name from machines_list"},
-        "worktree":{"type":"string","description":"Absolute Git checkout root on the SSH machine","pattern":"^/"}
+        "machine":{"type":"string","minLength":1,"description":"Machine ID from machines_list or unique saved SSH name"},
+        "worktree":{"type":"string","description":"Absolute Git checkout root on the selected machine","pattern":"^/"}
     });
     let required = match name {
         "ssh_sessions_create" => {
+            fields["group"] = text.clone();
+            fields["projects"] = crate::group_schema()["properties"]["projects"].clone();
             fields["provider"] = json!({"type":"string","enum":["opencode","codex"]});
             for key in [
                 "model",
@@ -124,6 +127,11 @@ impl Endpoint {
             }
         }
         for (key, value) in args.as_object().unwrap() {
+            if name == "ssh_sessions_create" && key == "projects" {
+                serde_json::from_value::<Vec<Binding>>(value.clone())
+                    .map_err(|e| error(400, &e.to_string()))?;
+                continue;
+            }
             if schema["properties"].get(key).is_none()
                 || value
                     .as_str()
@@ -136,6 +144,14 @@ impl Endpoint {
             }
         }
         let selector = args["machine"].as_str().unwrap().to_owned();
+        if selector.starts_with("boat:") {
+            return self
+                .workspace(
+                    |r: &Reply| r.0 == 201,
+                    move |app| crate::boat::dispatch(app, name, &selector, args),
+                )
+                .await;
+        }
         let root = args["worktree"].as_str();
         let discover = root.is_none();
         let (machine, mut roots) = self
@@ -183,7 +199,15 @@ impl Endpoint {
                 )
                 .await;
         }
+        let projects = if name == "ssh_sessions_create" {
+            self.ssh_projects(&machine, &args).await?
+        } else {
+            None
+        };
         roots.extend(root.map(str::to_owned));
+        if let Some(members) = &projects {
+            roots.extend(members.iter().map(|p| p.worktree.clone()));
+        }
         let mut trees = inspect_ssh_worktrees(&machine.endpoint, roots, discover)
             .await
             .map_err(conflict)?;
@@ -193,7 +217,11 @@ impl Endpoint {
                 Value::Array(trees.into_iter().map(|t| machine.row(t)).collect()),
             ));
         }
-        let tree = trees.pop().filter(|t| t.available)
+        let primary = trees
+            .iter()
+            .position(|t| Some(t.path.as_str()) == root)
+            .or_else(|| (projects.is_none() && trees.len() == 1).then_some(0));
+        let tree = primary.map(|i|trees.remove(i)).filter(|t| t.available)
             .ok_or_else(|| error(409, "Not an available SSH Git checkout. Use its absolute top-level path from worktrees_list."))?;
         check_branch(args["expected_branch"].as_str(), tree.branch.as_deref())?;
         let provider = match args["provider"].as_str() {
@@ -201,6 +229,10 @@ impl Endpoint {
             Some("codex") => Provider::Codex,
             _ => return Err(error(400, "Choose opencode or codex on this SSH machine.")),
         };
+        if let Some(members) = &projects {
+            provider.validate_access(members).map_err(conflict)?;
+            projects::check_members(members, &trees)?;
+        }
         if args.get("effort").is_some() && args.get("variant").is_some() {
             return Err(error(400, "Use either effort or variant, not both."));
         }
@@ -228,6 +260,9 @@ impl Endpoint {
                     return Err(error(409, "SSH checkout changed or was removed."));
                 }
                 check_branch(args["expected_branch"].as_str(), launch.branch())?;
+                let members = projects
+                    .map(|p| machine.register_members(app, provider, p, &trees))
+                    .transpose()?;
                 let i = launch
                     .start(
                         app,
@@ -235,6 +270,7 @@ impl Endpoint {
                         args["effort"].as_str().or(args["variant"].as_str()),
                         args["title"].as_str(),
                         args["prompt"].as_str(),
+                        members,
                     )
                     .map_err(conflict)?;
                 Ok((201, summary(app, &app.sessions[i])))

@@ -4,6 +4,30 @@ use serde_json::json;
 use std::path::Path;
 
 impl OpenCodeProvider {
+    pub(crate) fn project_instructions(
+        &self,
+        path: &str,
+        id: &str,
+        context: &str,
+    ) -> Result<(), OpenCodeError> {
+        let project = self.project(path)?;
+        let server = self.server(&project)?;
+        self.session_metadata(&server, &project, id)?;
+        server
+            .request_json(
+                Method::PUT,
+                &format!("/api/experimental/session/{id}/instructions/entries/caelum.projects"),
+                &[],
+                Some(json!({"value":context})),
+            )
+            .map_err(|e| {
+                OpenCodeError::Protocol(format!(
+                    "OpenCode could not update session project instructions: {e}"
+                ))
+            })?;
+        Ok(())
+    }
+
     pub fn send_prompt_with_id(
         &self,
         project_path: impl AsRef<Path>,

@@ -108,7 +108,13 @@ pub enum Command {
         #[serde(default, skip_serializing_if = "Option::is_none")]
         Option<Vec<crate::application::Binding>>,
     ),
-    RunOpenCodeCommand(SessionKey, String, Options),
+    RunOpenCodeCommand(
+        SessionKey,
+        String,
+        Options,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        Option<Vec<crate::application::Binding>>,
+    ),
     Cancel(SessionKey),
     Approve(ApprovalPrompt, ApprovalDecision),
     Answer(QuestionPrompt, Option<crate::questions::Answer>),

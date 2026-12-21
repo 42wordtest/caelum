@@ -375,7 +375,7 @@ pub(super) fn view(
     }
     for binding in session.projects.iter().flatten() {
         indicator_help.push('\n');
-        indicator_help.push_str(&binding.worktree);
+        indicator_help.push_str(&l.app.checkout_directory(&binding.worktree));
         if let Some(branch) = crate::checkouts::branch_label(&l.app, &binding.worktree) {
             indicator_help.push_str(" · ");
             indicator_help.push_str(branch);

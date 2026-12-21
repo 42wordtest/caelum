@@ -513,7 +513,7 @@ impl CodexProvider {
         super::sandbox::configure(
             &mut params,
             project_path.as_ref(),
-            self.inner.remote.is_some(),
+            self.inner.remote.as_deref(),
             options,
             projects,
         )?;

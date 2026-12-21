@@ -132,13 +132,8 @@ pub fn open(s: &mut Workspace, project: String, provider: Provider) {
 }
 
 pub(crate) fn additional(s: &mut Workspace, project: String, index: usize) {
-    start(
-        s,
-        project,
-        Provider::Codex,
-        None,
-        Destination::Additional(index),
-    )
+    let provider = live(s).app.sessions[index].scope.provider;
+    start(s, project, provider, None, Destination::Additional(index))
 }
 
 pub(crate) fn provider(l: &Live, project: &str) -> Provider {

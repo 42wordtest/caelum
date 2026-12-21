@@ -12,6 +12,21 @@ impl Workspace {
         command: &mut Command,
         pending: &Pending,
     ) {
+        if let Command::Send(key, _, _, _, _, Some(members))
+        | Command::RunOpenCodeCommand(key, _, _, Some(members)) = command
+        {
+            if checkout_id(&key.scope.project).is_some() {
+                if self.validate_projects(&key.scope, members).is_err() {
+                    // Fail closed at admission even if the machine changed while
+                    // the first provider session was starting.
+                    for member in members {
+                        member.worktree.clear();
+                    }
+                } else {
+                    *members = self.physical_group(&key.scope.project, members).projects;
+                }
+            }
+        }
         let project = match pending {
             // Boat checks the base before the VM provider starts a thread.
             Pending::CheckHandoff(i) => Some(self.sessions[*i].scope.project.as_str()),

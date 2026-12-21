@@ -37,18 +37,32 @@ On timeout, check history before resending: a prompt may already have been accep
 The SSE stream sends an initial `change` and coalesced invalidations
 for runtime events and API mutations. Refresh the relevant resource on change.
 
-## Multiple local projects
+## Multiple projects in one session
 
-In a local Codex session, open the project selector and choose **Add** beside
-a checkout. Choose read-only, read & write, or a new writable worktree with
-its own base and branch. Select a member again to change access or remove it.
+In a new project draft, open the project selector. In an existing single-project
+conversation, open the machine menu and choose **Add projects…**. With multiple
+projects, use the `caelum +2` selector. Choose an existing checkout or create
+a writable worktree with its own base and branch. Select a member again to
+change access or remove it.
 Create worktrees one at a time; a failed creation leaves earlier worktrees in
 place. To save the selection, type a name in the picker and choose **Save
 group**. Search for the exact name to replace or delete a group.
 
 Use the canonical paths returned by `worktrees_list`. The primary `worktree`
-owns the conversation. All roots must be open, distinct, non-overlapping local
-Git checkouts. SSH, Boat, OpenCode and Antigravity do not support this mode.
+owns the conversation. All roots must be distinct, non-overlapping Git
+checkouts on one machine. Caelum rechecks the physical roots before sending.
+Search by any member or branch to find the conversation under its primary.
+
+| Provider | Machines | Additional checkouts |
+| --- | --- | --- |
+| Codex | Local, saved SSH, native Boat | `read` or `write`; requires workspace sandboxing |
+| OpenCode | Local, saved SSH, native Boat runner | `write` under provider permissions; requires the v2 session instructions endpoint |
+| Antigravity | Local | `write` under provider permissions; receives an ACP context block each turn |
+
+OpenCode and Antigravity receive the exact current paths without changing
+their permission rules. They may ask for access or deny it. Removing a path
+updates task context; it does not revoke existing provider permissions.
+Both reject `read` instead of treating it as advisory.
 
 ```sh
 api /api/groups --json '{
@@ -65,17 +79,47 @@ api /api/groups/delete --json '{"name":"Caelurium"}'
 
 The corresponding MCP tools are `groups_save`, `sessions_create`,
 `sessions_projects` (include `id`) and `groups_delete`. `groups_list` reads
-`GET /api/groups`. `sessions_status` includes the session's `projects`.
+`GET /api/groups`. `sessions_status` includes the session's `projects` and
+`project_status` with each additional checkout's last observed branch.
 Passing `projects` at launch replaces the group's additional checkouts for
 that session. Saving or deleting the group never updates existing sessions.
 Membership changes require an idle session and apply to the next turn.
+
+For Aegis, use `machines_list` and `worktrees_list` first. Pass `machine` at
+the top level of `groups_save` and `sessions_create`, with physical paths on
+that machine. A group saved locally also works if each project has an explicit
+pairing on Aegis. A missing pairing fails rather than picking a similarly
+named directory. To mix fresh and existing worktrees, call `worktrees_create`
+for each fresh SSH checkout and use the returned paths as `projects`.
+If creation fails, keep the successful paths and retry only the failed one.
+
+```json
+{
+  "machine": "Aegis",
+  "worktree": "/srv/caelum",
+  "provider": "codex",
+  "group": "Caelurium",
+  "projects": [
+    {"worktree": "/srv/nova-feature", "access": "write"},
+    {"worktree": "/srv/conflux", "access": "read"}
+  ]
+}
+```
+
+On Boat, use the machine ID returned by `machines_list`. Only ready checkouts
+already registered on the same VM and account can participate. The remote
+routes support listing those roots, saving groups and launching with `group`,
+`projects` and `prompt`. Worktree creation and SSH launch options such as
+`expected_branch` are unavailable on Boat.
 
 Codex receives a workspace-write sandbox with the primary checkout as cwd
 and only `write` members as extra writable roots. It can read outside these
 roots. Network access, implicit writable temporary directories and sandbox
 escalation are disabled for these turns, including after clearing the list.
 In Changes, use the terminal beside a writable checkout to commit, push or
-run `gh pr create` from that repository outside the agent sandbox.
+run `gh pr create` from that repository outside the agent sandbox. Check the
+branch in each repository header before publishing. Each terminal starts in
+its own checkout; a failed push does not affect the other repositories.
 
 ## Session history
 
@@ -111,7 +155,7 @@ using Desktop's OpenSSH configuration, agent and strict host-key checks.
 | --- | --- | --- |
 | `/api/ssh/worktrees` | `machine` | `worktree` (inspect one absolute Git root) |
 | `/api/ssh/worktrees/create` | `machine`, `worktree`, `base`, `branch` | |
-| `/api/ssh/sessions` | `machine`, `worktree`, `provider` (`opencode` or `codex`) | `model`, `effort` (alias `variant`), `expected_branch`, `title`, `prompt` |
+| `/api/ssh/sessions` | `machine`, `worktree`, `provider` (`opencode` or `codex`) | `group`, `projects`, `model`, `effort` (alias `variant`), `expected_branch`, `title`, `prompt` |
 
 Worktree rows contain `machine` (ID), `machine_name`, `path`, `branch` (null
 for detached HEAD) and `available`. Session results use `worktree` for the
