@@ -2,87 +2,61 @@ use super::setup::Dock;
 use crate::{
     Workspace,
     composer::turn::{self, Stop, Submit},
-    context::EditMenu,
     live::{Live, live, live_mut},
     ui,
 };
-use caelum_core::remote::{Checkout, Job, Thread, Turn};
-use rune::{El, ScrollPos, TextEdit, Tx, col, row};
+use caelum_core::remote::{Checkout, Job, Turn, TurnRecovery};
+use rune::{El, TextEdit, Tx, row};
 use rune_kit::{ButtonVariant, Kit};
-use std::{cell::Cell, collections::HashSet, rc::Rc};
+use std::collections::HashSet;
 
 #[derive(Default)]
 pub(super) struct Editors {
     template_error: Option<String>,
-    before_command: TextEdit,
-    draft: TextEdit,
     recovery: TextEdit,
-    pub(super) reading: Rc<Cell<ScrollPos>>,
-    pub(super) far_from_bottom: bool,
-    editor: crate::composer::Editor,
+    pub(super) reading: crate::live::Place,
     pub(super) summary: Option<String>,
     pub(super) open_work: HashSet<String>,
 }
 
-pub(crate) fn focus(l: &mut Live) {
-    set_focus(l, true);
-}
-
-pub(super) fn set_focus(l: &mut Live, focused: bool) {
-    if let Some((id, c)) = l
-        .app
-        .remote
-        .saved
-        .selected
-        .as_ref()
-        .and_then(|id| l.app.remote.saved.checkouts.get_key_value(id))
-        && let Some(e) = l.remote.editors.get_mut(c.thread.editor_key(id))
-    {
-        e.draft.focused = focused;
-    }
-}
-
 pub(super) fn restore(l: &mut Live, tx: &mut Tx) -> bool {
-    if l.panels.screen != crate::panels::Screen::Remote
+    if !l.managed_primary()
         || l.panels.placement(l.window_width.get()) == Some(crate::panels::Placement::Page)
     {
+        if l.remote.mounted.is_some() {
+            l.park_thread_reading();
+        }
         return l.remote.mounted.take().is_some();
     }
     let next = l.app.remote.saved.selected.as_ref().and_then(|id| {
         let c = l.app.remote.saved.checkouts.get(id)?;
-        Some((c.thread.editor_key(id), Dock::for_checkout(l, id, c)))
+        Some((
+            c.thread.editor_key(id).to_owned(),
+            Dock::for_checkout(l, id, c),
+        ))
     });
-    let previous = l
-        .remote
-        .mounted
-        .as_ref()
-        .map(|(key, dock)| (key.as_str(), *dock));
-    if next == previous {
+    if next == l.remote.mounted {
         return false;
     }
-    if let Some((key, dock)) = next
+    l.park_thread_reading();
+    if let Some((key, _)) = &next
         && let Some(e) = l.remote.editors.get(key)
+        && l.remote
+            .mounted
+            .as_ref()
+            .is_none_or(|(owner, _)| owner != key)
+        && let Some((_, c)) = selected(l)
     {
-        if previous.is_none_or(|(owner, _)| owner != key) {
-            let p = e.reading.get();
-            let region = format!("remote-transcript-{key}");
-            if p.offset[1] < p.max[1] - 1.0 {
-                tx.scroll_to_y(region, p.offset[1]);
-            } else if l
-                .app
-                .selected_feed_session()
-                .as_ref()
-                .and_then(|id| l.catchup.get(id))
-                .is_none_or(|mark| mark.reached)
-            {
-                tx.scroll_to_bottom_instant(region);
-            }
-        }
-        if dock == Dock::Draft {
-            tx.scroll_to_y("composer-editor", e.editor.position.get().offset[1]);
-        }
+        let caught_up = l
+            .app
+            .selected_feed_session()
+            .as_ref()
+            .and_then(|id| l.catchup.get(id))
+            .is_none_or(|mark| mark.reached);
+        e.reading
+            .restore_thread(key, &c.thread.lines, caught_up, tx);
     }
-    l.remote.mounted = next.map(|(key, dock)| (key.to_owned(), dock));
+    l.remote.mounted = next;
     true
 }
 
@@ -93,87 +67,43 @@ pub(super) fn sync_editor(l: &mut Live) {
     let Some(c) = l.app.remote.saved.checkouts.get(id) else {
         return;
     };
-    let editors = l
-        .remote
-        .editors
-        .entry(c.thread.editor_key(id).to_owned())
-        .or_default();
-    if editors.draft.text != c.thread.draft {
-        editors.draft.replace_text(&c.thread.draft);
+    let key = c.thread.editor_key(id);
+    l.remote.editors.entry(key.to_owned()).or_default();
+    let draft = l.composer.threads.entry(key.to_owned()).or_default();
+    if draft.text.text != c.thread.draft {
+        draft.text.replace_text(&c.thread.draft);
         if !c.thread.draft.starts_with('/') {
-            editors.before_command.clone_from(&editors.draft);
+            draft.previous.clone_from(&draft.text);
         }
     }
 }
 
-fn changed(s: &mut Workspace, owner: &str) {
-    let l = live_mut(s);
+pub(crate) fn changed(l: &mut Live, owner: &str) {
+    let Some(draft) = l.composer.threads.get_mut(owner) else {
+        return;
+    };
     if let Some(e) = l.remote.editors.get_mut(owner) {
         e.template_error = None;
-        if !e.draft.text.starts_with('/') {
-            e.before_command.clone_from(&e.draft);
-        }
+    }
+    if !draft.text.text.starts_with('/') {
+        draft.previous.clone_from(&draft.text);
     }
     if let Some(id) = &l.app.remote.saved.selected
         && let Some(c) = l.app.remote.saved.checkouts.get_mut(id)
         && c.thread.editor_key(id) == owner
     {
-        c.thread
-            .draft
-            .clone_from(&l.remote.editors[owner].draft.text);
+        c.thread.draft.clone_from(&draft.text.text);
     }
 }
-pub(crate) fn draft_editor<'a>(l: &'a Live, thread: &str) -> Option<&'a TextEdit> {
-    Some(&l.remote.editors.get(thread)?.draft)
-}
-pub(crate) fn draft_editor_mut<'a>(l: &'a mut Live, thread: &str) -> Option<&'a mut TextEdit> {
-    Some(&mut l.remote.editors.get_mut(thread)?.draft)
-}
-pub(crate) fn send(s: &mut Workspace, tx: &mut Tx, owner: &str) {
-    let l = live_mut(s);
-    crate::completion::sync_templates(l);
-    let Some(id) = l.app.remote.saved.selected.clone() else {
-        return;
-    };
-    let Some(c) = l.app.remote.saved.checkouts.get(&id) else {
-        return;
-    };
-    if c.thread.editor_key(&id) != owner
-        || Dock::for_checkout(l, &id, c) != Dock::Draft
-        || !l.remote.editors.contains_key(owner)
-        || crate::composer::voice::busy(l)
+pub(crate) fn draft_error(
+    l: &mut Live,
+    owner: &caelum_core::application::FeedSession,
+    error: String,
+) {
+    if let caelum_core::application::FeedSession::Vm(link) = owner
+        && let Some(editor) = l.remote.editors.get_mut(&link.thread)
     {
-        return;
-    }
-    if l.remote.editors.get(owner).unwrap().draft.text.trim() == "/stats" {
-        let editors = l.remote.editors.get_mut(owner).unwrap();
-        editors.draft.clone_from(&editors.before_command);
-        editors.template_error = None;
-        l.app
-            .remote
-            .saved
-            .checkouts
-            .get_mut(&id)
-            .unwrap()
-            .thread
-            .draft
-            .clone_from(&editors.draft.text);
-        crate::commands::open_stats(s);
-        return;
-    }
-    let editors = l.remote.editors.get_mut(owner).unwrap();
-    match l.app.send_remote_draft(&id, &editors.draft.text) {
-        Ok(true) => {
-            editors.draft.clear();
-            editors.before_command.clear();
-            editors.draft.focused = true;
-            editors.template_error = None;
-            crate::composer::voice::sent(l, crate::composer::chrome::Draft::Boat(id, owner.into()));
-            tx.scroll_to_bottom(format!("remote-transcript-{owner}"));
-            l.schedule();
-        }
-        Err(error) => editors.template_error = Some(error),
-        Ok(false) => {}
+        editor.template_error = Some(error);
     }
 }
 
@@ -183,49 +113,52 @@ fn selected(l: &Live) -> Option<(&str, &Checkout)> {
     Some((id, saved.checkouts.get(id)?))
 }
 
-pub(crate) fn transcript(s: &Workspace, k: &Kit, padding: f32, reduced: bool) -> El {
-    let l = live(s);
-    let Some((id, c)) = selected(l) else {
-        return ui::empty("No remote checkout", "Choose a VM under its project.", k);
-    };
-    super::transcript::view(s, k, id, c, padding, reduced)
-}
-
 pub(crate) fn browse_button(l: &Live, k: &Kit) -> Option<El> {
     let (id, c) = selected(l)?;
     (Dock::for_checkout(l, id, c) == Dock::Draft).then(|| super::threads::button(id, k))
 }
 
-pub(crate) fn composer(s: &Workspace, k: &Kit, padding: f32, layers: &mut Vec<El>) -> El {
+pub(crate) fn has_draft(l: &Live) -> bool {
+    selected(l).is_some_and(|(id, c)| Dock::for_checkout(l, id, c) == Dock::Draft)
+}
+
+pub(crate) fn setup_dock(s: &Workspace, k: &Kit, padding: f32) -> Option<El> {
     let l = live(s);
-    let Some((id, c)) = selected(l) else {
-        return col();
-    };
-    if Dock::for_checkout(l, id, c) == Dock::Setup {
-        return super::setup::view(s, k, id, c, padding);
-    }
+    let (id, c) = selected(l)?;
+    (Dock::for_checkout(l, id, c) == Dock::Setup).then(|| super::setup::view(s, k, id, c, padding))
+}
+
+pub(crate) fn turn_context(s: &Workspace, k: &Kit, context: El) -> Option<(El, El)> {
+    let l = live(s);
+    let (id, c) = selected(l)?;
     let key = c.thread.editor_key(id);
-    let Some(editors) = l.remote.editors.get(key) else {
-        return col();
-    };
-    crate::completion::overlay(s, k, layers);
-    let busy = matches!(l.app.remote.feeds.get(id), Some(Job::Busy(_)));
+    let editors = l.remote.editors.get(key)?;
+    let draft = &l.composer.threads.get(key)?.text;
+    let recovery = l.app.remote.turn_recovery(id);
     let status = super::status::status(&l.app.remote, id, c);
-    let context_key = format!("composer-context-remote-{key}");
-    let mut context = col()
-        .key(context_key.clone())
-        .w_full()
-        .max_h(180.0)
-        .gap(6.0)
-        .child(
-            row()
-                .w_full()
-                .center_y()
-                .gap(6.0)
-                .child(status.view(k).key("remote-turn-status").grow(1.0))
-                .children(super::stats::pinned(s, k, id, c)),
-        );
-    let too_long = editors.draft.text.len() > Thread::MAX_MESSAGE_BYTES;
+    let mut context = context.child(
+        row()
+            .w_full()
+            .center_y()
+            .gap(6.0)
+            .child(status.view(k).key("remote-turn-status").grow(1.0))
+            .children(super::stats::pinned(s, k, id, c)),
+    );
+    if !c.thread.attachments.is_empty() {
+        context = context.child(crate::composer::attachment_chips(
+            s,
+            k,
+            None,
+            &c.thread.attachments,
+        ));
+    }
+    let too_long = !l.app.remote_prompt_fits(id, &draft.text);
+    if !c.thread.can_prompt_provider() {
+        context = context.child(ui::caption(
+            "Choose Pi or Codex to start this VM conversation.",
+            k,
+        ));
+    }
     if let Some(message) = &editors.template_error {
         context = context.child(ui::caption(message, k).color(k.c.danger.fg));
     }
@@ -254,8 +187,7 @@ pub(crate) fn composer(s: &Workspace, k: &Kit, padding: f32, layers: &mut Vec<El
                 .key("refresh-remote-checkout"),
         );
     }
-    if c.thread.turn().run().is_some() && matches!(l.app.remote.feeds.get(id), Some(Job::Failed(_)))
-    {
+    if recovery == Some(TurnRecovery::Reconnect) {
         let owner = id.to_owned();
         context = context.child(
             ui::Button::new("Reconnect to turn")
@@ -266,7 +198,7 @@ pub(crate) fn composer(s: &Workspace, k: &Kit, padding: f32, layers: &mut Vec<El
                 .key("remote-reconnect"),
         );
     }
-    if c.thread.turn() == &Turn::Submitting && !busy {
+    if recovery == Some(TurnRecovery::ConfirmSubmission) {
         let a = key.to_owned();
         let recovery = a.clone();
         let b = id.to_owned();
@@ -306,36 +238,6 @@ pub(crate) fn composer(s: &Workspace, k: &Kit, padding: f32, layers: &mut Vec<El
                     ),
             );
     }
-    let owner = key.to_owned();
-    let change_owner = owner.clone();
-    let input = crate::composer::message(
-        k,
-        &editors.draft,
-        if !c.thread.can_prompt_provider() {
-            if c.ssh_machine_id().is_some() {
-                "Choose Codex or OpenCode to start this machine conversation."
-            } else {
-                "Choose Pi or Codex to start this VM conversation."
-            }
-        } else {
-            "Ask anything…"
-        },
-        "Enter to send · Shift+Enter for a new line",
-    )
-    .edit_menu_changed(
-        format!("remote-draft-{key}"),
-        move |s| {
-            live_mut(s)
-                .remote
-                .editors
-                .get_mut(&owner)
-                .map(|e| &mut e.draft)
-        },
-        move |s, tx| {
-            crate::completion::changed(s, tx);
-            changed(s, &change_owner);
-        },
-    );
     let controls = if l.app.vm_stopped(id) {
         let owner = id.to_owned();
         turn::actions().child(
@@ -357,7 +259,7 @@ pub(crate) fn composer(s: &Workspace, k: &Kit, padding: f32, layers: &mut Vec<El
             } else {
                 Submit::Send
             }),
-            !crate::composer::voice::busy(l) && l.app.can_send_remote(id, &editors.draft.text),
+            !crate::composer::voice::busy(l) && l.app.can_send_remote(id, &draft.text),
             active.then(|| Stop {
                 stopping: l.app.remote.interrupts.contains_key(id)
                     || matches!(c.thread.turn(), Turn::Stopping(_)),
@@ -366,16 +268,5 @@ pub(crate) fn composer(s: &Workspace, k: &Kit, padding: f32, layers: &mut Vec<El
             }),
         )
     };
-    let mounted = l
-        .remote
-        .mounted
-        .as_ref()
-        .is_some_and(|(owner, dock)| owner == key && *dock == Dock::Draft);
-    let card = ui::composer_card(
-        crate::composer::editor(s, &context_key, input, 0., &editors.editor, mounted),
-        crate::composer::chrome::toolbar(s, k, controls, None),
-        context,
-        k,
-    );
-    crate::composer::chrome::dock(s, k, card, Some(padding), layers)
+    Some((context, controls))
 }

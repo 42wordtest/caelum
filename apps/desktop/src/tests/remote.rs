@@ -153,7 +153,7 @@ fn settings_create_vm_opens_the_form_and_only_provisions_on_submit() {
     assert!(submit.focusable && submit.visible[3] >= 28.);
     click(&mut rt, "create-remote");
     let l = rt.state.live.as_mut().unwrap();
-    assert_eq!(l.panels.screen, crate::panels::Screen::Remote);
+    assert!(l.managed_thread());
     assert!(l.panels.overlay().is_none());
     assert!(
         l.app.remote.saved.checkouts[l.app.remote.saved.selected.as_ref().unwrap()].opencode_runner

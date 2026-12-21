@@ -1,5 +1,5 @@
 use super::{live, row::Card};
-use crate::{Workspace, panels::Screen, ui};
+use crate::{Workspace, ui};
 use caelum_core::remote::{Turn, VmLink};
 use rune::{El, col};
 use rune_kit::Kit;
@@ -19,9 +19,8 @@ pub(super) fn view(
         return col();
     };
     let current = c.thread.editor_key(&link.checkout) == link.thread;
-    let selected = current
-        && l.panels.screen == Screen::Remote
-        && app.remote.saved.selected.as_ref() == Some(&link.checkout);
+    let selected =
+        current && l.managed_thread() && app.remote.saved.selected.as_ref() == Some(&link.checkout);
     let available = app.can_open_vm_thread(link);
     let title = t.title();
     let root = app.group_path(&c.source.project);

@@ -414,17 +414,14 @@ pub(crate) fn close(s: &mut Workspace, tx: &mut Tx) {
     l.overview.search.focused = false;
     l.overview.frame.get_mut().reset();
     let target = l.overview.return_to.take().unwrap_or_else(|| {
-        if l.app.selected.is_some() {
+        if l.app.selected_feed_session().is_some() {
             Screen::Conversation
-        } else if l.app.remote.saved.selected.is_some() {
-            Screen::Remote
         } else {
             Screen::Home
         }
     });
     l.panels.screen = match target {
-        Screen::Conversation if l.app.selected.is_none() => Screen::Home,
-        Screen::Remote if l.app.remote.saved.selected.is_none() => Screen::Home,
+        Screen::Conversation if l.app.selected_feed_session().is_none() => Screen::Home,
         other => other,
     };
     if l.panels.screen == Screen::Conversation

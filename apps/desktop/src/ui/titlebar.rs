@@ -17,10 +17,7 @@ pub(crate) fn view(
     let screen = l.panels.screen;
     let page = l.panels.placement(window_width) == Some(panels::Placement::Page);
     let split = l.shows_split(window_width);
-    let threads = matches!(
-        screen,
-        panels::Screen::Conversation | panels::Screen::Remote | panels::Screen::Home
-    );
+    let threads = matches!(screen, panels::Screen::Conversation | panels::Screen::Home);
     let can_back = l.panels.history.can_go_back();
     let can_forward = l.panels.history.can_go_forward();
     let mut leading = row().center_y().gap(2.0).child(
@@ -141,7 +138,7 @@ pub(crate) fn view(
             .children(crate::subagents::parent_back_button(s, k, index))
             .child(live::session_badges(s, k, index, false))
             .children(live::browse_button(s, k, index));
-    } else if screen == panels::Screen::Remote && !page && !split {
+    } else if l.managed_thread() && !page && !split {
         trailing = trailing.children(crate::remote::browse_button(l, k));
     }
     let bar = shell::WindowTitlebar::from_insets(cx.chrome_insets())

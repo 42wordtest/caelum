@@ -23,7 +23,7 @@ impl Sections {
     }
 
     pub(super) fn feed(&self, app: &Application, screen: Screen, focused: Option<usize>) -> Feed {
-        if !matches!(screen, Screen::Conversation | Screen::Remote) && self.showing_chats {
+        if screen != Screen::Conversation && self.showing_chats {
             return Feed::General;
         }
         Feed::for_screen(app, screen, focused)
@@ -39,7 +39,7 @@ impl Sections {
         let chats = *feed == Feed::General;
         let switched = self.showing_chats != chats;
         self.showing_chats = chats;
-        if !matches!(panels.screen, Screen::Conversation | Screen::Remote) || panels.archived {
+        if panels.screen != Screen::Conversation || panels.archived {
             return false;
         }
         let place = if chats {
@@ -79,7 +79,7 @@ pub(super) fn new_session_default(s: &mut Workspace) {
     }
     let checkout = crate::checkouts::displayed_checkout(l).or_else(|| l.app.active_project.clone());
     let project = checkout.as_deref();
-    if l.panels.screen == Screen::Remote
+    if l.managed_thread()
         || project
             .and_then(caelum_core::remote::native::lane)
             .is_some()

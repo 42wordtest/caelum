@@ -5,7 +5,7 @@ use caelum_core::application::{
 use rune::{El, col, row};
 use rune_kit::{ButtonVariant, Kit};
 
-use crate::composer::chrome;
+use crate::composer::chrome::{self, Draft};
 use crate::context::EditMenu;
 use crate::ui::Button;
 use crate::{
@@ -17,32 +17,48 @@ use crate::{
 use super::{live, live_mut};
 
 pub fn composer(s: &Workspace, k: &Kit, padding: f32, wide: bool, layers: &mut Vec<El>) -> El {
-    if live(s).panels.screen == crate::panels::Screen::Remote {
-        return crate::remote::composer(s, k, padding, layers);
-    }
-    let Some(index) = crate::split::composer_target(live(s)) else {
+    let l = live(s);
+    let Some(owner) = Draft::current(l) else {
         return col();
     };
-    let external = external_bar(s, index, k);
-    if let Some(prompt) = crate::questions::active(live(s), index) {
-        let questions = crate::questions::view(s, k, index, prompt, padding);
-        return match external {
-            Some(bar) => col().w_full().child(bar).child(questions),
-            None => questions,
-        };
+    let index = match &owner {
+        Draft::Session(index) => Some(*index),
+        Draft::Boat(..) => None,
+        Draft::Home(_) => return col(),
+    };
+    let external = index.and_then(|i| external_bar(s, i, k));
+    if let Some(index) = index {
+        if let Some(prompt) = crate::questions::active(l, index) {
+            let questions = crate::questions::view(s, k, index, prompt, padding);
+            return match external {
+                Some(bar) => col().w_full().child(bar).child(questions),
+                None => questions,
+            };
+        }
+        if l.commands.side_editors.contains_key(&index) {
+            return crate::commands::side_view(s, k, index, padding);
+        }
+    } else if let Some(setup) = crate::remote::setup_dock(s, k, padding) {
+        return setup;
     }
-    if live(s).commands.side_editors.contains_key(&index) {
-        return crate::commands::side_view(s, k, index, padding);
-    }
-    crate::completion::overlay(s, k, layers);
-    let live = live(s);
-    if index >= live.app.sessions.len() || index >= live.drafts.len() {
+    let Some(draft) = owner.text(l) else {
         return col();
-    }
-    let session = &live.app.sessions[index];
-    let draft = &live.drafts[index];
-    let queued = live.app.will_queue(index);
-    let input = crate::composer::message(
+    };
+    let Some(scroll) = owner.scroll_state(l) else {
+        return col();
+    };
+    crate::completion::overlay(s, k, layers);
+    let queued = index.is_some_and(|i| l.app.will_queue(i));
+    let (key, context_key) = match &owner {
+        Draft::Session(i) => (format!("live-draft-{i}"), format!("composer-context-{i}")),
+        Draft::Boat(_, thread) => (
+            format!("remote-draft-{thread}"),
+            format!("composer-context-remote-{thread}"),
+        ),
+        Draft::Home(_) => unreachable!(),
+    };
+    let edit_owner = owner.clone();
+    let mut input = crate::composer::message(
         k,
         draft,
         if queued {
@@ -50,50 +66,112 @@ pub fn composer(s: &Workspace, k: &Kit, padding: f32, wide: bool, layers: &mut V
         } else {
             "Ask anything…"
         },
-        if session.scope.provider == caelum_core::application::Provider::OpenCode {
+        if index.is_none() {
+            "Enter to send · Shift+Enter for a new line"
+        } else if owner.provider(l) == caelum_core::application::Provider::OpenCode {
             "Use / for commands, @ for files, # for PRs, $ for skills."
         } else {
             "Use / for commands, @ for files, # for PRs."
         },
     )
     .edit_menu_changed(
-        format!("live-draft-{index}"),
-        move |s| live_mut(s).drafts.get_mut(index),
+        key,
+        move |s| edit_owner.text_mut(live_mut(s)),
         crate::completion::changed,
-    )
-    .on_input_paste(move |s: &mut Workspace, content, _| {
-        if let Some(image) = content.image() {
-            live_mut(s)
-                .app
-                .attach_image(index, "Pasted image.png".into(), image.png().to_vec());
-            return true;
-        }
-        let l = live_mut(s);
-        let draft = &l.drafts[index];
-        let (start, end) = draft.range();
-        l.app.sessions[index].sync_draft_text(&draft.text);
-        if l.app
-            .paste_text(index, start..end, content.text())
-            .is_some()
-        {
-            l.schedule();
-        }
-        false
-    })
-    .on_drop_files(move |s: &mut Workspace, paths, _| {
-        let project = live_mut(s).app.sessions[index].scope.project.clone();
-        for path in paths {
-            match path.strip_prefix(&project) {
-                Ok(path) => live_mut(s)
-                    .app
-                    .attach_file(index, path.to_string_lossy().into_owned()),
-                Err(_) => live_mut(s).app.sessions[index].attachment_error(
-                    path.to_string_lossy().into_owned(),
-                    "Drop files from this session’s project".into(),
-                ),
+    );
+    let strip_gap = 4.0;
+    let strip = index.and_then(|i| crate::subagents::composer_strip(s, k, i));
+    let strip_space = strip
+        .as_ref()
+        .and_then(|_| rune::memo::window_layout("subagents-composer-strip"))
+        .map_or(0.0, |r| r[3] + strip_gap);
+    let context = col()
+        .key(context_key.clone())
+        .w_full()
+        .max_h((280.0 - strip_space).clamp(0.0, 180.0))
+        .gap(6.0)
+        .children(crate::split::composer_target_bar(s, k))
+        .children(external);
+    let (context, actions, usage) = if let Some(index) = index {
+        input = attachments(input, index);
+        session_context(s, k, index, wide, context, strip.is_some())
+    } else {
+        let Some((context, actions)) = crate::remote::turn_context(s, k, context) else {
+            return col();
+        };
+        (context, actions, None)
+    };
+    let card = ui::composer_card(
+        col()
+            .w_full()
+            .gap(strip_gap)
+            .children(strip)
+            .child(crate::composer::editor(
+                s,
+                &context_key,
+                input,
+                strip_space,
+                scroll,
+                l.composer.selected.as_ref() == Some(&owner),
+            )),
+        chrome::toolbar(s, k, actions, usage),
+        context,
+        k,
+    );
+    chrome::dock(s, k, card, Some(padding), layers)
+}
+
+fn attachments(input: El, index: usize) -> El {
+    input
+        .on_input_paste(move |s: &mut Workspace, content, _| {
+            if let Some(image) = content.image() {
+                live_mut(s).app.attach_image(
+                    index,
+                    "Pasted image.png".into(),
+                    image.png().to_vec(),
+                );
+                return true;
             }
-        }
-    });
+            let l = live_mut(s);
+            let draft = &l.drafts[index];
+            let (start, end) = draft.range();
+            l.app.sessions[index].sync_draft_text(&draft.text);
+            if l.app
+                .paste_text(index, start..end, content.text())
+                .is_some()
+            {
+                l.schedule();
+            }
+            false
+        })
+        .on_drop_files(move |s: &mut Workspace, paths, _| {
+            let project = live_mut(s).app.sessions[index].scope.project.clone();
+            for path in paths {
+                match path.strip_prefix(&project) {
+                    Ok(path) => live_mut(s)
+                        .app
+                        .attach_file(index, path.to_string_lossy().into_owned()),
+                    Err(_) => live_mut(s).app.sessions[index].attachment_error(
+                        path.to_string_lossy().into_owned(),
+                        "Drop files from this session’s project".into(),
+                    ),
+                }
+            }
+        })
+}
+
+fn session_context(
+    s: &Workspace,
+    k: &Kit,
+    index: usize,
+    wide: bool,
+    context: El,
+    has_strip: bool,
+) -> (El, El, Option<El>) {
+    let live = live(s);
+    let session = &live.app.sessions[index];
+    let draft = &live.drafts[index];
+    let queued = live.app.will_queue(index);
     let actions = turn::controls(
         k,
         "",
@@ -114,13 +192,12 @@ pub fn composer(s: &Workspace, k: &Kit, padding: f32, wide: bool, layers: &mut V
         }),
     );
     let shells = crate::shells::view(s, k, index);
-    let strip = crate::subagents::composer_strip(s, k, index);
     let has_queue = !session.queue.is_empty() || !session.inbox.items.is_empty();
     let activity = activity(session, live.app.needs_input(session))
         .filter(|a| {
             // Task counts already describe the generic working state. The
             // queue has its own header; preserve its progress and any foreground work.
-            let redundant = strip.is_some()
+            let redundant = has_strip
                 && !has_queue
                 && !session.submitting()
                 && a.kind == ActivityKind::Working
@@ -135,24 +212,12 @@ pub fn composer(s: &Workspace, k: &Kit, padding: f32, wide: bool, layers: &mut V
     } else {
         activity.map(El::w_full)
     };
-    let strip_gap = 4.0;
-    let strip_space = strip
-        .as_ref()
-        .and_then(|_| rune::memo::window_layout("subagents-composer-strip"))
-        .map_or(0.0, |r| r[3] + strip_gap);
-    let context_key = format!("composer-context-{index}");
-    let context = col()
-        .key(context_key.clone())
-        .w_full()
-        .max_h((280.0 - strip_space).clamp(0.0, 180.0))
+    let context = context
         .scroll_margin(if has_queue || session.shells.len() > 1 {
             28.
         } else {
             0.
         })
-        .gap(6.0)
-        .children(crate::split::composer_target_bar(s, k))
-        .children(external)
         .children(crate::worktree::setup_banner(s, k, &session.scope.project))
         .children(crate::composer::overlap::warning(live, index, k))
         .children(status)
@@ -166,24 +231,7 @@ pub fn composer(s: &Workspace, k: &Kit, padding: f32, wide: bool, layers: &mut V
     });
     let usage = (pinned.is_some() || meter.is_some())
         .then(|| row().center_y().gap(5.).children(pinned).children(meter));
-    let card = ui::composer_card(
-        col()
-            .w_full()
-            .gap(strip_gap)
-            .children(strip)
-            .child(crate::composer::editor(
-                s,
-                &context_key,
-                input,
-                strip_space,
-                &live.composer.editors[index],
-                live.composer.selected == Some(index),
-            )),
-        chrome::toolbar(s, k, actions, usage),
-        context,
-        k,
-    );
-    chrome::dock(s, k, card, Some(padding), layers)
+    (context, actions, usage)
 }
 
 fn external_bar(s: &Workspace, index: usize, k: &Kit) -> Option<El> {

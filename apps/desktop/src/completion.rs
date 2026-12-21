@@ -272,7 +272,11 @@ pub fn changed(s: &mut Workspace, _: &mut Tx) {
     if matches!(l.completion.phase, Phase::Dismissed(_)) {
         l.completion.phase = Phase::Available;
     }
-    if let Some(index) = crate::split::composer_target(l) {
+    if let Some(crate::composer::chrome::Draft::Boat(_, owner)) =
+        crate::composer::chrome::Draft::current(l)
+    {
+        crate::remote::draft_changed(l, &owner);
+    } else if let Some(index) = crate::split::composer_target(l) {
         l.app.sessions[index].completion_generation += 1;
         if let Some(editor) = l.commands.side_editors.get(&index) {
             l.app.sessions[index].side_draft.clone_from(&editor.text);

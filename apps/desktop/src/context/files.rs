@@ -40,7 +40,14 @@ pub(crate) fn path(
         .on_secondary_press(move |s: &mut Workspace, at, _| {
             let l = live(s);
             let press = press.clone();
-            let owner = Draft::for_file(l, &project);
+            let owner = Draft::for_file(l, &project).filter(|draft| {
+                !matches!(draft, Draft::Boat(..))
+                    || l.app
+                        .services
+                        .checkouts
+                        .get(&project)
+                        .is_some_and(|c| c.files.contains_key(&path))
+            });
             let project = project.clone();
             let path = path.clone();
             let opened = l
@@ -108,6 +115,23 @@ pub(crate) fn path(
                     match owner {
                         Some(Draft::Home(_)) => l.app.home_attach_file(path),
                         Some(Draft::Session(i)) => l.app.attach_file(i, path),
+                        Some(draft @ Draft::Boat(..)) => {
+                            if let Some(file) = l
+                                .app
+                                .services
+                                .checkouts
+                                .get(&project)
+                                .and_then(|c| c.files.get(&path))
+                            {
+                                let snapshot = caelum_core::application::Attachment::new(
+                                    path,
+                                    file.content.clone(),
+                                    None,
+                                    file.truncated,
+                                );
+                                draft.attach_snapshot(l, &project, snapshot);
+                            }
+                        }
                         _ => {}
                     }
                 }

@@ -421,10 +421,7 @@ fn inspector(s: &Workspace, k: &Kit) -> El {
 
 fn peaceful_toggle(s: &Workspace, k: &Kit) -> Option<El> {
     let l = live::live(s);
-    if !matches!(
-        l.panels.screen,
-        panels::Screen::Conversation | panels::Screen::Remote
-    ) {
+    if !matches!(l.panels.screen, panels::Screen::Conversation) {
         return None;
     }
     let active = l.app.preferences.peaceful_mode;
@@ -555,7 +552,7 @@ fn window(s: &Workspace, cx: &mut Cx<Workspace>, k: Kit, glass: bool) -> El {
     };
     let has_composer = s.live.as_ref().is_none_or(|live| {
         if split_visible {
-            split::composer_target(live).is_some()
+            live.focused_session().is_some()
         } else {
             !matches!(
                 live.panels.screen,

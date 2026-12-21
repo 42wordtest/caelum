@@ -30,7 +30,7 @@ pub(crate) use heading::{browse_button, heading, session_badges, session_heading
 pub(crate) use menus::archive_disabled;
 pub use menus::{delete_confirmation, new_general_session, overlays};
 pub(crate) use navigation::select_feed;
-pub(crate) use reading::{Bookmark, wrap_with_jump};
+pub(crate) use reading::{Bookmark, Place, ScrollFrame};
 pub use runtime::setup;
 pub(crate) use sidebar::SESSION_ROW_HEIGHT;
 pub use sidebar::on_key as sidebar_key;
@@ -242,12 +242,15 @@ impl Live {
     }
 
     pub fn focus(&mut self) {
-        if self.panels.screen == crate::panels::Screen::Remote {
-            crate::remote::focus(self);
-            return;
+        use crate::composer::chrome::Draft;
+        let owner = Draft::current(self);
+        for draft in self.composer.threads.values_mut() {
+            draft.text.focused = false;
         }
-        if self.panels.screen == crate::panels::Screen::Home {
-            self.home.editor.focused = true;
+        if let Some(draft @ (Draft::Home(_) | Draft::Boat(..))) = owner {
+            if let Some(editor) = draft.text_mut(self) {
+                editor.focused = true;
+            }
             return;
         }
         self.overview.search.focused = crate::overview::active(self);
@@ -446,60 +449,72 @@ impl Live {
     }
 
     pub fn working(&self) -> bool {
-        if self.panels.screen == crate::panels::Screen::Remote {
-            return self
-                .app
-                .remote
-                .saved
-                .selected
-                .as_ref()
-                .is_some_and(|id| self.app.remote_turn_active(id));
-        }
-        crate::split::composer_target(self).is_some_and(|index| self.app.sessions[index].working())
+        self.focused_session()
+            .is_some_and(|owner| owner.working(&self.app))
     }
 
     pub fn stop(&mut self) {
         self.schedule();
-        if self.panels.screen == crate::panels::Screen::Remote {
-            if let Some(id) = self.app.remote.saved.selected.clone() {
-                self.app.interrupt_remote(&id);
-            }
-            return;
-        }
-        if let Some(index) = crate::split::composer_target(self) {
-            self.app.cancel(index);
+        if let Some(owner) = self.focused_session() {
+            owner.cancel(&mut self.app);
         }
     }
 
     pub fn send(&mut self, tx: &mut Tx) {
-        if let Some(index) = crate::split::composer_target(self) {
-            self.send_to(index, tx);
-        }
-    }
-
-    pub fn send_to(&mut self, index: usize, tx: &mut Tx) {
-        if !crate::remote::native::ready(self)
-            || index >= self.drafts.len()
-            || crate::composer::voice::busy(self)
-        {
+        use crate::composer::chrome::Draft;
+        use caelum_core::application::FeedSession;
+        let Some(owner) = self.focused_session() else {
+            return;
+        };
+        if crate::composer::voice::busy(self) {
             return;
         }
+        let (draft, key, slot) = match &owner {
+            FeedSession::Local(index) => {
+                if !crate::remote::native::ready(self) || *index >= self.drafts.len() {
+                    return;
+                }
+                let split =
+                    self.secondary_session() == Some(*index) && self.app.selected != Some(*index);
+                let prefix = if split { "split" } else { "live" };
+                (
+                    Draft::Session(*index),
+                    format!("{prefix}-transcript-{index}"),
+                    Some(*index),
+                )
+            }
+            FeedSession::Vm(link) => {
+                if !crate::remote::has_draft(self) {
+                    return;
+                }
+                (
+                    Draft::Boat(link.checkout.clone(), link.thread.clone()),
+                    format!("remote-transcript-{}", link.thread),
+                    None,
+                )
+            }
+        };
         let trace = self.latency.begin("send");
-        self.latency.track(trace, Some(index), false);
+        self.latency.track(trace, slot, false);
         self.schedule();
-        if self.app.send(index, self.drafts[index].text.clone()) {
-            crate::composer::voice::sent(self, crate::composer::chrome::Draft::Session(index));
-            self.drafts[index].clear();
-            self.commands.previous_drafts[index].clear();
-            self.drafts[index].focused = true;
-            let is_split =
-                self.secondary_session() == Some(index) && self.app.selected != Some(index);
-            let key = if is_split {
-                format!("split-transcript-{index}")
-            } else {
-                format!("live-transcript-{index}")
-            };
-            tx.scroll_to_bottom(key);
+        let Some(text) = draft.text(self).map(|d| d.text.clone()) else {
+            return;
+        };
+        match owner.submit(&mut self.app, &text) {
+            Ok(true) => {
+                crate::composer::voice::sent(self, draft.clone());
+                if let Some(editor) = draft.text_mut(self) {
+                    editor.clear();
+                    editor.focused = true;
+                }
+                match owner {
+                    FeedSession::Local(i) => self.commands.previous_drafts[i].clear(),
+                    FeedSession::Vm(link) => crate::remote::draft_changed(self, &link.thread),
+                }
+                tx.scroll_to_bottom(key);
+            }
+            Err(error) => crate::remote::draft_error(self, &owner, error),
+            Ok(false) => {}
         }
     }
 

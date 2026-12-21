@@ -41,7 +41,7 @@ pub use crate::palette::destinations::open_launcher;
 pub(crate) use appearance::State as AppearanceState;
 pub(crate) use appearance::{appearance_settings, sync as sync_appearance};
 pub use changes::select_change;
-pub(crate) use changes::status_badge;
+pub(crate) use changes::{change_row, layout as diff_layout, status_badge};
 pub use context_breakdown::context_meter;
 pub use context_breakdown::context_pill;
 pub(crate) use context_breakdown::{compact_tokens, resolved_limit};
@@ -97,7 +97,6 @@ pub enum Screen {
     Subagents,
     Runner,
     Review,
-    Remote,
     VmLogin,
     VmSetup,
     RemoveVm,
@@ -660,7 +659,10 @@ pub fn show(s: &mut Workspace, screen: Screen) {
         crate::settings::open(l);
         return;
     }
-    if live(s).panels.screen == Screen::Remote && screen == Screen::Changes {
+    if matches!(screen, Screen::Files | Screen::Changes) {
+        s.restore_docks();
+    }
+    if live(s).managed_thread() && screen == Screen::Changes {
         crate::remote::select_changes(s);
         return;
     }

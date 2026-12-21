@@ -156,7 +156,6 @@ pub(crate) fn worktree_branch<'a>(app: &'a Application, tree: &'a GitWorktree) -
 pub(crate) fn displayed_project(l: &Live) -> Option<&str> {
     match l.panels.screen {
         Screen::Automations => navigation_path(l),
-        Screen::Remote => None,
         Screen::Home | Screen::Conversation => focused_project(l),
         _ if crate::split::composer_target(l).is_some() => focused_project(l),
         _ if l
@@ -173,7 +172,7 @@ pub(crate) fn displayed_project(l: &Live) -> Option<&str> {
 
 pub(crate) fn displayed_checkout(l: &Live) -> Option<String> {
     use caelum_core::remote::native::project_key;
-    if l.panels.screen == Screen::Remote {
+    if l.managed_thread() {
         return l.app.remote.saved.selected.as_deref().map(project_key);
     }
     Some(l.app.terminal_checkout(displayed_project(l)?))

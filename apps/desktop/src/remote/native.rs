@@ -186,7 +186,7 @@ fn session_project(l: &Live) -> Option<String> {
     crate::checkouts::navigation_path(l)
         .map(str::to_owned)
         .or_else(|| {
-            (l.panels.screen == Screen::Remote)
+            l.managed_thread()
                 .then(|| {
                     l.app
                         .remote
@@ -502,7 +502,7 @@ mod tests {
         let mut state = workspace("remote-runner");
         let l = live_mut(&mut state);
         l.app.active_project = Some("/projects/caelum".into());
-        l.panels.screen = Screen::Remote;
+        l.panels.screen = Screen::Conversation;
 
         assert_eq!(
             owner(l).as_deref(),
@@ -564,7 +564,7 @@ mod tests {
         {
             let l = live_mut(&mut state);
             l.app.active_project = Some("boat://checkout/checkout-example".into());
-            l.panels.screen = Screen::Remote;
+            l.panels.screen = Screen::Conversation;
             show_terminal(l);
             assert_eq!(
                 terminal_project(l).as_deref(),
@@ -620,7 +620,7 @@ mod tests {
         let l = live_mut(&mut state);
         let project = "boat://checkout/checkout-example";
         l.app.active_project = Some(project.into());
-        l.panels.screen = Screen::Remote;
+        l.panels.screen = Screen::Conversation;
         show_terminal(l);
         assert_eq!(terminal_project(l).as_deref(), Some(project));
         assert!(lane_to_connect(l, project).is_some());

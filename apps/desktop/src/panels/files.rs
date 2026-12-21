@@ -10,8 +10,6 @@ use rune_kit::{Kit, diff, glyphs};
 use crate::live::{Live, live, live_mut};
 use crate::{Workspace, quiet_button, ui};
 
-use super::Screen;
-
 /// The tree, path matches and text matches use the same monochrome symbols.
 fn file_icon(path: &str) -> &'static rune::Icon {
     static CODE: rune::Icon = rune::Icon {
@@ -52,7 +50,7 @@ pub(super) struct Browser {
 }
 
 pub(crate) fn context_project(l: &Live) -> Option<String> {
-    if l.panels.screen == Screen::Remote {
+    if l.managed_thread() {
         return crate::checkouts::displayed_checkout(l);
     }
     crate::checkouts::displayed_project(l).map(str::to_owned)
@@ -60,6 +58,7 @@ pub(crate) fn context_project(l: &Live) -> Option<String> {
 
 fn sync_owner(l: &mut Live) -> bool {
     let owner = context_project(l);
+    let managed = l.managed_thread();
     let browser = &mut l.panels.browser;
     if browser.project == owner {
         return false;
@@ -69,7 +68,7 @@ fn sync_owner(l: &mut Live) -> bool {
     browser.search = Default::default();
     // A pane or Home destination can change while the inspector stays open.
     if let Some(project) = &browser.project
-        && (l.panels.screen != Screen::Remote || connected(&l.app, &l.native, project))
+        && (!managed || connected(&l.app, &l.native, project))
         && !l
             .app
             .services
@@ -209,7 +208,7 @@ fn tab_name(name: &str, selected: bool, k: &Kit) -> El {
 }
 
 pub(super) fn refresh_project(l: &mut Live, project: &str) {
-    if l.panels.screen == Screen::Remote && !connected(&l.app, &l.native, project) {
+    if l.managed_thread() && !connected(&l.app, &l.native, project) {
         return;
     }
     if let Some(path) = l
@@ -261,7 +260,7 @@ pub(super) fn controls(l: &Live, k: &Kit) -> Option<El> {
         .files
         .get(&project)
         .is_some_and(|f| !f.expanded.is_empty());
-    if l.panels.screen == Screen::Remote && !has_cached_files(&l.app, &project, checkout) {
+    if l.managed_thread() && !has_cached_files(&l.app, &project, checkout) {
         return None;
     }
     Some(
@@ -328,7 +327,7 @@ pub(super) fn files(s: &Workspace, k: &Kit) -> El {
             k,
         );
     };
-    if l.panels.screen == Screen::Remote && !connected(&l.app, &l.native, &project) {
+    if l.managed_thread() && !connected(&l.app, &l.native, &project) {
         let supported = l
             .app
             .native_checkout(&project)

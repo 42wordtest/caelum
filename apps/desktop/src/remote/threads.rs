@@ -25,7 +25,7 @@ pub(crate) fn start(s: &mut Workspace, id: &str) {
     }
     let current_vm = match l.panels.screen {
         Screen::Home => None,
-        Screen::Remote => l.app.remote.saved.selected.as_deref(),
+        Screen::Conversation if l.managed_thread() => l.app.remote.saved.selected.as_deref(),
         _ => super::native::selected(l),
     };
     if crate::palette::destinations::shown(l)
@@ -69,7 +69,7 @@ pub(crate) fn start_displayed(s: &mut Workspace, id: &str) {
         _ => NewThread::Picker,
     };
     match action {
-        NewThread::KeepDraft => super::conversation::focus(live_mut(s)),
+        NewThread::KeepDraft => live_mut(s).focus(),
         NewThread::Native(provider) => super::checkout::session_for(
             s,
             id,

@@ -25,7 +25,7 @@ pub(crate) fn open_chat_link(s: &mut Workspace, owner: &FeedSession, url: &str, 
             (session.scope.project.clone(), Some(*index))
         }
         FeedSession::Vm(link) => {
-            if l.panels.screen != Screen::Remote
+            if !l.managed_thread()
                 || l.app.selected_feed_session().as_ref() != Some(owner)
                 || !l.app.can_open_vm_session(&link.checkout)
             {

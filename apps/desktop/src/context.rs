@@ -241,7 +241,7 @@ impl Menu {
         use crate::split::SplitOrientation::{Horizontal, Vertical};
 
         let width = l.window_width.get();
-        if l.app.selected.is_none() || !Horizontal.fits(width) {
+        if !l.can_pair_session() || !Horizontal.fits(width) {
             return self;
         }
         if Vertical.fits(width) {

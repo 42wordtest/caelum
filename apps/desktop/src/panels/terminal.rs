@@ -639,7 +639,8 @@ mod tests {
             new_terminal(&mut state, previous.into(), &mut Tx::default());
             assert_eq!(live(&state).panels.terminals.tabs_for(previous).count(), 0);
         }
-        live_mut(&mut state).panels.screen = Screen::Remote;
+        live_mut(&mut state).app.leave_conversation();
+        live_mut(&mut state).panels.screen = Screen::Conversation;
         new_terminal(&mut state, previous.into(), &mut Tx::default());
         assert_eq!(live(&state).panels.terminals.tabs_for(previous).count(), 0);
         std::fs::remove_dir(previous).unwrap();
@@ -721,7 +722,7 @@ mod tests {
         let mut state = Workspace::live(None);
         let l = live_mut(&mut state);
         l.app.remote.saved.selected = Some("machine".into());
-        l.panels.screen = Screen::Remote;
+        l.panels.screen = Screen::Conversation;
         l.panels.terminal.show_for_test();
         let owner = "boat://checkout/machine";
         let id = l
@@ -744,7 +745,7 @@ mod tests {
         let l = live_mut(&mut state);
         l.app.active_project = Some("/projects/local".into());
         l.app.remote.saved.selected = None;
-        l.panels.screen = Screen::Remote;
+        l.panels.screen = Screen::Conversation;
         assert_eq!(terminal_owner(l), None);
         assert!(availability(l, None).is_err());
     }
@@ -845,7 +846,7 @@ mod tests {
         crate::remote::scene(&mut state, "remote-changes");
         let owner = "boat://checkout/checkout-example";
         let l = live_mut(&mut state);
-        l.panels.screen = Screen::Remote;
+        l.panels.screen = Screen::Conversation;
         l.panels.terminal.show_for_test();
         let id = l
             .panels
@@ -1059,7 +1060,7 @@ mod tests {
         let owner = "boat://checkout/checkout-example";
         {
             let l = state.live.as_mut().unwrap();
-            l.panels.screen = Screen::Remote;
+            l.panels.screen = Screen::Conversation;
             l.panels.terminal.show_for_test();
             assert!(
                 connecting(l, owner),
@@ -1104,7 +1105,7 @@ mod tests {
         let id = {
             let l = state.live.as_mut().unwrap();
             l.app.active_project = Some("/projects/previous".into());
-            l.panels.screen = Screen::Remote;
+            l.panels.screen = Screen::Conversation;
             l.panels.terminal.show_for_test();
             l.app.remote.saved.selected = Some("next".into());
             let id = l.panels.terminals.fixture(
