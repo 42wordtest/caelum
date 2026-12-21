@@ -10,57 +10,12 @@ use caelum_core::{
     application::Provider,
     remote::{
         Job,
-        native::{SessionIntent, Status, checkout_id, lane},
+        native::{Blocked, SessionIntent, Status, checkout_id, lane},
     },
 };
 pub(crate) use connections::Connections;
 use rune::{El, icon, row, text};
 use rune_kit::{ButtonVariant, Kit};
-
-enum Blocked {
-    Removed,
-    Account,
-    Stopped,
-    SshRemoved,
-}
-
-impl Blocked {
-    fn reason(&self) -> &'static str {
-        match self {
-            Self::Removed => "VM checkout removed.",
-            Self::Account => "Connect the Boat account that owns this session in Settings.",
-            Self::Stopped => "VM stopped. Your draft is saved.",
-            Self::SshRemoved => "Saved SSH machine removed.",
-        }
-    }
-}
-
-fn unavailable(app: &caelum_core::application::Workspace, id: &str) -> Option<Blocked> {
-    let Some(c) = app.remote.saved.checkouts.get(id) else {
-        return Some(Blocked::Removed);
-    };
-    if c.is_personal(id) {
-        let saved = c
-            .ssh_machine_id()
-            .is_some_and(|machine| app.remote.saved.ssh_machines.contains_key(machine));
-        return (!saved).then_some(Blocked::SshRemoved);
-    }
-    if matches!(
-        app.remote.connection,
-        caelum_core::remote::Connection::SignedOut
-    ) || app
-        .remote
-        .inventory
-        .as_ref()
-        .is_some_and(|i| i.account != c.source.account)
-    {
-        return Some(Blocked::Account);
-    }
-    if app.vm_stopped(id) {
-        return Some(Blocked::Stopped);
-    }
-    None
-}
 
 /// The last explicitly selected provider for a personal checkout. This must not
 /// use `opencode_runner`: that only records whether the OpenCode lane is eligible.
@@ -98,17 +53,11 @@ pub(crate) fn ready(l: &Live) -> bool {
 }
 
 pub(crate) fn project_ready(l: &Live, project: &str) -> bool {
-    checkout_id(project).is_none_or(|id| {
-        unavailable(&l.app, id).is_none()
-            && (!caelum_core::remote::native::runner_project(project)
-                || l.app.remote.saved.checkouts[id].opencode_runner)
-            && !matches!(l.app.remote.jobs.get(id), Some(Job::Deleting(_)))
-            && l.app.can_open_vm_session(id)
-            && !matches!(
-                l.native.status(lane(project).unwrap_or(id)),
-                Some(Status::Disconnected(_))
-            )
-    })
+    l.app.project_accessible(project)
+        && !matches!(
+            lane(project).and_then(|key| l.native.status(key)),
+            Some(Status::Disconnected(_))
+        )
 }
 
 /// Unlike draft submissions, Git changes aren't queued while SSH connects.
@@ -262,15 +211,8 @@ fn terminal_project(l: &Live) -> Option<String> {
 /// Both the session lane and the Terminal's owner come through the same
 /// authenticated-checkout gate; local or missing projects never start SSH.
 fn lane_to_connect<'a>(l: &Live, project: &'a str) -> Option<&'a str> {
-    let id = checkout_id(project)?;
     let key = lane(project)?;
-    if l.native.status(key).is_some()
-        || !l.app.can_open_vm_session(id)
-        || unavailable(&l.app, id).is_some()
-    {
-        return None;
-    }
-    (key == id || l.app.remote.saved.checkouts.get(id)?.opencode_runner).then_some(key)
+    (l.native.status(key).is_none() && l.app.project_accessible(project)).then_some(key)
 }
 
 fn ensure_lane(l: &mut Live, project: &str) {
@@ -311,7 +253,7 @@ pub(crate) fn poll(l: &mut Live) -> bool {
                         let retired = l.app.native_connection_lost(&project);
                         l.apply_events(retired);
                         if !l.app.personal_checkout(id)
-                            && unavailable(&l.app, id).is_none()
+                            && l.app.checkout_blocker(id).is_none()
                             && !l.app.remote.jobs.contains_key(id)
                             && l.app.can_open_vm_session(id)
                         {
@@ -350,7 +292,8 @@ pub(crate) fn banner(s: &Workspace, k: &Kit) -> Option<El> {
             .machine()
             .is_some_and(|m| matches!(m.state.as_str(), "stopped" | "archived"));
     let key = lane(project)?.to_owned();
-    let (message, action, warning) = match (unavailable(&l.app, id), job, l.native.status(&key)) {
+    let (message, action, warning) = match (l.app.checkout_blocker(id), job, l.native.status(&key))
+    {
         (_, Some(Job::Deleting(_)), _) if personal => ("Removing machine…", None, true),
         (_, Some(Job::Deleting(_)), _) => ("Deleting VM on Boat…", None, true),
         (Some(block), _, _) => (

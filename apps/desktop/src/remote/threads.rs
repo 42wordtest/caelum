@@ -6,14 +6,15 @@ use crate::{
 };
 use caelum_core::{application::Provider, remote::VmProvider};
 use rune::El;
-use rune_kit::{ButtonVariant, Kit};
+use rune_kit::Kit;
 
 pub(super) fn button(id: &str, k: &Kit) -> El {
     let id = id.to_owned();
-    ui::Button::new("Conversations")
-        .variant(ButtonVariant::GhostMuted)
-        .on_press_tx(move |s, tx| crate::commands::sessions::open_machine(s, id.clone(), tx))
+    crate::quiet_button(&ui::CLOCK, "Conversations")
         .build(k)
+        .on_press(move |s: &mut Workspace, tx: &mut rune::Tx| {
+            crate::commands::sessions::open_machine(s, id.clone(), tx)
+        })
         .key("vm-threads")
 }
 

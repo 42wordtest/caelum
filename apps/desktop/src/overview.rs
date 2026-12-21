@@ -580,21 +580,12 @@ pub(super) fn choose(s: &mut Workspace, id: &FeedSession, tx: &mut Tx) {
     live_mut(s).overview.pending_bookmark.set(None);
     let l = live(s);
     let current = l.app.selected_feed_session().as_ref() == Some(id);
-    match id {
-        FeedSession::Local(i) => {
-            let l = live_mut(s);
-            l.overview.search.focused = false;
-            l.overview.return_to = None;
-            crate::live::select_session(s, *i);
-            if !current {
-                live(s).restore_reading(*i, tx);
-            }
-        }
-        FeedSession::Vm(link) => {
-            live_mut(s).overview.search.focused = false;
-            live_mut(s).overview.return_to = None;
-            crate::remote::open_session_row(s, link);
-        }
+    let l = live_mut(s);
+    l.overview.search.focused = false;
+    l.overview.return_to = None;
+    crate::live::select_feed(s, id);
+    if !current && let FeedSession::Local(i) = id {
+        live(s).restore_reading(*i, tx);
     }
     live_mut(s).focus();
 }

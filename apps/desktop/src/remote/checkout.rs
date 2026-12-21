@@ -2,14 +2,12 @@ use crate::{
     Workspace,
     live::{Live, live, live_mut},
     panels::Screen,
-    ui,
 };
 use caelum_core::{
     application::Provider,
     remote::{VmLink, native::SessionIntent},
 };
-use rune::{El, Tx};
-use rune_kit::Kit;
+use rune::Tx;
 use std::time::Instant;
 
 #[derive(Clone, Copy)]
@@ -116,7 +114,6 @@ fn show(s: &mut Workspace, focus_draft: bool) {
     super::conversation::sync_editor(l);
     super::conversation::set_focus(l, focus_draft);
     l.schedule();
-    s.inspector.set_open(false);
 }
 
 pub(crate) fn enter_new(s: &mut Workspace) {
@@ -308,23 +305,4 @@ pub(crate) fn sync(l: &mut Live, tx: &mut Tx) -> bool {
     changed |= super::changes::sync(l);
     changed |= super::personal::poll(l);
     changed
-}
-
-pub(crate) fn screen(
-    s: &Workspace,
-    k: &Kit,
-    padding: f32,
-    reduced: bool,
-    layers: &mut Vec<El>,
-) -> El {
-    let r = &live(s).app.remote;
-    let Some((id, c)) = r
-        .saved
-        .selected
-        .as_ref()
-        .and_then(|id| r.saved.checkouts.get_key_value(id))
-    else {
-        return ui::empty("No remote checkout", "Choose a VM under its project.", k);
-    };
-    super::conversation::view(s, k, id, c, padding, reduced, layers)
 }

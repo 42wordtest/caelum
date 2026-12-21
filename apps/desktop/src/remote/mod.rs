@@ -23,8 +23,9 @@ pub(crate) use changes::{inspector, open as open_changes, select as select_chang
 pub(crate) use checkout::enter_new;
 pub(crate) use checkout::launch_source_for;
 pub(crate) use checkout::open_session_row;
-pub(crate) use checkout::{screen, select, sync};
+pub(crate) use checkout::{select, sync};
 pub(crate) use conversation::focus;
+pub(crate) use conversation::{browse_button, composer, transcript};
 pub(crate) use conversation::{draft_editor, draft_editor_mut, send as send_draft};
 pub(crate) use create::button as create_button;
 pub(crate) use create::open as open_create;

@@ -1,7 +1,17 @@
 use super::Live;
 use crate::panels::Screen;
 use crate::split::ActivePane;
-use caelum_core::application::{Provider, Scope};
+use caelum_core::application::{FeedSession, Provider, Scope};
+
+pub(crate) fn select_feed(s: &mut crate::Workspace, entry: &FeedSession) {
+    match entry {
+        FeedSession::Local(index) => super::select_session(s, *index),
+        FeedSession::Vm(link) => {
+            crate::remote::open_session_row(s, link);
+            s.finish_sidebar_navigation();
+        }
+    }
+}
 
 impl Live {
     pub(crate) fn sync_tabs(&mut self) {

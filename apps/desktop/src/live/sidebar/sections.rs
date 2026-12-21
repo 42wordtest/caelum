@@ -1,4 +1,4 @@
-use super::{Feed, FeedSession, Panels, Screen, Workspace, live_mut, select};
+use super::{Feed, FeedSession, Panels, Screen, Workspace, live_mut, select_feed};
 use crate::live::Live;
 use caelum_core::application::Workspace as Application;
 use rune::{El, Tx};
@@ -111,8 +111,7 @@ pub(crate) fn open_section(s: &mut Workspace, chats: bool, tx: &mut Tx) {
         .filter(|row| row.project_group(&l.app).is_none() == chats && row.can_open(&l.app))
         .max_by_key(|row| (Some(row) == last, row.last_activity(&l.app)));
     match target {
-        Some(FeedSession::Local(i)) => select(s, i),
-        Some(FeedSession::Vm(link)) => crate::remote::open_session_row(s, &link),
+        Some(entry) => select_feed(s, &entry),
         None if chats => crate::live::new_general_session(s),
         None => {
             let project = l

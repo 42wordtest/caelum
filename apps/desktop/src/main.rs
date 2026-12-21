@@ -491,10 +491,6 @@ fn window(s: &Workspace, cx: &mut Cx<Workspace>, k: Kit, glass: bool) -> El {
         padding
     };
     let composer_wide = width > 760.0;
-    let remote = s
-        .live
-        .as_ref()
-        .is_some_and(|l| l.panels.screen == panels::Screen::Remote);
     let page = route == Some(panels::Placement::Page);
     let mut page_header = None;
     let main = if page {
@@ -503,8 +499,6 @@ fn window(s: &Workspace, cx: &mut Cx<Workspace>, k: Kit, glass: bool) -> El {
         view
     } else if layout.inspector_in_main {
         inspector(s, &k)
-    } else if remote {
-        remote::screen(s, &k, padding, cx.is_reduced_motion(), &mut layers)
     } else if home::is_home(s) {
         home::view(
             s,
@@ -569,7 +563,6 @@ fn window(s: &Workspace, cx: &mut Cx<Workspace>, k: Kit, glass: bool) -> El {
                     | panels::Screen::Automations
                     | panels::Screen::Overview
                     | panels::Screen::Review
-                    | panels::Screen::Remote
             )
         }
     });

@@ -98,7 +98,7 @@ pub(crate) fn terminal_owner(l: &Live) -> Option<String> {
         && crate::split::composer_target(l) == Some(*index)
         && writable_member(l, *index, path)
     {
-        return Some(crate::checkouts::terminal_checkout(l, path));
+        return Some(l.app.terminal_checkout(path));
     }
     crate::checkouts::displayed_checkout(l)
 }
@@ -113,7 +113,7 @@ pub(super) fn repository(s: &mut Workspace, project: &str, tx: &mut Tx) {
     if !primary && !writable_member(l, index, project) {
         return;
     }
-    let owner = crate::checkouts::terminal_checkout(l, project);
+    let owner = l.app.terminal_checkout(project);
     if l.app.checkout_directory(&owner) != l.app.checkout_directory(project) {
         return;
     }

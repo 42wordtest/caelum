@@ -141,6 +141,8 @@ pub(crate) fn view(
             .children(crate::subagents::parent_back_button(s, k, index))
             .child(live::session_badges(s, k, index, false))
             .children(live::browse_button(s, k, index));
+    } else if screen == panels::Screen::Remote && !page && !split {
+        trailing = trailing.children(crate::remote::browse_button(l, k));
     }
     let bar = shell::WindowTitlebar::from_insets(cx.chrome_insets())
         .key("workspace-titlebar")

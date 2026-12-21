@@ -71,10 +71,9 @@ pub(super) fn view(
         ))
         .help_side(rune::Side::Right)
     };
-    let target = link.clone();
+    let target = caelum_core::application::FeedSession::Vm(link.clone());
     let card = card.on_press(move |s: &mut Workspace| {
-        crate::remote::open_session_row(s, &target);
-        s.finish_sidebar_navigation();
+        super::select_feed(s, &target);
     });
     ui::selected_row(card, selected, k).mb(4.)
 }

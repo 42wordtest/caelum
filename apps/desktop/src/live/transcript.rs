@@ -24,6 +24,9 @@ pub fn transcript(s: &Workspace, k: &Kit, reduced: bool, padding: f32, layers: &
         return crate::panels::view(s, k, layers);
     }
     let live = live(s);
+    if live.panels.screen == crate::panels::Screen::Remote {
+        return crate::remote::transcript(s, k, padding, reduced);
+    }
     let mut content = col()
         .w_full()
         .max_w(theme::READING_WIDTH)
@@ -109,20 +112,7 @@ pub fn transcript_for(
     let transcript_key = format!("{prefix}-transcript-{index}");
     let far_from_bottom = live.reading[index].far_from_bottom;
     let working = session.working();
-    let container = col()
-        .key(transcript_key)
-        .role("region")
-        .label(if split {
-            "Split conversation"
-        } else {
-            "Conversation"
-        })
-        .w_full()
-        .grow(1.0)
-        .min_h(0.0)
-        .items_center()
-        .scroll(ScrollSpec { stick_bottom: true })
-        .scroll_edge_fade(20.0)
+    let container = viewport(transcript_key, split)
         .on_far_from_bottom_if(160.0, None, move |s, far| {
             super::reading::set_far_from_bottom(s, index, far)
         })
@@ -135,11 +125,7 @@ pub fn transcript_for(
         container
     };
     let container = container.child(
-        col()
-            .key(format!("{prefix}-rows-{index}"))
-            .w_full()
-            .max_w(theme::READING_WIDTH)
-            .growth(rune::GrowthSpec::default())
+        row_window(format!("{prefix}-rows-{index}"))
             .virtual_rows(
                 count + 2,
                 density.estimated_row_height,
@@ -214,13 +200,7 @@ pub fn transcript_for(
                     body
                 },
             )
-            // Keep the half-screen buffer used for reading restoration, but
-            // use more of it before committing a new window during a scroll.
-            .virtual_overscan(0.5, 0.1)
-            // Measure the whole window before restoring a bookmark; filling
-            // it over later frames can move the anchor after restoration.
-            .virtual_fill(rune::VirtualFill::Eager)
-            .virtual_rows_version(version.finish())
+            .transcript_window(version.finish())
             .on_visible_rows(move |s: &mut Workspace, range| {
                 let mut mounted = range
                     .filter_map(|row| visible.get(row.checked_sub(1)?))
@@ -287,7 +267,46 @@ pub fn transcript_for(
     )
 }
 
-pub(super) fn transcript_clearance(l: &super::Live) -> f32 {
+pub(crate) fn viewport(key: String, split: bool) -> El {
+    col()
+        .key(key)
+        .role("region")
+        .label(if split {
+            "Split conversation"
+        } else {
+            "Conversation"
+        })
+        .w_full()
+        .grow(1.0)
+        .min_h(0.0)
+        .items_center()
+        .scroll(ScrollSpec { stick_bottom: true })
+        .scroll_edge_fade(20.0)
+}
+
+pub(crate) fn row_window(key: String) -> El {
+    col()
+        .key(key)
+        .w_full()
+        .max_w(theme::READING_WIDTH)
+        .growth(rune::GrowthSpec::default())
+}
+
+pub(crate) trait TranscriptWindow {
+    fn transcript_window(self, version: u64) -> El;
+}
+
+impl TranscriptWindow for El {
+    fn transcript_window(self, version: u64) -> El {
+        // Measure the whole window before restoring a bookmark. Filling the
+        // buffer over later frames can move the anchor after restoration.
+        self.virtual_overscan(0.5, 0.1)
+            .virtual_fill(rune::VirtualFill::Eager)
+            .virtual_rows_version(version)
+    }
+}
+
+pub(crate) fn transcript_clearance(l: &super::Live) -> f32 {
     if crate::split::stacked_composer(l) {
         0.
     } else {

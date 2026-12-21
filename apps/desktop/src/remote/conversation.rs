@@ -1,12 +1,13 @@
 use super::setup::Dock;
 use crate::{
     Workspace,
+    composer::turn::{self, Stop, Submit},
     context::EditMenu,
     live::{Live, live, live_mut},
     ui,
 };
 use caelum_core::remote::{Checkout, Job, Thread, Turn};
-use rune::{El, Key, ScrollPos, TextEdit, TextStyle, Tx, col, icon, row, text_input};
+use rune::{El, ScrollPos, TextEdit, Tx, col, row};
 use rune_kit::{ButtonVariant, Kit};
 use std::{cell::Cell, collections::HashSet, rc::Rc};
 
@@ -18,7 +19,7 @@ pub(super) struct Editors {
     recovery: TextEdit,
     pub(super) reading: Rc<Cell<ScrollPos>>,
     pub(super) far_from_bottom: bool,
-    draft_scroll: Rc<Cell<ScrollPos>>,
+    editor: crate::composer::Editor,
     pub(super) summary: Option<String>,
     pub(super) open_work: HashSet<String>,
 }
@@ -78,7 +79,7 @@ pub(super) fn restore(l: &mut Live, tx: &mut Tx) -> bool {
             }
         }
         if dock == Dock::Draft {
-            tx.scroll_to_y("composer-editor", e.draft_scroll.get().offset[1]);
+            tx.scroll_to_y("composer-editor", e.editor.position.get().offset[1]);
         }
     }
     l.remote.mounted = next.map(|(key, dock)| (key.to_owned(), dock));
@@ -107,7 +108,6 @@ pub(super) fn sync_editor(l: &mut Live) {
 
 fn changed(s: &mut Workspace, owner: &str) {
     let l = live_mut(s);
-    l.completion.active = 0;
     if let Some(e) = l.remote.editors.get_mut(owner) {
         e.template_error = None;
         if !e.draft.text.starts_with('/') {
@@ -135,7 +135,12 @@ pub(crate) fn send(s: &mut Workspace, tx: &mut Tx, owner: &str) {
     let Some(id) = l.app.remote.saved.selected.clone() else {
         return;
     };
-    if l.app.remote.saved.checkouts[&id].thread.editor_key(&id) != owner
+    let Some(c) = l.app.remote.saved.checkouts.get(&id) else {
+        return;
+    };
+    if c.thread.editor_key(&id) != owner
+        || Dock::for_checkout(l, &id, c) != Dock::Draft
+        || !l.remote.editors.contains_key(owner)
         || crate::composer::voice::busy(l)
     {
         return;
@@ -172,89 +177,54 @@ pub(crate) fn send(s: &mut Workspace, tx: &mut Tx, owner: &str) {
     }
 }
 
-pub(super) fn view(
-    s: &Workspace,
-    k: &Kit,
-    id: &str,
-    c: &Checkout,
-    padding: f32,
-    reduced: bool,
-    layers: &mut Vec<El>,
-) -> El {
+fn selected(l: &Live) -> Option<(&str, &Checkout)> {
+    let saved = &l.app.remote.saved;
+    let id = saved.selected.as_deref()?;
+    Some((id, saved.checkouts.get(id)?))
+}
+
+pub(crate) fn transcript(s: &Workspace, k: &Kit, padding: f32, reduced: bool) -> El {
     let l = live(s);
-    let key = c.thread.editor_key(id);
-    let branch = super::status::branch(c);
-    let dock = Dock::for_checkout(l, id, c);
-    let body = col()
-        .w_full()
-        .h_full()
-        .min_h(0.0)
-        .items_center()
-        .child(ui::divider(k))
-        .child(
-            row()
-                .w_full()
-                .max_w(crate::theme::READING_WIDTH)
-                .px(padding)
-                .h(42.0)
-                .gap(7.0)
-                .center_y()
-                .child(
-                    icon(
-                        if dock != Dock::Draft && branch.is_some() {
-                            &ui::BRANCH
-                        } else {
-                            &ui::FOLDER
-                        },
-                        13.0,
-                    )
-                    .color(k.c.icon_muted),
-                )
-                .child(
-                    ui::caption(
-                        if dock == Dock::Draft {
-                            &c.source.repository
-                        } else {
-                            branch.unwrap_or(&c.source.repository)
-                        },
-                        k,
-                    )
-                    .truncate()
-                    .grow(1.0)
-                    .min_w(0.0)
-                    .help(branch.map_or_else(
-                        || c.source.repository.clone(),
-                        |b| format!("{} · {b}", c.source.repository),
-                    )),
-                )
-                .children((dock == Dock::Draft).then(|| super::threads::button(id, k)))
-                .children((dock == Dock::Draft).then(|| {
-                    crate::quiet_button(&ui::FILE, "View remote changes")
-                        .on_press(super::open_changes)
-                        .build(k)
-                        .key("remote-view-changes")
-                })),
-        )
-        .child(super::transcript::view(s, k, id, c, padding, reduced));
-    if dock == Dock::Setup {
-        return body.child(crate::composer::overlay(super::setup::view(
-            s, k, id, c, padding,
-        )));
+    let Some((id, c)) = selected(l) else {
+        return ui::empty("No remote checkout", "Choose a VM under its project.", k);
+    };
+    super::transcript::view(s, k, id, c, padding, reduced)
+}
+
+pub(crate) fn browse_button(l: &Live, k: &Kit) -> Option<El> {
+    let (id, c) = selected(l)?;
+    (Dock::for_checkout(l, id, c) == Dock::Draft).then(|| super::threads::button(id, k))
+}
+
+pub(crate) fn composer(s: &Workspace, k: &Kit, padding: f32, layers: &mut Vec<El>) -> El {
+    let l = live(s);
+    let Some((id, c)) = selected(l) else {
+        return col();
+    };
+    if Dock::for_checkout(l, id, c) == Dock::Setup {
+        return super::setup::view(s, k, id, c, padding);
     }
+    let key = c.thread.editor_key(id);
     let Some(editors) = l.remote.editors.get(key) else {
-        return body;
+        return col();
     };
     crate::completion::overlay(s, k, layers);
     let busy = matches!(l.app.remote.feeds.get(id), Some(Job::Busy(_)));
     let status = super::status::status(&l.app.remote, id, c);
-    let mut context = col().w_full().max_h(160.0).gap(6.0).child(
-        row()
-            .w_full()
-            .center_y()
-            .gap(6.0)
-            .child(status.view(k).key("remote-turn-status").grow(1.0))
-            .children(super::stats::pinned(s, k, id, c)),
-    );
+    let context_key = format!("composer-context-remote-{key}");
+    let mut context = col()
+        .key(context_key.clone())
+        .w_full()
+        .max_h(180.0)
+        .gap(6.0)
+        .child(
+            row()
+                .w_full()
+                .center_y()
+                .gap(6.0)
+                .child(status.view(k).key("remote-turn-status").grow(1.0))
+                .children(super::stats::pinned(s, k, id, c)),
+        );
     let too_long = editors.draft.text.len() > Thread::MAX_MESSAGE_BYTES;
     if let Some(message) = &editors.template_error {
         context = context.child(ui::caption(message, k).color(k.c.danger.fg));
@@ -338,57 +308,37 @@ pub(super) fn view(
     }
     let owner = key.to_owned();
     let change_owner = owner.clone();
-    let key_owner = owner.clone();
-    let submit_owner = owner.clone();
-    let provider = c.thread.provider.name();
-    let input = text_input(&editors.draft, TextStyle::new(14.0, 400.0).lh(23.0))
-        .label(format!("Message remote {provider}"))
-        .placeholder(
-            if !c.thread.can_prompt_provider() {
-                if c.ssh_machine_id().is_some() {
-                    "Choose Codex or OpenCode to start this machine conversation.".into()
-                } else {
-                    "Choose Pi or Codex to start this VM conversation.".into()
-                }
+    let input = crate::composer::message(
+        k,
+        &editors.draft,
+        if !c.thread.can_prompt_provider() {
+            if c.ssh_machine_id().is_some() {
+                "Choose Codex or OpenCode to start this machine conversation."
             } else {
-                format!("Message {provider}…")
-            },
-            k.c.text_muted,
-        )
-        .description("Enter to send · Shift+Enter for a new line")
-        .color(k.c.text_base)
-        .selection_color(k.selection())
-        .w_full()
-        .edit_menu_changed(
-            format!("remote-draft-{key}"),
-            move |s| {
-                live_mut(s)
-                    .remote
-                    .editors
-                    .get_mut(&owner)
-                    .map(|e| &mut e.draft)
-            },
-            move |s, _| changed(s, &change_owner),
-        )
-        .on_input_key(move |s: &mut Workspace, e, tx| {
-            if e.key == Key::Enter && !e.mods.shift {
-                if crate::completion::on_key(s, e, tx) {
-                    return true;
-                }
-                send(s, tx, &key_owner);
-                true
-            } else {
-                crate::on_key(s, e, tx)
+                "Choose Pi or Codex to start this VM conversation."
             }
-        })
-        .on_submit(move |s, tx| send(s, tx, &submit_owner));
-    let stopped = c.ssh_machine_id().is_none()
-        && c.machine()
-            .is_some_and(|m| matches!(m.state.as_str(), "archived" | "stopped"));
-    let mut controls = row().center_y();
-    if stopped {
+        } else {
+            "Ask anything…"
+        },
+        "Enter to send · Shift+Enter for a new line",
+    )
+    .edit_menu_changed(
+        format!("remote-draft-{key}"),
+        move |s| {
+            live_mut(s)
+                .remote
+                .editors
+                .get_mut(&owner)
+                .map(|e| &mut e.draft)
+        },
+        move |s, tx| {
+            crate::completion::changed(s, tx);
+            changed(s, &change_owner);
+        },
+    );
+    let controls = if l.app.vm_stopped(id) {
         let owner = id.to_owned();
-        controls = controls.child(
+        turn::actions().child(
             ui::Button::new("Resume")
                 .disabled(matches!(
                     l.app.remote.jobs.get(id),
@@ -396,69 +346,36 @@ pub(super) fn view(
                 ))
                 .on_press(move |s: &mut Workspace| live_mut(s).app.power_remote(&owner, true))
                 .build(k),
-        );
-    } else if l.app.remote_turn_active(id) {
-        let a = id.to_owned();
-        let stopping = l.app.remote.interrupts.contains_key(id)
-            || matches!(c.thread.turn(), Turn::Stopping(_));
-        controls = controls.child(
-            ui::Button::new(if stopping { "Stopping…" } else { "Stop" })
-                .icon(&crate::STOP)
-                .variant(ButtonVariant::GhostMuted)
-                .disabled(stopping || matches!(c.thread.turn(), Turn::Finishing(_)))
-                .on_press(move |s: &mut Workspace| live_mut(s).app.interrupt_remote(&a))
-                .build_composer_action(k)
-                .key("remote-stop")
-                .label("Stop this turn")
-                .help("Stop the remote turn · Escape"),
-        );
+        )
     } else {
-        let owner = key.to_owned();
-        controls = controls.child(
-            ui::Button::new(if c.thread.turn() == &Turn::Submitting {
-                "Sending…"
+        let active = l.app.remote_turn_active(id);
+        turn::controls(
+            k,
+            "remote-",
+            (!active).then_some(if c.thread.turn() == &Turn::Submitting {
+                Submit::Sending
             } else {
-                "Send"
-            })
-            .variant(ButtonVariant::Contrast)
-            .icon(&crate::SEND)
-            .disabled(
-                c.thread.turn() != &Turn::Idle
-                    || crate::composer::voice::busy(l)
-                    || !c.thread.can_prompt_provider()
-                    || editors.draft.text.trim().is_empty()
-                    || too_long
-                    || l.app.remote.jobs.contains_key(id),
-            )
-            .on_press_tx(move |s, tx| send(s, tx, &owner))
-            .build_composer_action(k)
-            .key("remote-send")
-            .help("Send message · Enter\nShift+Enter for a new line"),
-        );
-    }
-    let draft_scroll = editors.draft_scroll.clone();
+                Submit::Send
+            }),
+            !crate::composer::voice::busy(l) && l.app.can_send_remote(id, &editors.draft.text),
+            active.then(|| Stop {
+                stopping: l.app.remote.interrupts.contains_key(id)
+                    || matches!(c.thread.turn(), Turn::Stopping(_)),
+                finishing: matches!(c.thread.turn(), Turn::Finishing(_)),
+                label: "Stop this turn",
+            }),
+        )
+    };
     let mounted = l
         .remote
         .mounted
         .as_ref()
         .is_some_and(|(owner, dock)| owner == key && *dock == Dock::Draft);
-    let height =
-        rune::memo::window_layout("main-pane").map_or(220.0, |r| (r[3] * 0.35).clamp(96.0, 360.0));
     let card = ui::composer_card(
-        ui::composer_editor(input, 56.0, height).on_scroll_offset(move |p| {
-            if mounted {
-                draft_scroll.set(p);
-            }
-        }),
+        crate::composer::editor(s, &context_key, input, 0., &editors.editor, mounted),
         crate::composer::chrome::toolbar(s, k, controls, None),
         context,
         k,
     );
-    body.child(crate::composer::overlay(crate::composer::chrome::dock(
-        s,
-        k,
-        card,
-        Some(padding),
-        layers,
-    )))
+    crate::composer::chrome::dock(s, k, card, Some(padding), layers)
 }

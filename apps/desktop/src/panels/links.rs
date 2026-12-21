@@ -1,3 +1,4 @@
+use caelum_core::application::FeedSession;
 use rune::Tx;
 
 use crate::{
@@ -8,11 +9,35 @@ use crate::{
 use super::Screen;
 
 pub fn open_link(s: &mut Workspace, index: usize, url: &str, tx: &mut Tx) {
+    open_chat_link(s, &FeedSession::Local(index), url, tx)
+}
+
+pub(crate) fn open_chat_link(s: &mut Workspace, owner: &FeedSession, url: &str, tx: &mut Tx) {
     if external(url, tx) {
         return;
     }
-    let project = live(s).app.sessions[index].scope.project.clone();
-    open(s, &project, None, url, Some(index));
+    let l = live(s);
+    let (project, index) = match owner {
+        FeedSession::Local(index) => {
+            let Some(session) = l.app.sessions.get(*index) else {
+                return;
+            };
+            (session.scope.project.clone(), Some(*index))
+        }
+        FeedSession::Vm(link) => {
+            if l.panels.screen != Screen::Remote
+                || l.app.selected_feed_session().as_ref() != Some(owner)
+                || !l.app.can_open_vm_session(&link.checkout)
+            {
+                return;
+            }
+            (
+                caelum_core::remote::native::project_key(&link.checkout),
+                None,
+            )
+        }
+    };
+    open(s, &project, None, url, index);
 }
 
 pub(super) fn open_file_link(s: &mut Workspace, project: &str, base: &str, url: &str, tx: &mut Tx) {
@@ -61,7 +86,8 @@ fn open(s: &mut Workspace, project: &str, base: Option<&str>, url: &str, index: 
         return;
     }
     let target = if path.is_absolute() {
-        if let Ok(relative) = path.strip_prefix(project) {
+        let root = live(s).app.checkout_directory(project);
+        if let Ok(relative) = path.strip_prefix(root.as_ref()) {
             Some(relative.to_string_lossy().into_owned())
         } else if caelum_core::remote::native::checkout_id(project).is_none() {
             Some(decoded)

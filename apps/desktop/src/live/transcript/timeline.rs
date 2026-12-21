@@ -154,13 +154,10 @@ pub(super) fn timeline_row(
                 let (_, files) = caelum_core::application::split_context(&entry.text);
                 let message = caelum_core::application::presentation::entry_text(entry);
                 let markdown = |text: &str| {
-                    crate::diagrams::transcript(s, k, prefix, index, &row_id, text)
-                        .on_link_tx(move |s: &mut Workspace, url, tx| {
-                            crate::panels::open_link(s, index, url, tx)
-                        })
-                        .on_link_secondary(move |s: &mut Workspace, url, at, tx| {
-                            crate::context::link(s, index, url, at, tx)
-                        })
+                    crate::diagrams::linked(
+                        crate::diagrams::transcript(s, k, prefix, index, &row_id, text),
+                        caelum_core::application::FeedSession::Local(index),
+                    )
                 };
                 let mut attachments = col().w_full().gap(6.0);
                 let has_files = !files.is_empty() || !entry.media.is_empty();
@@ -252,17 +249,14 @@ pub(super) fn timeline_row(
                 let style = theme::markdown(k);
                 let key = format!("response-md-{index}-{row_id}");
                 let render = |message: String| {
-                    crate::diagrams::transcript(s, k, prefix, index, &row_id, message)
-                        .selectable(true)
-                        .streaming(!entry.complete() && session.working())
-                        .reveal(if reduced { 0.0 } else { 0.12 })
-                        .on_link_tx(move |s: &mut Workspace, url, tx| {
-                            crate::panels::open_link(s, index, url, tx)
-                        })
-                        .on_link_secondary(move |s: &mut Workspace, url, at, tx| {
-                            crate::context::link(s, index, url, at, tx)
-                        })
-                        .render(&style)
+                    crate::diagrams::linked(
+                        crate::diagrams::transcript(s, k, prefix, index, &row_id, message),
+                        caelum_core::application::FeedSession::Local(index),
+                    )
+                    .selectable(true)
+                    .streaming(!entry.complete() && session.working())
+                    .reveal(if reduced { 0.0 } else { 0.12 })
+                    .render(&style)
                 };
                 // Link handlers disable Rune Kit's whole-document cache. They
                 // capture only the session index, already part of the key.

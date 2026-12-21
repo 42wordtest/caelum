@@ -3,6 +3,7 @@ mod inspector;
 mod login;
 mod models;
 mod native;
+mod parity;
 mod personal;
 mod picker;
 mod ssh;

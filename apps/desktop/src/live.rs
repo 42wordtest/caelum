@@ -29,6 +29,7 @@ pub use composer::composer;
 pub(crate) use heading::{browse_button, heading, session_badges, session_heading};
 pub(crate) use menus::archive_disabled;
 pub use menus::{delete_confirmation, new_general_session, overlays};
+pub(crate) use navigation::select_feed;
 pub(crate) use reading::{Bookmark, wrap_with_jump};
 pub use runtime::setup;
 pub(crate) use sidebar::SESSION_ROW_HEIGHT;

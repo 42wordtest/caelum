@@ -332,11 +332,7 @@ fn choose(s: &mut Workspace, choice: Choice, token: Completion, execute: bool, t
         owner.replace(l, text, caret);
         dismiss(s);
         if execute && token.kind == CompletionKind::Command {
-            if let EditorOwner::Boat { thread, .. } = owner {
-                crate::remote::send_draft(s, tx, &thread);
-            } else {
-                s.send(tx);
-            }
+            s.send(tx);
         }
     } else {
         let Some(index) = owner.index() else { return };

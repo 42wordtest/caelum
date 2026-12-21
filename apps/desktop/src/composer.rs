@@ -2,6 +2,7 @@
 pub(crate) mod chrome;
 pub(crate) mod overlap;
 mod paste;
+pub(crate) mod turn;
 pub(crate) mod voice;
 
 pub(crate) use paste::attachment_symbol;
@@ -59,21 +60,36 @@ pub struct State {
     pub editors: Vec<Editor>,
     overlaps: std::cell::RefCell<caelum_core::application::presentation::EditOverlaps>,
     expanded_overlap: Cell<Option<usize>>,
-    selected: Option<usize>,
+    pub(crate) selected: Option<usize>,
     menu: Option<chrome::Menu>,
     voice: Option<voice::Note>,
     pub(crate) hex_available: bool,
 }
 
-pub fn editor(s: &Workspace, index: usize, input: El, strip_space: f32) -> El {
-    let state = &live(s).composer.editors[index];
-    let position = state.position.clone();
+pub(crate) fn message(k: &Kit, draft: &rune::TextEdit, placeholder: &str, description: &str) -> El {
+    rune::text_input(draft, rune::TextStyle::new(14.0, 400.0).lh(23.0))
+        .label("Message")
+        .placeholder(placeholder, k.c.text_muted)
+        .description(description)
+        .color(k.c.text_base)
+        .selection_color(k.selection())
+        .w_full()
+        .on_input_key(crate::on_key)
+        .on_submit(Workspace::send)
+}
 
-    let restored = live(s).composer.selected == Some(index);
+pub(crate) fn editor(
+    s: &Workspace,
+    context: &str,
+    input: El,
+    strip_space: f32,
+    state: &Editor,
+    restored: bool,
+) -> El {
+    let position = state.position.clone();
     let pane = rune::memo::window_layout("main-pane").map_or(700.0, |r| r[3]);
     let controls = rune::memo::window_layout("composer-controls").map_or(102.0, |r| r[3]);
-    let support =
-        rune::memo::window_layout(&format!("composer-context-{index}")).map_or(0.0, |r| r[3]);
+    let support = rune::memo::window_layout(context).map_or(0.0, |r| r[3]);
 
     let reserve = if crate::split::stacked_overview(live(s)).is_some() {
         380.

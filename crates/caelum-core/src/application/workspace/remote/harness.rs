@@ -13,24 +13,28 @@ impl Workspace {
         Ok(self.send_remote(id, expanded.as_deref().unwrap_or(text)))
     }
 
-    pub fn send_remote(&mut self, id: &str, text: &str) -> bool {
-        if self.publishing(id) || self.personal_checkout(id) {
-            return false;
-        }
-        let Some(c) = self.remote.saved.checkouts.get_mut(id) else {
+    pub fn can_send_remote(&self, id: &str, text: &str) -> bool {
+        let Some(c) = self.remote.saved.checkouts.get(id) else {
             return false;
         };
-        if text.trim().is_empty()
-            || c.thread.awaiting_native()
-            || !c.thread.can_prompt_provider()
-            || text.len() > Thread::MAX_MESSAGE_BYTES
-            || !matches!(c.phase, Phase::Ready { .. })
-            || self.remote.jobs.contains_key(id)
-            || c.thread.turn() != &Turn::Idle
-            || self.remote.interrupts.contains_key(id)
-        {
+        !text.trim().is_empty()
+            && text.len() <= Thread::MAX_MESSAGE_BYTES
+            && !self.publishing(id)
+            && !c.is_personal(id)
+            && !self.vm_stopped(id)
+            && !c.thread.awaiting_native()
+            && c.thread.can_prompt_provider()
+            && matches!(c.phase, Phase::Ready { .. })
+            && !self.remote.jobs.contains_key(id)
+            && c.thread.turn() == &Turn::Idle
+            && !self.remote.interrupts.contains_key(id)
+    }
+
+    pub fn send_remote(&mut self, id: &str, text: &str) -> bool {
+        if !self.can_send_remote(id, text) {
             return false;
         }
+        let c = self.remote.saved.checkouts.get_mut(id).unwrap();
         let op = Operation::Prompt(
             c.target().unwrap(),
             Prompt {

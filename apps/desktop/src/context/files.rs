@@ -5,9 +5,25 @@ use crate::{
     live::{live, live_mut},
     ui,
 };
-use caelum_core::application::Task;
-use rune::{El, Tx};
+use caelum_core::application::{FeedSession, Task};
+use rune::{El, PointerPress, Tx};
 use rune_kit::glyphs;
+
+pub(crate) fn link(s: &mut Workspace, owner: FeedSession, url: &str, at: PointerPress, _: &mut Tx) {
+    let url = url.to_owned();
+    let origin = live(s).focus_key.clone().unwrap_or_else(|| match &owner {
+        FeedSession::Local(index) => format!("live-draft-{index}"),
+        FeedSession::Vm(link) => format!("remote-draft-{}", link.thread),
+    });
+    let menu = Menu::new()
+        .item(Item::new("open", "Open link").icon(&ui::EXTERNAL))
+        .item(Item::new("copy", "Copy link address").icon(&glyphs::COPY));
+    show(s, at, origin, menu, move |s, pick, tx| match pick {
+        "open" => crate::panels::open_chat_link(s, &owner, &url, tx),
+        "copy" => tx.copy(url),
+        _ => {}
+    });
+}
 
 /// The menu's Open action should use the same target (including a search
 /// result's line number) as a primary click. A folder always opens.

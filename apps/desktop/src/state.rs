@@ -266,6 +266,14 @@ impl Workspace {
             crate::home::send(self, tx);
             return;
         }
+        if let Some(crate::composer::chrome::Draft::Boat(_, thread)) = self
+            .live
+            .as_ref()
+            .and_then(crate::composer::chrome::Draft::current)
+        {
+            crate::remote::send_draft(self, tx, &thread);
+            return;
+        }
         if self.live.is_some() && crate::commands::dispatch(self, tx) {
             return;
         }

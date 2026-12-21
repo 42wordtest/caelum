@@ -49,6 +49,7 @@ use files::find_next;
 pub(crate) use files::{
     close_file, context_project as inspector_project, file_search_scene, poll as poll_files,
 };
+pub(crate) use links::open_chat_link;
 pub use links::open_link;
 pub use overlays::overlays;
 pub use queue::composer_context;
@@ -659,16 +660,8 @@ pub fn show(s: &mut Workspace, screen: Screen) {
         crate::settings::open(l);
         return;
     }
-    if live(s).panels.screen == Screen::Remote && matches!(screen, Screen::Changes | Screen::Files)
-    {
-        live_mut(s).panels.clear_routes();
-        s.inspector.set_open(true);
-        if screen == Screen::Changes {
-            crate::remote::select_changes(s);
-        } else {
-            live_mut(s).panels.inspector = screen;
-            files::prepare_boat(s);
-        }
+    if live(s).panels.screen == Screen::Remote && screen == Screen::Changes {
+        crate::remote::select_changes(s);
         return;
     }
     if screen == Screen::Worktrees {
