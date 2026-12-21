@@ -12,6 +12,7 @@ use std::{
 
 mod meter;
 mod query;
+mod resonance;
 mod session;
 #[cfg(test)]
 mod tests;
@@ -63,6 +64,7 @@ impl Record {
 #[derive(Clone, Default)]
 pub(crate) struct Store {
     jobs: Arc<OnceLock<crate::blocking_actor::BlockingActor<Result<Connection, String>>>>,
+    export: Arc<OnceLock<Option<resonance::Exporter>>>,
     dropped: Arc<AtomicU64>,
 }
 
@@ -74,18 +76,31 @@ impl Store {
                 Err("Usage storage is unavailable.".into()),
             );
             let path = workspace.with_file_name("usage-v1.sqlite3");
-            actor.try_post(move |db| *db = open(&path).map_err(|e| e.to_string()));
+            let export = self.export.clone();
+            actor.try_post(move |db| {
+                *db = open(&path).map_err(|e| e.to_string());
+                export.get_or_init(resonance::Exporter::configured);
+            });
             actor
         });
     }
 
     pub(crate) fn record(&self, row: Record) {
         let dropped = self.dropped.clone();
+        let export = self.export.clone();
         if !row.valid()
             || !self.jobs.get().is_some_and(|actor| {
                 actor.try_post(move |db| {
-                    if db.as_ref().map_or(true, |db| row.insert(db).is_err()) {
-                        dropped.fetch_add(1, Ordering::Relaxed);
+                    match db.as_ref().ok().and_then(|db| row.insert(db).ok()) {
+                        Some(1) => {
+                            if let Some(Some(exporter)) = export.get() {
+                                exporter.submit(row);
+                            }
+                        }
+                        Some(_) => {} // Duplicate event replay.
+                        None => {
+                            dropped.fetch_add(1, Ordering::Relaxed);
+                        }
                     }
                 })
             })

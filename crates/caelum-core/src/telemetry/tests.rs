@@ -129,13 +129,14 @@ fn tracking_records_codex_antigravity_and_boat_native_turns() {
             "ses-1",
             Some("gemini-pro"),
             "antigravity/turnCompleted",
-            &json!({"_created": 1_700_000_012_500_u64, "turnId": "ag-1"}),
+            &json!({"_created": 1_700_000_012_500_u64, "turnId": "ag-1", "stopReason":"end_turn"}),
             &conv,
         )
         .unwrap();
     assert_eq!(boat_record.provider, StatsProvider::Boat);
     assert_eq!(boat_record.session, "native:antigravity:ses-1");
     assert_eq!(boat_record.duration, 2500);
+    assert_eq!(boat_record.outcome, Some("success"));
     assert!(boat_record.estimated);
 }
 

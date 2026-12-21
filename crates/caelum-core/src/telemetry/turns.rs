@@ -167,6 +167,13 @@ impl Tracking {
                         "session.execution.succeeded" => Some("success"),
                         "session.execution.failed" => Some("failure"),
                         "session.execution.interrupted" => Some("cancelled"),
+                        "antigravity/turnCompleted" => match v["stopReason"].as_str() {
+                            Some("cancelled") => Some("cancelled"),
+                            _ if !v["error"].is_null() => Some("failure"),
+                            Some("error" | "disconnected") => Some("failure"),
+                            Some("end_turn") if v["awaitingQuestion"] != true => Some("success"),
+                            _ => None,
+                        },
                         _ if !v["turn"]["error"].is_null() => Some("failure"),
                         _ => match v["turn"]["status"].as_str() {
                             Some("completed") => Some("success"),

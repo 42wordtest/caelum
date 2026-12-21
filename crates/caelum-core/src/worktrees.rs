@@ -459,7 +459,7 @@ fn labels_path(common: &Path) -> PathBuf {
     common.join(LABELS_FILE)
 }
 
-fn repo_dirs(project: &Path) -> Result<Option<(PathBuf, PathBuf)>, WorktreeError> {
+pub(crate) fn repo_dirs(project: &Path) -> Result<Option<(PathBuf, PathBuf)>, WorktreeError> {
     let output = git(
         project,
         &[
