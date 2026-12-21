@@ -510,6 +510,34 @@ fn session_menu_entries(rt: &Runtime<Workspace>, menu: &str) -> Vec<(String, boo
 }
 
 #[test]
+fn session_read_actions_keep_the_current_conversation_open() {
+    let mut rt = live_runtime_size((800., 620.));
+    secondary(&mut rt, "live-session-1");
+    choose_context(&mut rt, "Mark as unread");
+    let app = &rt.state.live.as_ref().unwrap().app;
+    assert_eq!(app.selected, Some(0));
+    assert!(app.sessions[1].unread);
+    assert!(
+        element(&rt, "live-session-1")
+            .description
+            .unwrap()
+            .contains("Unread")
+    );
+    click(&mut rt, "session-actions-1");
+    click(&mut rt, "session-read-state");
+    let app = &rt.state.live.as_ref().unwrap().app;
+    assert_eq!(app.selected, Some(0));
+    assert!(!app.sessions[1].unread);
+    secondary(&mut rt, "live-session-0");
+    choose_context(&mut rt, "Mark as unread");
+    advance(&mut rt, 1.);
+    assert!(rt.state.live.as_ref().unwrap().app.sessions[0].unread);
+    secondary(&mut rt, "live-session-0");
+    choose_context(&mut rt, "Mark as read");
+    assert!(!rt.state.live.as_ref().unwrap().app.sessions[0].unread);
+}
+
+#[test]
 fn session_actions_share_one_compact_menu_from_the_button_and_secondary_press() {
     let mut rt = live_runtime_size((800.0, 620.0));
     rt.update(|s, _| {
@@ -527,6 +555,7 @@ fn session_actions_share_one_compact_menu_from_the_button_and_secondary_press() 
     let labels: Vec<_> = button.iter().map(|(label, _)| label.as_str()).collect();
     for label in [
         "Pin session",
+        "Mark as unread",
         "Rename session…",
         "Refresh session",
         "Open in split below",
