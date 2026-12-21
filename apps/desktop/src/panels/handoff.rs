@@ -311,7 +311,7 @@ impl Form {
                     ),
             )
             .child(ui::divider(k));
-        let mut footer = row().w_full().center_y().gap(8.);
+        let mut footer = row().w_full().center_y().flex_wrap().gap(8.);
         if let Some(editor) = &self.review {
             body = body.child(
                 rune::auto_grow(
@@ -328,8 +328,21 @@ impl Form {
                 .h(0.)
                 .min_h(0.)
                 .grow(1.)
+                .px(10.)
+                .py(8.)
+                .radius(7.)
+                .fill(k.c.layer_01)
+                .border(
+                    1.,
+                    if editor.focused {
+                        k.c.border_focus
+                    } else {
+                        k.c.border_base
+                    },
+                )
                 .scroll_bar(k),
             );
+            let copied = s.copy_feedback.is_active("handoff-copy", s.clock);
             footer = footer
                 .child(
                     Button::new("Back")
@@ -344,14 +357,18 @@ impl Form {
                         .key("handoff-back"),
                 )
                 .child(
-                    Button::new("Copy Markdown")
+                    Button::new(if copied { "Copied" } else { "Copy Markdown" })
                         .variant(ButtonVariant::GhostMuted)
                         .on_press_tx(|s: &mut Workspace, tx: &mut Tx| {
-                            if let Some(editor) = form(s).and_then(|f| f.review.as_ref()) {
-                                tx.copy(editor.text.clone());
+                            if let Some(text) = form(s)
+                                .and_then(|f| f.review.as_ref())
+                                .map(|e| e.text.clone())
+                            {
+                                crate::copy_feedback::text(s, tx, "handoff-copy", text);
                             }
                         })
-                        .build(k),
+                        .build(k)
+                        .key("handoff-copy"),
                 );
         } else {
             body = body.child(self.selection(k));
@@ -417,6 +434,7 @@ impl Form {
             row()
                 .w_full()
                 .center_y()
+                .flex_wrap()
                 .gap(12.)
                 .child(ui::caption("New session", k))
                 .child(providers),

@@ -67,12 +67,18 @@ pub(super) fn rail(s: &Workspace, k: &Kit, viewport: Option<f32>) -> Option<(El,
         }
         badges = badges.child(crate::context::project_tab(button, path, id));
     }
+    let rail = col()
+        .key("project-pins")
+        .size(width, SIZE)
+        .scroll_x()
+        .child(badges);
+    let divider_gap = layout::GAP + 2.;
     Some((
-        col()
-            .key("project-pins")
-            .size(width, SIZE)
-            .scroll_x()
-            .child(badges),
-        width,
+        row()
+            .center_y()
+            .gap(divider_gap)
+            .child(rail)
+            .child(rune::el().w(1.).h(14.).fill(k.c.border_base).a11y_hidden()),
+        width + divider_gap + 1.,
     ))
 }

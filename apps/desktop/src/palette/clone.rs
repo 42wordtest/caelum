@@ -9,7 +9,7 @@ use crate::{
     ui,
 };
 use caelum_core::git::clone::{Outcome, Plan, Repository, Request};
-use rune::{El, Key, KeyEvent, TextEdit, Tx, col, row};
+use rune::{El, FileDialogOptions, Key, KeyEvent, TextEdit, Tx, col, row};
 use rune_kit::{ButtonVariant, Kit};
 use std::time::{Duration, Instant};
 
@@ -20,11 +20,12 @@ pub(super) struct Form {
     request: Option<Request>,
     error: Option<String>,
     submit: bool,
+    from_palette: bool,
     progress: Option<String>,
 }
 
 impl Form {
-    fn new() -> Self {
+    fn new(from_palette: bool) -> Self {
         Self {
             destination: TextEdit::new(""),
             due: None,
@@ -32,6 +33,7 @@ impl Form {
             request: None,
             error: None,
             submit: false,
+            from_palette,
             progress: None,
         }
     }
@@ -67,7 +69,7 @@ pub(crate) fn open(s: &mut Workspace) {
     crate::context::close(s);
     live_mut(s)
         .panels
-        .open_palette(State::new(Mode::Clone(Box::new(Form::new()))));
+        .open_palette(State::new(Mode::Clone(Box::new(Form::new(false)))));
 }
 
 pub(super) fn detect(s: &mut Workspace, tx: &mut Tx, matched: bool) -> bool {
@@ -82,13 +84,13 @@ pub(super) fn detect(s: &mut Workspace, tx: &mut Tx, matched: bool) -> bool {
     {
         return false;
     }
-    state.mode = Mode::Clone(Box::new(Form::new()));
+    state.mode = Mode::Clone(Box::new(Form::new(true)));
     source_changed(s, tx);
     tx.focus_when_shown("clone-source", false);
     true
 }
 
-fn source_changed(s: &mut Workspace, _: &mut Tx) {
+fn source_changed(s: &mut Workspace, tx: &mut Tx) {
     let l = live_mut(s);
     let Some(state) = l.panels.palette_mut() else {
         return;
@@ -96,6 +98,11 @@ fn source_changed(s: &mut Workspace, _: &mut Tx) {
     let Mode::Clone(f) = &mut state.mode else {
         return;
     };
+    if f.from_palette && state.query.text.is_empty() && !f.opening() {
+        state.mode = Mode::Commands;
+        tx.focus_when_shown("palette-search", false);
+        return;
+    }
     f.changed();
     let Some(repo) = Repository::parse(&state.query.text) else {
         f.due = None;
@@ -250,23 +257,39 @@ pub(super) fn view(state: &State, f: &Form, k: &Kit) -> El {
         )
         .child(ui::caption("Destination", k))
         .child(
-            ui::field(
-                &f.destination,
-                "Clone destination",
-                "~/Projects/repository",
-                k,
-            )
-            .edit_menu_changed(
-                "clone-destination",
-                |s| Some(&mut form(live_mut(s))?.destination),
-                |s, _| {
-                    if let Some(f) = form(live_mut(s)) {
-                        f.changed();
-                    }
-                },
-            )
-            .read_only(opening)
-            .on_input_key(key),
+            row()
+                .w_full()
+                .center_y()
+                .gap(8.)
+                .child(
+                    ui::field(
+                        &f.destination,
+                        "Clone destination",
+                        "~/Projects/repository",
+                        k,
+                    )
+                    .grow(1.)
+                    .min_w(0.)
+                    .edit_menu_changed(
+                        "clone-destination",
+                        |s| Some(&mut form(live_mut(s))?.destination),
+                        |s, _| {
+                            if let Some(f) = form(live_mut(s)) {
+                                f.changed();
+                            }
+                        },
+                    )
+                    .read_only(opening)
+                    .on_input_key(key),
+                )
+                .child(
+                    ui::Button::new("Browse…")
+                        .variant(ButtonVariant::Neutral)
+                        .disabled(opening)
+                        .on_press_tx(browse_destination)
+                        .build(k)
+                        .key("clone-browse"),
+                ),
         )
         .children(
             f.error
@@ -310,4 +333,31 @@ pub(super) fn view(state: &State, f: &Form, k: &Kit) -> El {
                     .key("clone-open")
                 })),
         )
+}
+
+fn browse_destination(_: &mut Workspace, tx: &mut Tx) {
+    tx.open_folder(
+        FileDialogOptions {
+            title: "Choose clone destination".into(),
+            ..Default::default()
+        },
+        move |s: &mut Workspace, result, _| {
+            let Ok(Some(path)) = result else {
+                return;
+            };
+            let l = live_mut(s);
+            let Some(state) = l.panels.palette_mut() else {
+                return;
+            };
+            let base = path.to_string_lossy().into_owned();
+            let target = Repository::parse(&state.query.text)
+                .map_or(base.clone(), |repo| repo.destination(&base));
+            if let Mode::Clone(f) = &mut state.mode
+                && !f.opening()
+            {
+                f.destination.replace_text(target);
+                f.changed();
+            }
+        },
+    );
 }

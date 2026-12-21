@@ -285,6 +285,7 @@ pub(super) fn list(s: &Workspace, k: &Kit) -> El {
             row()
                 .w_full()
                 .center_y()
+                .flex_wrap()
                 .gap(8.0)
                 .child(
                     text("SSH machines")

@@ -153,7 +153,12 @@ pub(super) fn measure(
 
 fn chrome(label: &Label) -> f32 {
     if label.slot.expanded {
-        TITLE_START + TITLE_END
+        let badge = if label.slot.pinned && label.slot.first() {
+            22.
+        } else {
+            0.
+        };
+        TITLE_START + TITLE_END + badge
     } else {
         WITH_SLOT
     }
