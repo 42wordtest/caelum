@@ -163,6 +163,18 @@ impl Tracking {
                     &active.model,
                 ));
                 return Some(Record {
+                    outcome: match method {
+                        "session.execution.succeeded" => Some("success"),
+                        "session.execution.failed" => Some("failure"),
+                        "session.execution.interrupted" => Some("cancelled"),
+                        _ if !v["turn"]["error"].is_null() => Some("failure"),
+                        _ => match v["turn"]["status"].as_str() {
+                            Some("completed") => Some("success"),
+                            Some("failed") => Some("failure"),
+                            Some("interrupted" | "cancelled") => Some("cancelled"),
+                            _ => None,
+                        },
+                    },
                     project: scope.project.clone(),
                     provider,
                     session,
@@ -260,5 +272,6 @@ pub(crate) fn boat(
             )
         })),
         estimated: true,
+        outcome: None,
     })
 }
