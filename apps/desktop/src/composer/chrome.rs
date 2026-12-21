@@ -287,9 +287,7 @@ fn target_button(kind: Kind, glyph: &'static Icon, value: &str, k: &Kit) -> El {
         .on_press(move |s: &mut Workspace| open(s, kind))
 }
 
-fn target_chip(s: &Workspace, k: &Kit) -> Option<El> {
-    let l = live(s);
-    let draft = Draft::current(l)?;
+fn target_chip(l: &Live, draft: &Draft, k: &Kit) -> Option<El> {
     if let Some(pending) = &l.remote.ssh_switch {
         let label = format!("Opening {}…", pending.name());
         return Some(
@@ -337,20 +335,21 @@ fn target_chip(s: &Workspace, k: &Kit) -> Option<El> {
         });
         let project = target_button(Kind::Project, &ui::FOLDER, name, k);
         let branch = draft.project(l).map(|_| {
-            let name = targets::branch(l, &draft).unwrap_or("Branch");
+            let name = targets::branch(l, draft).unwrap_or("Branch");
             target_button(Kind::Branch, &ui::BRANCH, name, k)
         });
         return Some(
             row()
+                .w_full()
                 .min_w(0.)
-                .shrink()
+                .gap(4.)
                 .center_y()
                 .child(project)
                 .child(target)
                 .children(branch),
         );
     }
-    let mut context = match &draft {
+    let mut context = match draft {
         _ if switching => return Some(target),
         Draft::Session(i) => {
             let location = crate::checkouts::session_location(l, &l.app.sessions[*i]);
@@ -363,7 +362,7 @@ fn target_chip(s: &Workspace, k: &Kit) -> Option<El> {
         Draft::Boat(..) => crate::checkouts::vm_location(&l.app, checkout?),
         Draft::Home(_) => value,
     };
-    if let Some(branch) = targets::branch(l, &draft) {
+    if let Some(branch) = targets::branch(l, draft) {
         context.push_str(" · ");
         context.push_str(branch);
     }
@@ -375,6 +374,10 @@ fn target_chip(s: &Workspace, k: &Kit) -> Option<El> {
 }
 
 pub(crate) fn toolbar(s: &Workspace, k: &Kit, actions: El, status: Option<El>) -> El {
+    let l = live(s);
+    let inline_target = Draft::current(l)
+        .filter(|draft| !draft.launching(l))
+        .and_then(|draft| target_chip(l, &draft, k));
     let tools = row()
         .min_w(0.)
         .shrink()
@@ -388,9 +391,9 @@ pub(crate) fn toolbar(s: &Workspace, k: &Kit, actions: El, status: Option<El>) -
                 .radius(16.)
                 .key("composer-add"),
         )
-        .children(super::voice::trigger(live(s), k))
+        .children(super::voice::trigger(l, k))
         .child(crate::models::agent_trigger(s, k))
-        .children(target_chip(s, k));
+        .children(inline_target);
     let submit = row()
         .min_w(0.)
         .shrink()
@@ -416,7 +419,7 @@ pub(crate) fn toolbar(s: &Workspace, k: &Kit, actions: El, status: Option<El>) -
         .child(tools)
         .child(rune::el().grow(1.).min_w(0.))
         .child(submit);
-    match super::voice::review(live(s), k) {
+    match super::voice::review(l, k) {
         Some(note) => col().w_full().gap(4.).child(note).child(controls),
         None => controls,
     }
@@ -447,6 +450,11 @@ pub(crate) fn dock(
         .min_w(0.)
         .gap(6.)
         .child(card)
+        .children(if draft.launching(l) {
+            target_chip(l, &draft, k)
+        } else {
+            None
+        })
         .children(branch_error.map(|error| {
             ui::caption(error, k)
                 .color(k.c.danger.fg)
