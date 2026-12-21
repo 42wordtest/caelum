@@ -75,10 +75,13 @@ impl Choices {
         true
     }
 
-    fn search(self: &Rc<Self>, menu: &Menu, k: &Kit) -> El {
+    fn search(self: &Rc<Self>, s: &Workspace, menu: &Menu, k: &Kit) -> El {
         let choices = self.clone();
         let label = match menu.kind {
             Kind::Templates => "Search templates",
+            Kind::Project if !super::projects::bindings(live(s), &menu.owner).is_empty() => {
+                "Search or name a group"
+            }
             Kind::Project => "Search projects",
             Kind::Branch => "Search branches and worktrees",
             _ => "Search machines, branches, worktrees",
@@ -139,7 +142,10 @@ pub(super) fn popup(s: &Workspace, k: &Kit, draft: &Draft, layers: &mut Vec<El>)
         (room - 62.).clamp(46., 276.)
     };
     let (mut items, mut branches) = match kind {
-        Kind::Project => (targets::projects(s, draft), vec![]),
+        Kind::Project => (
+            super::projects::items(s, draft, menu.query.text.trim()),
+            vec![],
+        ),
         Kind::Branch => (targets::branches(s, draft), vec![]),
         Kind::Target if draft.launching(live(s)) => (targets::machines(s, draft), vec![]),
         Kind::Target => (targets::machines(s, draft), targets::branches(s, draft)),
@@ -153,7 +159,10 @@ pub(super) fn popup(s: &Workspace, k: &Kit, draft: &Draft, layers: &mut Vec<El>)
     let search = matches!(
         kind,
         Kind::Target | Kind::Templates | Kind::Project | Kind::Branch
-    ) && (height > limit || !menu.query.text.is_empty());
+    ) && menu.checkout.is_none()
+        && (height > limit
+            || !menu.query.text.is_empty()
+            || (kind == Kind::Project && !super::projects::bindings(live(s), draft).is_empty()));
     let query = menu.query.text.trim().to_lowercase();
     if !query.is_empty() {
         let matches = |item: &Item| {
@@ -205,7 +214,7 @@ pub(super) fn popup(s: &Workspace, k: &Kit, draft: &Draft, layers: &mut Vec<El>)
     }
     let mut body = col().w((window[2] - 16.).clamp(1., 308.)).gap(4.);
     if search {
-        body = body.child(list.search(menu, k)).child(ui::divider(k));
+        body = body.child(list.search(s, menu, k)).child(ui::divider(k));
     } else if !target {
         body = body.child(ui::popup_header(kind.label(), None, None, k));
     }

@@ -373,6 +373,14 @@ pub(super) fn view(
         indicator_help.push('\n');
         indicator_help.push_str(&location);
     }
+    for binding in session.projects.iter().flatten() {
+        indicator_help.push('\n');
+        indicator_help.push_str(&binding.worktree);
+        if let Some(branch) = crate::checkouts::branch_label(&l.app, &binding.worktree) {
+            indicator_help.push_str(" · ");
+            indicator_help.push_str(branch);
+        }
+    }
     let next = session.focus_next().map(|text| format!("Next: {text}"));
     for detail in [
         status,
@@ -471,6 +479,14 @@ pub(in crate::live) fn preview(s: &Workspace, k: &Kit) -> Option<El> {
                 .w_full()
                 .gap(2.)
                 .child(ui::caption(location, k).wrap_anywhere().max_lines(4))
+                .children(session.projects.iter().flatten().map(|p| {
+                    let mut name = crate::checkouts::checkout_label(&l.app, &p.worktree);
+                    if let Some(branch) = crate::checkouts::branch_label(&l.app, &p.worktree) {
+                        name.push_str(" · ");
+                        name.push_str(branch);
+                    }
+                    ui::caption(name, k).truncate()
+                }))
                 .child(ui::caption(provider, k).wrap_anywhere().max_lines(2)),
         );
     Some(rune_kit::popover::anchored(

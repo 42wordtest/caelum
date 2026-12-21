@@ -147,7 +147,7 @@ fn image_history_can_arrive_before_delivery_without_claiming_an_identical_send()
     let image = Attachment::image("Pasted image.png".into(), b"\x89PNG\r\n\x1a\n").unwrap();
     app.sessions[0].attachments.push(image.clone());
     assert!(app.send(0, "Describe".into()));
-    let (request, Command::Send(_, _, _, _, Some(id))) = app.commands().pop().unwrap() else {
+    let (request, Command::Send(_, _, _, _, Some(id), ..)) = app.commands().pop().unwrap() else {
         panic!("expected a prompt with a message ID");
     };
     app.apply(Event::Completed(request, Ok(Reply::Done)));
@@ -213,7 +213,8 @@ fn image_inbox_delivery_keeps_one_row_per_send_even_after_reencoding_and_refresh
             }
             assert!(app.send(0, text.into()));
             let commands = app.commands();
-            let [(request, Command::Send(_, prompt, _, _, Some(id)))] = commands.as_slice() else {
+            let [(request, Command::Send(_, prompt, _, _, Some(id), ..))] = commands.as_slice()
+            else {
                 panic!("expected exactly one send");
             };
             let (provider_text, images) = crate::application::provider_prompt(prompt);

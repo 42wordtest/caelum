@@ -1,4 +1,6 @@
-use caelum_core::application::{EntryKind, Provider, Scope, Session, Workspace};
+use caelum_core::application::{
+    Binding, EntryKind, ProjectGroup, Provider, Scope, Session, Workspace,
+};
 use hyper::{Method, Uri};
 use serde_json::{json, Value};
 use uuid::Uuid;
@@ -9,7 +11,11 @@ pub(super) enum Request {
     Machines,
     List,
     Get(Uuid),
-    Create(Scope, Option<String>),
+    Create(Scope, Option<String>, Option<String>, Option<Vec<Binding>>),
+    Projects(Uuid, Vec<Binding>),
+    Groups,
+    Save(String, ProjectGroup),
+    Delete(String),
     Prompt(Uuid, String),
     Messages(Uuid, Page),
     Worktrees,
@@ -42,6 +48,18 @@ impl Request {
                 .ok_or_else(|| error(400, &format!("Expected nonempty {key}")))
         };
         match (method.as_str(), path.as_slice()) {
+            ("GET", ["", "api", "groups"]) => Ok(Self::Groups),
+            ("POST", ["", "api", "groups"]) => Ok(Self::Save(
+                text("name")?,
+                serde_json::from_value(data["group"].clone())
+                    .map_err(|e| error(400, &e.to_string()))?,
+            )),
+            ("POST", ["", "api", "groups", "delete"]) => Ok(Self::Delete(text("name")?)),
+            ("POST", ["", "api", "sessions", s, "projects"]) => Ok(Self::Projects(
+                id(s)?,
+                serde_json::from_value(data["projects"].clone())
+                    .map_err(|e| error(400, &e.to_string()))?,
+            )),
             ("GET", ["", "api", "sessions"]) => Ok(Self::List),
             ("GET", ["", "api", "machines"]) => Ok(Self::Machines),
             ("GET", ["", "api", "worktrees"]) => Ok(Self::Worktrees),
@@ -66,8 +84,12 @@ impl Request {
             }
             ("POST", ["", "api", "sessions"]) => {
                 if data.as_object().is_some_and(|o| {
-                    o.keys()
-                        .any(|k| !matches!(k.as_str(), "worktree" | "provider" | "prompt"))
+                    o.keys().any(|k| {
+                        !matches!(
+                            k.as_str(),
+                            "worktree" | "provider" | "prompt" | "projects" | "group"
+                        )
+                    })
                 }) {
                     return Err(error(
                         400,
@@ -80,7 +102,18 @@ impl Request {
                     .find(|p| data["provider"] == p.as_str())
                     .ok_or_else(|| error(400, "Unknown provider"))?;
                 let prompt = data.get("prompt").map(|_| text("prompt")).transpose()?;
-                Ok(Self::Create(Scope { project, provider }, prompt))
+                let group = data.get("group").map(|_| text("group")).transpose()?;
+                let projects = data
+                    .get("projects")
+                    .map(|v| serde_json::from_value(v.clone()))
+                    .transpose()
+                    .map_err(|e| error(400, &e.to_string()))?;
+                Ok(Self::Create(
+                    Scope { project, provider },
+                    prompt,
+                    group,
+                    projects,
+                ))
             }
             _ => Err(missing()),
         }
@@ -98,22 +131,28 @@ impl Request {
             Self::Worktrees => return (200, Value::Array(app.projects.iter().map(|p|
                 json!({"path":p.path,"project":app.group_path(&p.path),"available":app.checkout_available(&p.path)})
             ).collect())),
-            Self::Create(scope,prompt) => {
-                if !app.checkout_available(&scope.project)
-                    || !app.available_providers(Some(&scope.project)).contains(&scope.provider)
-                {
-                    return error(409,"Unavailable worktree or provider");
+            Self::Groups => return (200,json!(app.preferences.project_groups)),
+            Self::Save(name,group) => return match app.save_project_group(&name,group) {
+                Ok(()) => (200,json!(app.preferences.project_groups[&name])),
+                Err(e) => error(409,&e)
+            },
+            Self::Delete(name) => return match app.preferences.project_groups.remove(&name) {
+                Some(_) => (200,json!({"deleted":name})),
+                None => error(404,"Unknown project group")
+            },
+            Self::Create(scope,prompt,group,projects) => {
+                let mut bindings = projects;
+                if let Some(name) = group {
+                    let Some(saved) = app.preferences.project_groups.get(&name) else { return error(404,"Unknown project group") };
+                    if saved.worktree != scope.project { return error(409,"Group primary does not match worktree"); }
+                    bindings.get_or_insert_with(|| saved.projects.clone());
                 }
-                let i = app.new_background_session(scope);
-                if let Some(prompt) = prompt {
-                    if let Err(reason) = app.send_background(i,prompt) {
-                        app.sessions.pop();
-                        return error(409,&reason);
-                    }
+                if let Some(projects) = &bindings {
+                    if let Err(e) = app.validate_projects(&scope,projects) { return error(409,&e); }
                 }
-                return (201, summary(app,&app.sessions[i]));
+                return create(app,scope,prompt,bindings);
             }
-            Self::Get(id) | Self::Messages(id,_) | Self::Prompt(id,_) => id,
+            Self::Get(id) | Self::Messages(id,_) | Self::Prompt(id,_) | Self::Projects(id,_) => id,
         };
         let Some(i) = app
             .sessions
@@ -123,6 +162,10 @@ impl Request {
             return error(404, "Unknown session");
         };
         match self {
+            Self::Projects(_, projects) => match app.set_session_projects(i, projects) {
+                Ok(()) => (200, summary(app, &app.sessions[i])),
+                Err(e) => error(409, &e),
+            },
             Self::Messages(_, page) => messages(app, i, page),
             Self::Prompt(_, prompt) => match app.send_background(i, prompt) {
                 Ok(()) => (202, summary(app, &app.sessions[i])),
@@ -131,6 +174,30 @@ impl Request {
             _ => (200, summary(app, &app.sessions[i])),
         }
     }
+}
+
+fn create(
+    app: &mut Workspace,
+    scope: Scope,
+    prompt: Option<String>,
+    projects: Option<Vec<Binding>>,
+) -> Reply {
+    if !app.checkout_available(&scope.project)
+        || !app
+            .available_providers(Some(&scope.project))
+            .contains(&scope.provider)
+    {
+        return error(409, "Unavailable worktree or provider");
+    }
+    let i = app.new_background_session(scope);
+    app.sessions[i].projects = projects;
+    if let Some(prompt) = prompt {
+        if let Err(reason) = app.send_background(i, prompt) {
+            app.sessions.pop();
+            return error(409, &reason);
+        }
+    }
+    (201, summary(app, &app.sessions[i]))
 }
 
 pub(super) fn summary(app: &Workspace, s: &Session) -> Value {
@@ -162,6 +229,7 @@ pub(super) fn summary(app: &Workspace, s: &Session) -> Value {
         .and_then(|c| Some((c.ssh_machine_id()?, c.root.as_deref()?)));
     let machine = ssh.map(|(id, _)| id);
     json!({"id":s.local_id.to_string(),"title":s.title,"provider":s.scope.provider.as_str(),
+        "projects":s.projects.as_deref().unwrap_or_default(),
         "machine":machine,"machine_name":machine.and_then(|id|app.remote.saved.ssh_machines.get(id)).map(|m| &m.name),
         "branch":app.session_branch(s),"model":s.options.model,"effort":s.options.effort,
         "worktree":ssh.map_or(s.scope.project.as_str(), |(_,root)|root),"status":status,"error":failure,
@@ -222,6 +290,15 @@ pub(super) fn spec() -> Value {
     for (method, path, name, code) in [
         ("get", "/api/info", "info", "200"),
         ("get", "/api/sessions", "sessions_list", "200"),
+        ("get", "/api/groups", "groups_list", "200"),
+        ("post", "/api/groups", "groups_save", "200"),
+        ("post", "/api/groups/delete", "groups_delete", "200"),
+        (
+            "post",
+            "/api/sessions/{id}/projects",
+            "sessions_projects",
+            "200",
+        ),
         ("post", "/api/sessions", "sessions_create", "201"),
         ("get", "/api/sessions/{id}", "sessions_status", "200"),
         ("get", "/api/sessions/{id}/messages", "sessions_read", "200"),
@@ -260,7 +337,15 @@ pub(super) fn spec() -> Value {
             let mut schema = json!({"type":"object","required":["prompt"],"properties":{"prompt":{"type":"string","minLength":1}}});
             if path.starts_with("/api/ssh/") {
                 schema = super::ssh_schema(name);
+            } else if name == "groups_save" {
+                schema = json!({"type":"object","required":["name","group"],"properties":{"name":{"type":"string"},"group":group_schema()}});
+            } else if name == "groups_delete" {
+                schema = json!({"type":"object","required":["name"],"properties":{"name":{"type":"string"}}});
+            } else if name == "sessions_projects" {
+                schema = json!({"type":"object","required":["projects"],"properties":{"projects":group_schema()["properties"]["projects"]}});
             } else if name == "sessions_create" {
+                schema["properties"]["projects"] = group_schema()["properties"]["projects"].clone();
+                schema["properties"]["group"] = json!({"type":"string"});
                 schema["required"] = json!(["worktree", "provider"]);
                 schema["properties"]["worktree"] = json!({"type":"string"});
                 schema["properties"]["provider"] =
@@ -274,4 +359,12 @@ pub(super) fn spec() -> Value {
     json!({"openapi":"3.1.0","info":{"title":"Caelum","version":env!("CARGO_PKG_VERSION")},
         "components":{"securitySchemes":{"token":{"type":"http","scheme":"bearer"}}},
         "security":[{"token":[]}],"paths":paths})
+}
+
+pub fn group_schema() -> Value {
+    json!({"type":"object","additionalProperties":false,"required":["worktree","projects"],
+    "properties":{"worktree":{"type":"string"},"projects":{"type":"array","items":{
+        "type":"object","additionalProperties":false,"required":["worktree","access"],
+        "properties":{"worktree":{"type":"string"},"access":{"type":"string","enum":["read","write"]}}
+    }}}})
 }

@@ -566,8 +566,10 @@ impl ProviderRuntime {
             Command::RunOpenCodeCommand(key, prompt, options) => {
                 self.run_opencode_command(key, prompt, options)
             }
-            Command::Send(key, prompt, options, skills, message_id) => {
-                return self.send_prompt(key, prompt, options, skills, message_id.as_deref())
+            Command::Send(key, prompt, options, skills, message_id, projects) => {
+                let id = message_id.as_deref();
+                let roots = projects.as_deref();
+                return self.send_prompt(key, prompt, options, skills, id, roots);
             }
             Command::Cancel(key) => match key.scope.provider {
                 Provider::Codex => self

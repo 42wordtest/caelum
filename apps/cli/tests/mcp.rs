@@ -26,6 +26,20 @@ fn stdio_client_can_discover_and_prompt_an_existing_session() {
         .conversation
         .history(Provider::OpenCode, &history, false);
     let state = std::env::temp_dir().join(format!("{}.json", app.sessions[i].local_id));
+    let root = state.with_extension("projects");
+    let [primary, member] = ["primary", "member"].map(|name| {
+        let path = root.join(name);
+        assert!(Command::new("git")
+            .args(["init", "-q"])
+            .arg(&path)
+            .status()
+            .unwrap()
+            .success());
+        let path = path.canonicalize().unwrap();
+        app.projects
+            .push(serde_json::from_value(json!({"path":path,"name":name})).unwrap());
+        path
+    });
     let (tx, rx) = mpsc::channel();
     let mut server = Server::start(state.with_extension("api.json"), move || {
         let _ = tx.send(());
@@ -61,7 +75,7 @@ fn stdio_client_can_discover_and_prompt_an_existing_session() {
     assert_eq!(init["protocolVersion"], "2025-06-18");
     let tools = request("tools/list", json!({}));
     let tools = tools["tools"].as_array().unwrap();
-    assert_eq!(tools.len(), 8);
+    assert_eq!(tools.len(), 12);
     let read = tools
         .iter()
         .find(|tool| tool["name"] == "sessions_read")
@@ -101,6 +115,39 @@ fn stdio_client_can_discover_and_prompt_an_existing_session() {
         json!({"name":"sessions_send","arguments":{"id":id,"prompt":"review"}}),
     );
     assert_eq!(sent["id"], *id);
+    let projects = json!([{"worktree":member,"access":"read"}]);
+    let group = json!({"worktree":primary,"projects":projects});
+    request(
+        "tools/call",
+        json!({"name":"groups_save","arguments":{"name":"pair","group":group}}),
+    );
+    let groups = request("tools/call", json!({"name":"groups_list"}));
+    assert_eq!(groups["pair"], group);
+    let created = request(
+        "tools/call",
+        json!({"name":"sessions_create","arguments":{
+            "provider":"codex","worktree":primary,"group":"pair"
+        }}),
+    );
+    let session = &created["id"];
+    assert_eq!(created["projects"], projects);
+    let updated = request(
+        "tools/call",
+        json!({"name":"sessions_projects","arguments":{
+            "id":session,"projects":[{"worktree":member,"access":"write"}]
+        }}),
+    );
+    assert_eq!(updated["id"], *session);
+    request(
+        "tools/call",
+        json!({"name":"groups_delete","arguments":{"name":"pair"}}),
+    );
+    let status = request(
+        "tools/call",
+        json!({"name":"sessions_status","arguments":{"id":session}}),
+    );
+    assert_eq!(status["projects"][0]["access"], "write");
+    std::fs::remove_dir_all(root).unwrap();
     assert_eq!(app.selected, Some(visible));
     assert!(app.sessions[i].submitting());
     drop(input);

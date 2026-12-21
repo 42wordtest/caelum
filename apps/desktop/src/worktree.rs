@@ -23,32 +23,8 @@ pub struct Form {
     phase: Phase,
 }
 
-#[derive(Clone, Copy)]
-enum Destination {
-    Session,
-    Draft(usize),
-    Secondary(usize),
-    Home(u64),
-}
-
-impl Destination {
-    fn navigation(l: &Live) -> Self {
-        if l.panels.screen == Screen::Home {
-            Self::Home(l.app.home.generation())
-        } else if l.panels.screen == Screen::Conversation
-            && let Some(i) = crate::split::composer_target(l)
-            && l.app.sessions[i].composer_draft()
-        {
-            Self::Draft(i)
-        } else if let Some(i) =
-            crate::split::composer_target(l).filter(|i| Some(*i) != l.app.selected)
-        {
-            Self::Secondary(i)
-        } else {
-            Self::Session
-        }
-    }
-}
+mod destination;
+use destination::Destination;
 
 enum Phase {
     Loading(Option<String>),
@@ -153,6 +129,16 @@ impl Form {
 
 pub fn open(s: &mut Workspace, project: String, provider: Provider) {
     start(s, project, provider, None, Destination::navigation(live(s)))
+}
+
+pub(crate) fn additional(s: &mut Workspace, project: String, index: usize) {
+    start(
+        s,
+        project,
+        Provider::Codex,
+        None,
+        Destination::Additional(index),
+    )
 }
 
 pub(crate) fn provider(l: &Live, project: &str) -> Provider {
@@ -388,6 +374,7 @@ fn submit(s: &mut Workspace) {
     let destination = match form.destination {
         Destination::Home(g) => WorktreeDestination::Home(g),
         Destination::Draft(i) => WorktreeDestination::Draft(i),
+        Destination::Additional(i) => WorktreeDestination::Additional(i),
         Destination::Secondary(_) => WorktreeDestination::Background(form.provider),
         Destination::Session => WorktreeDestination::Session(form.provider),
     };
@@ -405,6 +392,7 @@ impl Form {
 }
 
 pub(super) enum Completion {
+    Attached,
     CreatedPrimary(Option<u64>),
     OpenedPrimary(Option<usize>),
     CreatedSecondary { index: usize, path: String },
@@ -434,6 +422,7 @@ impl Completion {
             return None;
         }
         match form.destination {
+            Destination::Additional(_) => Some(Self::Attached),
             Destination::Session => Some(Self::CreatedPrimary(l.app.project_open_request())),
             Destination::Draft(index) => Some(Self::Retargeted {
                 index,
@@ -451,6 +440,7 @@ impl Completion {
 
     pub(super) fn reveal(self, l: &mut crate::live::Live) {
         match self {
+            Self::Attached => {}
             Self::CreatedPrimary(previous) => {
                 if previous != l.app.project_open_request() {
                     let open_request = l.app.project_open_request();

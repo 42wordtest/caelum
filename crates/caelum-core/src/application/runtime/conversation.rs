@@ -57,7 +57,11 @@ impl ProviderRuntime {
         options: &Options,
         skills: &[String],
         message_id: Option<&str>,
+        projects: Option<&[crate::application::Binding]>,
     ) -> Result<Reply, String> {
+        if projects.is_some() && (self.vm.is_some() || key.scope.provider != Provider::Codex) {
+            return Err("Multiple projects require local Codex".into());
+        }
         let excerpt = crate::application::split_context(prompt).0;
         let mut checkpoint = self
             .vm
@@ -71,14 +75,7 @@ impl ProviderRuntime {
         let sent = match key.scope.provider {
             Provider::Codex => self
                 .codex
-                .start_prompt(
-                    &key.scope.project,
-                    &key.id,
-                    prompt,
-                    options.model.as_deref(),
-                    options.effort.as_deref(),
-                    options.permissions,
-                )
+                .start_prompt(&key.scope.project, &key.id, prompt, options, projects)
                 .map(|turn_id| {
                     if let Some(cp) = checkpoint.as_mut() {
                         cp.turn_id = turn_id;

@@ -71,7 +71,14 @@ fn tools() -> Value {
     create["provider"]["enum"] = json!(["codex", "opencode", "antigravity"]);
     create["worktree"] = json!({"type":"string","description":"Open local checkout or absolute remote Git root with machine"});
     let add = caelum_api::ssh_schema("worktrees_create");
+    let group = caelum_api::group_schema();
+    create["projects"] = group["properties"]["projects"].clone();
+    create["group"] = json!({"type":"string","description":"Saved local Codex group. Supply its primary worktree. Explicit projects replace the saved list."});
     let definitions=[
+        ("groups_list","List saved local project groups",json!({}),json!([])),
+        ("groups_save","Save or replace a named local Codex project group",json!({"name":{"type":"string"},"group":group}),json!(["name","group"])),
+        ("groups_delete","Forget a group without changing sessions or checkouts",json!({"name":{"type":"string"}}),json!(["name"])),
+        ("sessions_projects","Replace additional checkouts for an idle local Codex session. Use [] to clear.",json!({"id":id,"projects":create["projects"]}),json!(["id","projects"])),
         ("sessions_list","List sessions across all Caelum projects",json!({}),json!([])),
         ("sessions_status","Get status, queue depth and errors for a session",json!({"id":id}),json!(["id"])),
         ("sessions_read","Read recent messages; pass next_cursor as cursor for older messages until null. Retry the same arguments if loading. Legacy offset cannot be combined with cursor.",
@@ -144,6 +151,16 @@ fn call(client: &Client, path: &Path, name: &str, args: &Value) -> Result<Value,
         Ok::<_, Error>(format!("{base}/sessions/{id}"))
     };
     let request = match name {
+        "groups_list" => client.get(format!("{base}/groups")),
+        "groups_save" => client.post(format!("{base}/groups")).json(args),
+        "groups_delete" => client.post(format!("{base}/groups/delete")).json(args),
+        "sessions_projects" => client.post(format!("{}/projects", session()?)).json(args),
+        "sessions_create"
+            if args.get("machine").is_some()
+                && (args.get("projects").is_some() || args.get("group").is_some()) =>
+        {
+            return Err("Multiple projects require local Codex".into())
+        }
         "sessions_list" => client.get(format!("{base}/sessions")),
         "machines_list" => client.get(format!("{base}/machines")),
         "worktrees_list" if args.get("machine").is_some() || args.get("worktree").is_some() => {

@@ -223,7 +223,14 @@ impl Workspace {
             let command = if provider_command {
                 Command::RunOpenCodeCommand(key, prompt.clone(), session.options.clone())
             } else {
-                Command::Send(key, prompt.clone(), session.options.clone(), skills, None)
+                Command::Send(
+                    key,
+                    prompt.clone(),
+                    session.options.clone(),
+                    skills,
+                    None,
+                    session.projects.clone(),
+                )
             };
             let request = self.request(command, Pending::Control(index));
             self.sessions[index].native_command = Some(NativeCommand { request, prompt });
@@ -345,6 +352,9 @@ impl Workspace {
         if !session.can_submit() || session.queue_paused() || session.error.is_some() {
             return Err("Session is not accepting prompts".into());
         }
+        if let Some(projects) = &session.projects {
+            self.validate_projects(&session.scope, projects)?;
+        }
         if let Some(reason) = self.worktree_prune_blocker(&session.scope.project) {
             return Err(reason.into());
         }
@@ -379,6 +389,12 @@ impl Workspace {
         prompt: QueuedPrompt,
         origin: Origin,
     ) -> bool {
+        if let Some(projects) = &self.sessions[index].projects {
+            if let Err(reason) = self.validate_projects(&self.sessions[index].scope, projects) {
+                self.sessions[index].error = Some(reason);
+                return false;
+            }
+        }
         let blocked = self.worktree_prune_blocker(&self.sessions[index].scope.project);
         let session = &mut self.sessions[index];
         if prompt.text.trim().is_empty() || !session.can_send() || blocked.is_some() {
@@ -482,6 +498,7 @@ impl Workspace {
                 attempt.prompt.options.clone(),
                 attempt.prompt.skills.clone(),
                 attempt.message_id.clone(),
+                self.sessions[index].projects.clone(),
             )
         };
         let request = self.request(command, Pending::Send(index));

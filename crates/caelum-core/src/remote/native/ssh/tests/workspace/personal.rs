@@ -223,6 +223,7 @@ fn native_personal_provider_turn() {
                 Options::default(),
                 Vec::new(),
                 None,
+                None,
             ),
         )
         .unwrap();

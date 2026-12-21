@@ -44,6 +44,8 @@ pub struct ModeThemes {
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(default, rename_all = "camelCase")]
 pub struct Preferences {
+    #[serde(skip_serializing_if = "BTreeMap::is_empty")]
+    pub project_groups: BTreeMap<String, super::ProjectGroup>,
     pub monitor: MonitorPreferences,
     pub files: BTreeMap<String, FileWorkspace>,
     pub theme: String,
@@ -93,6 +95,7 @@ impl Default for Preferences {
     fn default() -> Self {
         Self {
             monitor: MonitorPreferences::default(),
+            project_groups: BTreeMap::new(),
             files: BTreeMap::new(),
             theme: "system".into(),
             theme_family: Self::DEFAULT_THEME_FAMILY.into(),
@@ -279,6 +282,8 @@ pub struct SessionBrief {
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct SavedSession {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub projects: Option<Vec<super::Binding>>,
     #[serde(default)]
     pub local_id: uuid::Uuid,
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]

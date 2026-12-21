@@ -342,6 +342,7 @@ pub(crate) const SCENES: &[Scene] = &[
     ("files-loading", |s| scene(s, "files-loading")),
     ("changes-empty", |s| scene(s, "changes-empty")),
     ("changes-statuses", |s| scene(s, "changes-statuses")),
+    ("changes-projects", |s| scene(s, "changes-projects")),
     ("approval", |s| scene(s, "approval")),
     ("approval-rules", |s| scene(s, "approval-rules")),
     ("approval-floating", |s| scene(s, "approval-floating")),

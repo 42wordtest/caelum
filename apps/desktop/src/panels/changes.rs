@@ -294,6 +294,65 @@ pub(super) fn changes(s: &Workspace, k: &Kit) -> El {
             k,
         );
     };
+    let additional = crate::split::composer_target(live(s))
+        .and_then(|i| live(s).app.sessions.get(i))
+        .filter(|session| session.scope.project == project)
+        .and_then(|session| session.projects.as_deref())
+        .unwrap_or_default();
+    let multi = !additional.is_empty();
+    let mut content = col().w_full().grow(1.).min_h(0.).gap(6.);
+    if multi {
+        let mut repos = col().w_full();
+        repos = repos.child(repository(s, k, project, true, true));
+        for binding in additional {
+            repos = repos.child(repository(
+                s,
+                k,
+                &binding.worktree,
+                true,
+                binding.access == caelum_core::application::Access::Write,
+            ));
+        }
+        content = content.child(scroll(repos).max_h(270.));
+    } else {
+        content = content.child(repository(s, k, project, false, false));
+    }
+    if let Some((p, f)) = &live(s).panels.change_file
+        && (p == project || additional.iter().any(|b| b.worktree == *p))
+    {
+        if multi {
+            content = content.child(
+                ui::caption(format!("{p} · {f}"), k)
+                    .truncate_middle()
+                    .px(12.),
+            );
+        }
+        let ready = live(s)
+            .app
+            .services
+            .checkouts
+            .get(p)
+            .is_some_and(|c| c.diffs.contains_key(f));
+        content = content.child(if ready {
+            diff_view(s, k, false)
+        } else {
+            ui::skeleton("Loading patch", 5, k).padding(12.0)
+        });
+    } else if !multi
+        && live(s)
+            .app
+            .services
+            .checkouts
+            .get(project)
+            .and_then(|c| c.git.as_ref())
+            .is_some_and(|g| !g.changes.is_empty())
+    {
+        content = content.child(ui::caption("Select a file to review its patch", k).padding(16.0));
+    }
+    content
+}
+
+fn repository(s: &Workspace, k: &Kit, project: &str, multi: bool, writable: bool) -> El {
     let task = Task::Git {
         project: project.into(),
     };
@@ -320,7 +379,12 @@ pub(super) fn changes(s: &Workspace, k: &Kit) -> El {
             }
         )
     });
-    let mut content = col().w_full().grow(1.0).min_h(0.0).gap(6.0).child(
+    let prefix = if multi {
+        format!("{project}:")
+    } else {
+        String::new()
+    };
+    let mut content = col().w_full().gap(6.0).child(
         row()
             .w_full()
             .px(12.0)
@@ -330,6 +394,7 @@ pub(super) fn changes(s: &Workspace, k: &Kit) -> El {
             .child(rune::icon(&ui::BRANCH, 14.0).color(k.c.icon_muted))
             .child(
                 text(name)
+                    .help(project)
                     .font(k.ty.ui_medium)
                     .color(k.c.text_base)
                     .truncate(),
@@ -342,16 +407,29 @@ pub(super) fn changes(s: &Workspace, k: &Kit) -> El {
             }))
             .children(branch_text.is_none().then(|| rune::el().grow(1.0)))
             .children(if busy {
-                Some(ui::busy_text("Refreshing", k.ty.small, k).key("changes-refreshing"))
+                Some(
+                    ui::busy_text("Refreshing", k.ty.small, k)
+                        .key(format!("{prefix}changes-refreshing")),
+                )
             } else {
                 file_count.map(|count| ui::caption(count, k))
             })
+            .children(writable.then(|| {
+                let path = project.to_owned();
+                quiet_button(&ui::TERMINAL, "Open repository terminal")
+                    .on_press(move |s: &mut Workspace, tx: &mut rune::Tx| {
+                        super::terminal::repository(s, &path, tx)
+                    })
+                    .build(k)
+                    .key(format!("{prefix}publish-terminal"))
+                    .help(format!("Commit, push or open a PR in {project}"))
+            }))
             .child(
                 quiet_button(&ui::REFRESH, "Refresh changes")
                     .disabled(busy)
                     .on_press(move |s: &mut Workspace| live_mut(s).app.task(task.clone()))
                     .build(k)
-                    .key("refresh-changes"),
+                    .key(format!("{prefix}refresh-changes")),
             ),
     );
     if let Some(git) = git {
@@ -378,18 +456,18 @@ pub(super) fn changes(s: &Workspace, k: &Kit) -> El {
                         })
                         .child(
                             text(&badge)
-                                .key(format!("change-status-{path}"))
+                                .key(format!("{prefix}change-status-{path}"))
                                 .font(k.ty.small_medium)
                                 .color(ink)
                                 .w(18.0),
                         )
                         .child(
                             crate::code_view::file_label(&path, k)
-                                .key(format!("change-path-{path}"))
+                                .key(format!("{prefix}change-path-{path}"))
                                 .grow(1.0),
                         ),
                 )
-                .key(format!("change-{path}"))
+                .key(format!("{prefix}change-{path}"))
                 .role("button")
                 .label(&path)
                 .focusable(true)
@@ -400,8 +478,12 @@ pub(super) fn changes(s: &Workspace, k: &Kit) -> El {
             );
         }
         let height = (git.changes.len() as f32 * 28.0).clamp(28.0, 160.0);
-        content = content.child(scroll(files).min_h(height).max_h(height));
-        if git.changes.is_empty() {
+        content = content.child(if multi {
+            files
+        } else {
+            scroll(files).min_h(height).max_h(height)
+        });
+        if git.changes.is_empty() && !multi {
             content = content.child(ui::empty(
                 "Working tree clean",
                 "Changes appear here as you and your agents edit.",
@@ -410,35 +492,6 @@ pub(super) fn changes(s: &Workspace, k: &Kit) -> El {
         }
     } else {
         return content.child(ui::skeleton("Loading changes", 4, k).padding(12.0));
-    }
-    if live(s)
-        .panels
-        .change_file
-        .as_ref()
-        .is_some_and(|(p, _)| p == project)
-    {
-        let ready = live(s).panels.change_file.as_ref().is_some_and(|(p, f)| {
-            live(s)
-                .app
-                .services
-                .checkouts
-                .get(p)
-                .is_some_and(|c| c.diffs.contains_key(f))
-        });
-        content = content.child(if ready {
-            diff_view(s, k, false)
-        } else {
-            ui::skeleton("Loading patch", 5, k).padding(12.0)
-        });
-    } else if live(s)
-        .app
-        .services
-        .checkouts
-        .get(project)
-        .and_then(|c| c.git.as_ref())
-        .is_some_and(|g| !g.changes.is_empty())
-    {
-        content = content.child(ui::caption("Select a file to review its patch", k).padding(16.0));
     }
     content
 }

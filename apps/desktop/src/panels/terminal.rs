@@ -4,7 +4,6 @@ use caelum_core::application::Workspace as Application;
 use portable_pty::PtySize;
 use rune::{KeyEvent, Tx};
 
-pub(crate) use crate::checkouts::displayed_checkout as terminal_owner;
 use crate::{
     Workspace,
     live::{Live, live, live_mut},
@@ -21,6 +20,7 @@ const MIN_ROWS: u16 = 4;
 
 #[derive(Default)]
 pub(crate) struct State {
+    repository: Option<(usize, String)>,
     open: bool,
     /// A chosen side-pane width in points; zero means the default fit.
     width: f32,
@@ -47,6 +47,7 @@ impl State {
     }
 
     pub(crate) fn restore_visibility(&mut self, open: bool) {
+        self.repository = None;
         self.open = open;
         self.focused = None;
         self.prior_focus = None;
@@ -80,6 +81,43 @@ impl State {
     pub(crate) fn focus_for_test(&mut self, owner: &str, id: TerminalId) {
         self.focused = Some((owner.to_owned(), id));
     }
+}
+
+fn writable_member(l: &Live, index: usize, project: &str) -> bool {
+    let session = &l.app.sessions[index];
+    crate::checkouts::displayed_project(l) == Some(&session.scope.project)
+        && session
+            .projects
+            .iter()
+            .flatten()
+            .any(|p| p.worktree == project && p.access == caelum_core::application::Access::Write)
+}
+
+pub(crate) fn terminal_owner(l: &Live) -> Option<String> {
+    if let Some((index, path)) = &l.panels.terminal.repository
+        && crate::split::composer_target(l) == Some(*index)
+        && writable_member(l, *index, path)
+    {
+        return Some(path.clone());
+    }
+    crate::checkouts::displayed_checkout(l)
+}
+
+/// A fresh shell starts in the selected repository even if an existing shell changed directory.
+pub(super) fn repository(s: &mut Workspace, project: &str, tx: &mut Tx) {
+    let l = live_mut(s);
+    let Some(index) = crate::split::composer_target(l) else {
+        return;
+    };
+    let primary = crate::checkouts::displayed_project(l) == Some(project);
+    if (!primary && !writable_member(l, index, project))
+        || local_cwd(&l.app, Some(project)).is_err()
+    {
+        return;
+    }
+    l.panels.terminal.repository = (!primary).then(|| (index, project.to_owned()));
+    l.panels.terminal.open = true;
+    new_terminal(s, project.to_owned(), tx);
 }
 
 fn note(l: &mut Live, owner: &str, message: impl Into<String>) {
@@ -299,6 +337,7 @@ fn hide(s: &mut Workspace, tx: &mut Tx) {
     let l = live_mut(s);
     let pane = &mut l.panels.terminal;
     pane.open = false;
+    pane.repository = None;
     pane.pending = None;
     pane.focused = None;
     pane.notice = None;
@@ -319,6 +358,7 @@ fn hide(s: &mut Workspace, tx: &mut Tx) {
 /// never creates a shell.
 pub(crate) fn open(s: &mut Workspace, tx: &mut Tx) {
     let l = live_mut(s);
+    l.panels.terminal.repository = None;
     l.panels.clear_routes();
     l.panels.terminal.open = true;
     let Some(owner) = terminal_owner(l) else {
@@ -928,6 +968,33 @@ mod tests {
                 .id,
             second
         );
+    }
+
+    #[test]
+    fn a_repository_terminal_follows_only_its_own_writable_binding() {
+        use caelum_core::application::{Access, Binding, Provider, Scope};
+        let mut state = Workspace::live(None);
+        let l = state.live.as_mut().unwrap();
+        let scope = Scope {
+            project: "/primary".into(),
+            provider: Provider::Codex,
+        };
+        let index = l.app.new_session(scope.clone());
+        l.panels.screen = Screen::Conversation;
+        let member = "/secondary";
+        l.app.sessions[index].projects = Some(vec![Binding {
+            worktree: member.into(),
+            access: Access::Write,
+        }]);
+        l.panels.terminal.repository = Some((index, member.into()));
+        assert_eq!(terminal_owner(l).as_deref(), Some(member));
+        let other = l.app.new_background_session(scope);
+        l.app.select(other);
+        assert_eq!(terminal_owner(l).as_deref(), Some("/primary"));
+        l.app.select(index);
+        l.app.sessions[index].projects.as_mut().unwrap()[0].access = Access::Read;
+        assert_eq!(terminal_owner(l).as_deref(), Some("/primary"));
+        assert!(!current_owner(l, member));
     }
 
     #[test]

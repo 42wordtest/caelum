@@ -1,5 +1,6 @@
 //! Local desktop control surface. Only `poll` touches the live workspace.
 mod routes;
+pub use routes::group_schema;
 mod ssh;
 pub use ssh::ssh_schema;
 #[cfg(test)]
@@ -227,9 +228,10 @@ impl Endpoint {
             Ok(request) => request,
             Err((code, reason)) => return response(code, reason),
         };
+        let mutation = parts.method == "POST";
         let (code, value) = self
             .workspace(
-                |reply: &Reply| matches!(reply.0, 201 | 202),
+                move |reply: &Reply| matches!(reply.0, 201 | 202) || (mutation && reply.0 == 200),
                 move |app| Ok(request.apply(app)),
             )
             .await

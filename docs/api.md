@@ -37,6 +37,46 @@ On timeout, check history before resending: a prompt may already have been accep
 The SSE stream sends an initial `change` and coalesced invalidations
 for runtime events and API mutations. Refresh the relevant resource on change.
 
+## Multiple local projects
+
+In a local Codex session, open the project selector and choose **Add** beside
+a checkout. Choose read-only, read & write, or a new writable worktree with
+its own base and branch. Select a member again to change access or remove it.
+Create worktrees one at a time; a failed creation leaves earlier worktrees in
+place. To save the selection, type a name in the picker and choose **Save
+group**. Search for the exact name to replace or delete a group.
+
+Use the canonical paths returned by `worktrees_list`. The primary `worktree`
+owns the conversation. All roots must be open, distinct, non-overlapping local
+Git checkouts. SSH, Boat, OpenCode and Antigravity do not support this mode.
+
+```sh
+api /api/groups --json '{
+  "name":"Caelurium",
+  "group":{"worktree":"/projects/caelum","projects":[
+    {"worktree":"/projects/nova","access":"write"},
+    {"worktree":"/projects/conflux","access":"read"}
+  ]}
+}'
+api /api/sessions --json '{"worktree":"/projects/caelum","provider":"codex","group":"Caelurium"}'
+api "/api/sessions/$id/projects" --json '{"projects":[]}'
+api /api/groups/delete --json '{"name":"Caelurium"}'
+```
+
+The corresponding MCP tools are `groups_save`, `sessions_create`,
+`sessions_projects` (include `id`) and `groups_delete`. `groups_list` reads
+`GET /api/groups`. `sessions_status` includes the session's `projects`.
+Passing `projects` at launch replaces the group's additional checkouts for
+that session. Saving or deleting the group never updates existing sessions.
+Membership changes require an idle session and apply to the next turn.
+
+Codex receives a workspace-write sandbox with the primary checkout as cwd
+and only `write` members as extra writable roots. It can read outside these
+roots. Network access, implicit writable temporary directories and sandbox
+escalation are disabled for these turns, including after clearing the list.
+In Changes, use the terminal beside a writable checkout to commit, push or
+run `gh pr create` from that repository outside the agent sandbox.
+
 ## Session history
 
 `GET /api/sessions/{id}/messages` and MCP `sessions_read` return `messages` in

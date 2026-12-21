@@ -98,6 +98,9 @@ impl Workspace {
         let Some(s) = self.sessions.get(index) else {
             return Some("The session is no longer available.");
         };
+        if s.projects.as_ref().is_some_and(|p| !p.is_empty()) {
+            return Some("Remove additional projects before switching machines.");
+        }
         if (matches!(source, HandoffSource::Recent(_))
             && self
                 .home

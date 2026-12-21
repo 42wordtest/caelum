@@ -370,6 +370,7 @@ impl Workspace {
                                     saved.title_refresh_turns,
                                 );
                                 session.options = saved.options;
+                                session.projects = saved.projects;
                                 session.options_dirty = true;
                                 session.draft = saved.draft;
                                 session.attachments = saved.attachments;

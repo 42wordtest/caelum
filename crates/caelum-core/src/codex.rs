@@ -15,6 +15,7 @@ use serde_json::{json, Value};
 use thiserror::Error;
 
 mod requests;
+mod sandbox;
 mod sessions;
 #[cfg(all(test, unix))]
 mod tests;

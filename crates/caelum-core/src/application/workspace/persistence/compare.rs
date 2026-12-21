@@ -103,6 +103,7 @@ impl Workspace {
             dim_inactive_split,
             session_scope,
             project_order,
+            project_groups,
             pinned_projects,
             default_provider,
             worktree_directory,
@@ -139,6 +140,7 @@ impl Workspace {
             || *dim_inactive_split != saved.dim_inactive_split
             || *session_scope != saved.session_scope
             || *project_order != saved.project_order
+            || *project_groups != saved.project_groups
             || *pinned_projects != saved.pinned_projects
             || *default_provider != saved.default_provider
             || *worktree_directory != saved.worktree_directory
@@ -215,6 +217,7 @@ impl Session {
             manual_title,
             brief,
             options,
+            projects,
             draft,
             attachments,
             failed_prompt,
@@ -248,6 +251,7 @@ impl Session {
             && self.title_state.manual() == *manual_title
             && self.focus.saved == *brief
             && self.options == *options
+            && self.projects == *projects
             && self.draft == *draft
             && self.attachments == *attachments
             && self.failed_prompt == *failed_prompt

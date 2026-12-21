@@ -388,6 +388,11 @@ impl Workspace {
             if session.forgotten() {
                 continue;
             }
+            for binding in session.projects.iter().flatten() {
+                if !session.archived() {
+                    activity.entry(binding.worktree.clone()).or_default().busy = true;
+                }
+            }
             let entry = activity.entry(session.scope.project.clone()).or_default();
             if let Some(at) = session.last_activity {
                 entry.last_activity_ms = Some(entry.last_activity_ms.map_or(at, |old| old.max(at)));
