@@ -18,11 +18,7 @@ pub fn composer(s: &Workspace, k: &Kit, padding: f32, wide: bool, layers: &mut V
     };
     let external = external_bar(s, index, k);
     if let Some(prompt) = crate::questions::active(live(s), index) {
-        let questions = crate::questions::view(s, k, index, prompt, padding);
-        return match external {
-            Some(bar) => col().w_full().child(bar).child(questions),
-            None => questions,
-        };
+        return crate::questions::view(s, k, index, prompt, padding, external);
     }
     if live(s).commands.side_editors.contains_key(&index) {
         return crate::commands::side_view(s, k, index, padding);
@@ -221,19 +217,21 @@ fn external_bar(s: &Workspace, index: usize, k: &Kit) -> Option<El> {
     let mode = session.external()?;
     let key = session.key()?;
     let detached = mode == ExternalSession::Detached;
-    let label = match mode {
-        ExternalSession::Connecting => "Connecting…",
-        _ if session.disconnected => "Disconnected",
-        ExternalSession::Interactive => "Live · Interactive",
-        ExternalSession::Observing => "Live · View only",
-        ExternalSession::Detached if !session.loaded() => "Detached",
-        ExternalSession::Detached => "History only",
+    let (label, tone) = match mode {
+        ExternalSession::Connecting => ("Connecting…", k.c.text_muted),
+        _ if session.disconnected => ("Disconnected", k.c.danger.fg),
+        ExternalSession::Interactive => ("Live · Interactive", k.c.success.fg),
+        ExternalSession::Observing => ("Live · View only", k.c.success.fg),
+        ExternalSession::Detached if !session.loaded() => ("Detached", k.c.text_muted),
+        ExternalSession::Detached => ("History only", k.c.text_muted),
     };
     Some(
         row()
             .w_full()
             .center_y()
+            .px(6.)
             .gap(6.)
+            .child(ui::status_dot(tone).a11y_hidden())
             .child(
                 ui::caption(label, k)
                     .min_w(0.)
@@ -258,6 +256,8 @@ fn external_bar(s: &Workspace, index: usize, k: &Kit) -> Option<El> {
                         l.schedule();
                     })
                     .build(k)
+                    .h(24.)
+                    .px(8.)
                     .key("external-session-action"),
             ),
     )

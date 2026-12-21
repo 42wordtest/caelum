@@ -10,7 +10,14 @@ use rune::{El, ScrollSpec, col, row, text};
 use rune_kit::{ButtonVariant, Kit, ScrollBar};
 use serde_json::Value;
 
-pub fn view(s: &Workspace, k: &Kit, index: usize, prompt: &QuestionPrompt, padding: f32) -> El {
+pub fn view(
+    s: &Workspace,
+    k: &Kit,
+    index: usize,
+    prompt: &QuestionPrompt,
+    padding: f32,
+    external: Option<El>,
+) -> El {
     let l = live(s);
     let owner = key(prompt);
     let Some(draft) = l.forms.drafts.get(&owner) else {
@@ -280,6 +287,14 @@ pub fn view(s: &Workspace, k: &Kit, index: usize, prompt: &QuestionPrompt, paddi
             .role("form")
             .label("Answer agent question")
             .focus_return(l.composer_key(index))
+            .children(external.map(|bar| {
+                col()
+                    .w_full()
+                    .gap(6.0)
+                    .pb(6.0)
+                    .child(bar)
+                    .child(ui::divider(k).opacity(0.5))
+            }))
             .children(crate::split::composer_target_bar(s, k))
             .children((count > 1).then(|| {
                 col()
