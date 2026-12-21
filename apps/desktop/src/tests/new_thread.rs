@@ -4,6 +4,44 @@ use crate::split::{ActivePane, SecondaryPane, SplitOrientation};
 use caelum_core::application::{Provider, Scope};
 
 #[test]
+fn session_projects_can_open_a_folder_choose_access_and_save_a_group() {
+    let root = tempfile::tempdir().unwrap();
+    let [primary, member] = ["caelum", "nova"].map(|name| {
+        let path = root.path().join(name);
+        std::fs::create_dir_all(path.join(".git")).unwrap();
+        path.canonicalize().unwrap().to_string_lossy().into_owned()
+    });
+    let mut rt = design_runtime("home", (800., 620.));
+    rt.update(|s, _| {
+        let app = &mut live_mut(s).app;
+        app.projects = vec![caelum_protocol::ProjectInfo {
+            name: "caelum".into(),
+            path: primary.clone(),
+        }];
+        app.home_select_project(primary.clone());
+    });
+    click(&mut rt, "composer-projects");
+    click(&mut rt, "open-project-folder");
+    rt.resolve_file_dialog(Some(member.clone().into())).unwrap();
+    advance(&mut rt, 0.3);
+    let index = live(&rt.state).app.selected.unwrap();
+    assert!(live(&rt.state).app.sessions[index].projects.is_none());
+    click(&mut rt, &format!("bind-Read only-{member}"));
+    click(&mut rt, "name-project-group");
+    fill(&mut rt, "composer-menu-search", "Caelurium");
+    click(&mut rt, "save-group");
+    let app = &live(&rt.state).app;
+    let group = &app.preferences.project_groups["Caelurium"];
+    assert_eq!(app.selected, Some(index));
+    assert_eq!(group.worktree, primary);
+    assert_eq!(group.projects[0].worktree, member);
+    assert_eq!(
+        group.projects[0].access,
+        caelum_core::application::Access::Read
+    );
+}
+
+#[test]
 fn new_thread_retargets_the_same_editor_until_its_first_send() {
     let mut rt = live_runtime_size((800., 620.));
     fill(&mut rt, "live-draft-0", "Keep the original prompt");

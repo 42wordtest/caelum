@@ -171,6 +171,21 @@ fn home_keeps_native_selection_undo_and_both_drafts_across_navigation() {
 }
 
 #[test]
+fn adding_projects_from_home_keeps_the_unsent_prompt_and_attachments() {
+    let mut rt = design_runtime("home-draft", (800., 620.));
+    let text = live(&rt.state).home.editor.text.clone();
+    click(&mut rt, "composer-projects");
+    let l = live(&rt.state);
+    let index = l.app.selected.unwrap();
+    assert!(l.app.sessions[index].composer_draft());
+    assert_eq!(l.drafts[index].text, text);
+    assert_eq!(l.app.sessions[index].attachments.len(), 1);
+    assert!(rt.find("primary-project").is_some());
+    assert!(rt.find("draft-project-/projects/caelum").is_none());
+    assert!(l.home.editor.text.is_empty());
+}
+
+#[test]
 fn home_send_moves_context_into_a_fresh_session_and_focuses_its_editor() {
     let mut rt = design_runtime("home", (1280.0, 1000.0));
     let previous = live(&rt.state).drafts[0].text.clone();
