@@ -332,12 +332,12 @@ fn target_chip(l: &Live, draft: &Draft, k: &Kit) -> Option<El> {
             .as_ref()
             .is_some_and(|m| m.kind == Kind::Target),
     );
-    let multi = !projects::bindings(l, &draft).is_empty();
+    let multi = !projects::bindings(l, draft).is_empty();
     let project = || {
         let name = draft.project(l).map_or("No project", |path| {
             crate::checkouts::project_name(&l.app, l.app.session_group(path))
         });
-        let count = projects::bindings(l, &draft).len();
+        let count = projects::bindings(l, draft).len();
         let name = if count > 0 {
             format!("{name} +{count}")
         } else {
