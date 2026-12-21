@@ -651,6 +651,63 @@ fn questions_round_trip_original_rpc_ids_and_clear_on_resolution_or_interrupt() 
 }
 
 #[test]
+fn additional_roots_are_scoped_to_the_current_turn() {
+    use crate::application::{Access, Binding, Options};
+    let directory = TestDirectory::new();
+    let [primary, second, third] = ["primary", "second", "third"].map(|name| {
+        let path = directory.0.join(name);
+        assert!(Command::new("git")
+            .args(["init", "-q"])
+            .arg(&path)
+            .status()
+            .unwrap()
+            .success());
+        path.canonicalize().unwrap().to_string_lossy().into_owned()
+    });
+    let provider = CodexProvider::with_executable(
+        Arc::new(ProcessRegistry::default()),
+        ApprovalBroker::default(),
+        QuestionBroker::default(),
+        directory.fake_codex(true),
+    );
+    let thread = provider.start_session(&primary).unwrap().thread.id;
+    let send = |projects: Vec<Binding>| {
+        provider
+            .start_prompt(
+                &primary,
+                &thread,
+                "review",
+                &Options::default(),
+                Some(&projects),
+            )
+            .unwrap();
+        serde_json::from_slice::<Value>(
+            &fs::read(Path::new(&primary).join("turn-request.json")).unwrap(),
+        )
+        .unwrap()
+    };
+    let turn = send(vec![
+        Binding {
+            worktree: second.clone(),
+            access: Access::Write,
+        },
+        Binding {
+            worktree: third.clone(),
+            access: Access::Read,
+        },
+    ]);
+    assert_eq!(turn["cwd"], primary);
+    assert_eq!(turn["sandboxPolicy"]["writableRoots"], json!([second]));
+    assert_eq!(turn["sandboxPolicy"]["excludeSlashTmp"], true);
+    assert_eq!(turn["sandboxPolicy"]["excludeTmpdirEnvVar"], true);
+    assert!(turn["input"][1]["text"].as_str().unwrap().contains(&third));
+    let cleared = send(vec![]);
+    assert_eq!(cleared["threadId"], thread);
+    assert_eq!(cleared["sandboxPolicy"]["writableRoots"], json!([]));
+    provider.shutdown();
+}
+
+#[test]
 fn codex_permissions_flow_through_thread_start_and_turn_start() {
     use crate::application::CodexPermissions;
     let directory = TestDirectory::new();

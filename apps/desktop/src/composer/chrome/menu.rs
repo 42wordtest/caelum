@@ -75,10 +75,13 @@ impl Choices {
         true
     }
 
-    fn search(self: &Rc<Self>, menu: &Menu, k: &Kit) -> El {
+    fn search(self: &Rc<Self>, s: &Workspace, menu: &Menu, k: &Kit) -> El {
         let choices = self.clone();
         let label = match menu.kind {
             Kind::Templates => "Search templates",
+            Kind::Project if !super::projects::bindings(live(s), &menu.owner).is_empty() => {
+                "Search or name a group"
+            }
             Kind::Project => "Search projects",
             Kind::Branch => "Search branches and worktrees",
             _ => "Search machines, branches, worktrees",
@@ -128,7 +131,12 @@ pub(super) fn popup(s: &Workspace, k: &Kit, draft: &Draft, layers: &mut Vec<El>)
     };
     let kind = menu.kind;
     let target = kind == Kind::Target;
-    let anchor = kind.anchor();
+    let single = !draft.launching(live(s)) && super::projects::bindings(live(s), draft).is_empty();
+    let anchor = if kind == Kind::Project && single {
+        Kind::Target.anchor()
+    } else {
+        kind.anchor()
+    };
     let window = rune::memo::window_layout("shell").unwrap_or([0., 0., 800., 620.]);
     let room = rune::memo::window_layout(anchor).map_or(300., |r| {
         (r[1] - window[1]).max(window[1] + window[3] - r[1] - r[3])
@@ -139,12 +147,28 @@ pub(super) fn popup(s: &Workspace, k: &Kit, draft: &Draft, layers: &mut Vec<El>)
         (room - 62.).clamp(46., 276.)
     };
     let (mut items, mut branches) = match kind {
-        Kind::Project => (targets::projects(s, draft), vec![]),
+        Kind::Project => (
+            super::projects::items(s, draft, menu.query.text.trim()),
+            vec![],
+        ),
         Kind::Branch => (targets::branches(s, draft), vec![]),
         Kind::Target if draft.launching(live(s)) => (targets::machines(s, draft), vec![]),
         Kind::Target => (targets::machines(s, draft), targets::branches(s, draft)),
         _ => (actions::items(s, draft, kind), vec![]),
     };
+    if target && single && super::projects::supported(live(s), draft) {
+        let list = if branches.is_empty() {
+            &mut items
+        } else {
+            &mut branches
+        };
+        list.push(
+            Item::new("add-session-projects", "Add projects…", "", |s, _| {
+                super::open(s, Kind::Project)
+            })
+            .compact(true),
+        );
+    }
     // Measure before filtering so neither the search field nor the pointer target moves.
     let mut height = items.iter().chain(&branches).map(Item::height).sum::<f32>();
     if target {
@@ -153,7 +177,10 @@ pub(super) fn popup(s: &Workspace, k: &Kit, draft: &Draft, layers: &mut Vec<El>)
     let search = matches!(
         kind,
         Kind::Target | Kind::Templates | Kind::Project | Kind::Branch
-    ) && (height > limit || !menu.query.text.is_empty());
+    ) && menu.checkout.is_none()
+        && (height > limit
+            || !menu.query.text.is_empty()
+            || (kind == Kind::Project && !super::projects::bindings(live(s), draft).is_empty()));
     let query = menu.query.text.trim().to_lowercase();
     if !query.is_empty() {
         let matches = |item: &Item| {
@@ -205,7 +232,7 @@ pub(super) fn popup(s: &Workspace, k: &Kit, draft: &Draft, layers: &mut Vec<El>)
     }
     let mut body = col().w((window[2] - 16.).clamp(1., 308.)).gap(4.);
     if search {
-        body = body.child(list.search(menu, k)).child(ui::divider(k));
+        body = body.child(list.search(s, menu, k)).child(ui::divider(k));
     } else if !target {
         body = body.child(ui::popup_header(kind.label(), None, None, k));
     }

@@ -177,6 +177,7 @@ interactions = {
     ]),
     "session-feed-hover": ("session-feed", [{"t": 0.7, "type": "move", "key": "live-session-4"}]),
     "session-feed-preview": ("session-feed-details", [{"t": 0.2, "type": "move", "key": "session-title-3"}]),
+    "session-projects": ("session-feed-details", [{"t": 0.2, "key": "live-session-3"}, {"t": 0.45, "key": "composer-project"}]),
     "session-feed-child-hover": ("session-feed-child", [{"t": 0.2, "type": "move", "key": "session-child-6"}]),
     "session-feed-search": ("session-feed", [
         {"t": 0.2, "key": "search-sessions"},
@@ -466,6 +467,7 @@ scenes += ("checkout-output",)
 scenes += ("subagent-running", "subagent-completed", "subagent-failed", "subagent-peek", "subagents-mixed")
 scenes += ("session-feed", "session-feed-details", "session-feed-child", "session-feed-current", "session-feed-empty", "session-feed-many", "session-feed-colours", "session-review-feedback")
 scenes += ("conversation-overview",)
+scenes += ("changes-projects",)
 scenes += ("sidebar-worktrees", "sidebar-worktrees-many", "sidebar-worktrees-projects", "sidebar-worktrees-vercel", "worktrees-empty")
 scenes += ("vercel-worktrees", "vercel-worktrees-empty", "worktree-manager", "worktree-discard")
 scenes += ("automations", "automations-empty", "automations-editor", "automations-gate", "automations-attention", "automations-artifact", "automations-storage")
@@ -581,7 +583,8 @@ EXPECTATIONS = {
     "files-browse": Expect((("tree", "Project files"), ("treeitem", "apps/desktop/src/panels/files/tree.rs")), texts=("preview.rs", "M", "A")),
     "files-search": Expect((("button", "src/main.rs:7"), ("button", "Clear search")), texts=("Workspace::restore",)),
     "vm-session-sidebar": Expect(
-        (("listitem", "New VM session"), ("listitem", "Add a health check and show me the changes."))
+        # Unsent drafts are tabs; only the earlier conversation belongs in the feed.
+        (("tab", "New VM session"), ("listitem", "Add a health check and show me the changes."))
     ),
     "worktree-manager": Expect(
         (("button", "Actions for caelum-native"), ("button", "Actions for caelum-providers")),
@@ -645,6 +648,8 @@ EXPECTATIONS = {
     "session-feed-details": Expect(
         texts=("2 queued", "Draft", "Keyboard focus stays in the editor when switching tabs.", "Checking mobile navigation", "Reading…"),
     ),
+    "session-projects": Expect(texts=("rune +2", "website · read only")),
+    "changes-projects": Expect(texts=("nova", "conflux", "Cargo.toml")),
     "session-feed-search": Expect(
         (("listitem", "Keep keyboard focus in the editor"),),
         texts=("Keep keyboard focus in the editor",),

@@ -6,6 +6,7 @@ pub enum WorktreeDestination {
     Session(Provider),
     Background(Provider),
     Draft(usize),
+    Additional(usize),
     Home(u64),
 }
 
@@ -226,6 +227,12 @@ impl Workspace {
                 });
             }
             WorktreeDestination::Home(_) => self.home_select_project(path.into()),
+            WorktreeDestination::Additional(index) => {
+                if let Err(error) = self.attach_created_worktree(index, path) {
+                    self.sessions[index].error =
+                        Some(format!("Created {path}, but could not attach it: {error}"));
+                }
+            }
             WorktreeDestination::Draft(index) => {
                 if !self.sessions.get(index).is_some_and(|s| s.composer_draft()) {
                     return;

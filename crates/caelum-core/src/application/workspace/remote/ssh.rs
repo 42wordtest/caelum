@@ -81,6 +81,7 @@ impl SshLaunch {
         effort: Option<&str>,
         title: Option<&str>,
         prompt: Option<&str>,
+        projects: Option<Vec<crate::application::Binding>>,
     ) -> Result<usize, String> {
         let options = self.options(app, model, effort)?;
         let id = checkout_id(&self.scope.project).ok_or("Invalid SSH checkout.")?;
@@ -97,8 +98,9 @@ impl SshLaunch {
         let i = app.new_background_session(self.scope);
         app.sessions[i].options = options;
         app.options_changed(i);
-        let result = title
-            .map_or(Ok(()), |t| app.name_draft(i, t))
+        let result = projects
+            .map_or(Ok(()), |p| app.set_session_projects(i, p))
+            .and_then(|()| title.map_or(Ok(()), |t| app.name_draft(i, t)))
             .and_then(|()| prompt.map_or(Ok(()), |p| app.send_background(i, p.into())));
         if let Err(reason) = result {
             app.sessions.pop();

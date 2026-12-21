@@ -713,7 +713,19 @@ pub fn show(s: &mut Workspace, screen: Screen) {
                 live.panels.pending_line = Some((project, path.clone(), *line));
             }
         }
-        Screen::Changes => live.app.task(Task::Git { project }),
+        Screen::Changes => {
+            if let Some(i) = crate::split::composer_target(live)
+                && live.app.sessions[i].scope.project == project
+                && let Some(bindings) = live.app.sessions[i].projects.clone()
+            {
+                for binding in bindings {
+                    live.app.task(Task::Git {
+                        project: binding.worktree,
+                    });
+                }
+            }
+            live.app.task(Task::Git { project })
+        }
         _ => {}
     }
 }

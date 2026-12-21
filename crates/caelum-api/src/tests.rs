@@ -4,6 +4,113 @@ use reqwest::blocking::Client;
 use std::os::unix::fs::PermissionsExt;
 
 #[test]
+fn project_groups_snapshot_membership_and_reject_invalid_changes_atomically() {
+    let root = std::env::temp_dir().join(Uuid::new_v4().to_string());
+    let mut app = Workspace::default();
+    let [primary, second, third] = ["primary", "second", "reference"].map(|name| {
+        let path = root.join(name);
+        fs::create_dir_all(path.join(".git")).unwrap();
+        let path = path.canonicalize().unwrap();
+        app.projects
+            .push(serde_json::from_value(json!({"name":name,"path":path})).unwrap());
+        path
+    });
+    let post = |app: &mut Workspace, uri: &str, body: Value| match routes::Request::parse(
+        &hyper::Method::POST,
+        &uri.parse().unwrap(),
+        &serde_json::to_vec(&body).unwrap(),
+    ) {
+        Ok(req) => req.apply(app),
+        Err(reply) => reply,
+    };
+    let projects = json!([{"worktree":second,"access":"write"},{"worktree":third,"access":"read"}]);
+    let group = json!({"worktree":primary,"projects":projects});
+    assert_eq!(
+        post(
+            &mut app,
+            "/api/groups",
+            json!({"name":"test","group":group})
+        )
+        .0,
+        200
+    );
+    let launch = json!({"worktree":primary,"provider":"codex","group":"test"});
+    let (code, created) = post(&mut app, "/api/sessions", launch.clone());
+    assert_eq!(code, 201, "{created}");
+    let id = created["id"].as_str().unwrap();
+    let update = format!("/api/sessions/{id}/projects");
+    let mut unsupported = launch.clone();
+    unsupported["provider"] = json!("opencode");
+    assert_eq!(post(&mut app, "/api/sessions", unsupported).0, 409);
+    assert_eq!(
+        post(
+            &mut app,
+            &update,
+            json!({"projects":[projects[0], projects[0]]})
+        )
+        .0,
+        409
+    );
+    assert_eq!(
+        post(
+            &mut app,
+            &update,
+            json!({"projects":[{"worktree":third,"access":"admin"}]})
+        )
+        .0,
+        400
+    );
+    assert_eq!(app.sessions.len(), 1);
+    assert!(app.session_matches(&app.sessions[0], "reference"));
+    let snapshot = serde_json::to_vec(&app.snapshot()).unwrap();
+    let mut restored = Workspace::default();
+    restored.enable_store(root.join("state"));
+    let (load, _) = restored.commands().pop().unwrap();
+    restored.apply(Event::Completed(
+        load,
+        Ok(CoreReply::Snapshot(Some(
+            serde_json::from_slice(&snapshot).unwrap(),
+        ))),
+    ));
+    assert_eq!(restored.preferences.project_groups.len(), 1);
+    assert_eq!(restored.sessions[0].local_id.to_string(), id);
+    assert_eq!(
+        routes::summary(&restored, &restored.sessions[0])["projects"],
+        projects
+    );
+    assert!(!restored
+        .commands()
+        .iter()
+        .any(|(_, c)| matches!(c, Command::Start(..) | Command::Send(..))));
+    for provider in ["opencode", "antigravity"] {
+        let mut args = launch.clone();
+        args["provider"] = json!(provider);
+        let (code, reason) = post(&mut app, "/api/sessions", args.clone());
+        assert_eq!(code, 409, "{reason}");
+        assert!(reason["error"].as_str().unwrap().contains("read-only"));
+        args["projects"] = json!([projects[0]]);
+        let (code, session) = post(&mut app, "/api/sessions", args);
+        assert_eq!(code, 201, "{session}");
+        assert_eq!(session["projects"], json!([projects[0]]));
+    }
+    assert_eq!(
+        post(&mut app, "/api/groups/delete", json!({"name":"test"})).0,
+        200
+    );
+    assert_eq!(
+        routes::summary(&app, &app.sessions[0])["projects"],
+        projects
+    );
+    fs::remove_dir_all(&third).unwrap();
+    assert_eq!(post(&mut app, &update, json!({"projects":projects})).0, 409);
+    assert_eq!(
+        post(&mut app, &update, json!({"projects":[]})).1["projects"],
+        json!([])
+    );
+    fs::remove_dir_all(root).unwrap();
+}
+
+#[test]
 fn authenticated_requests_reach_the_live_workspace_and_stop_with_it() {
     let path = std::env::temp_dir().join(Uuid::new_v4().to_string());
     let (tx, rx) = std::sync::mpsc::channel();
@@ -67,7 +174,7 @@ fn creation_rejects_a_missing_local_provider_before_allocating_a_session() {
         provider: Provider::OpenCode,
     };
     assert!(app.checkout_available("/repo"));
-    let reply = routes::Request::Create(scope, Some("prompt".into())).apply(&mut app);
+    let reply = routes::Request::Create(scope, Some("prompt".into()), None, None).apply(&mut app);
     assert_eq!(reply.0, 409);
     assert!(app.sessions.is_empty());
     assert!(app.commands().is_empty());
@@ -245,7 +352,12 @@ fn invalid_creation_and_stale_handles_cannot_target_another_session() {
         provider: Provider::OpenCode,
         project: "/unknown".into(),
     };
-    assert_eq!(Request::Create(scope.clone(), None).apply(&mut app).0, 409);
+    assert_eq!(
+        Request::Create(scope.clone(), None, None, None)
+            .apply(&mut app)
+            .0,
+        409
+    );
     assert!(app.sessions.is_empty());
     let index = app.new_session(scope);
     assert_eq!(
@@ -258,5 +370,67 @@ fn invalid_creation_and_stale_handles_cannot_target_another_session() {
     assert_eq!(
         routes::spec()["paths"]["/api/sessions"]["post"]["operationId"],
         "sessions_create"
+    );
+}
+#[test]
+fn boat_members_must_match_the_exact_account_machine_and_registered_root() {
+    use caelum_core::remote::{Checkout, Host, Machine, MachineId, Phase, Source};
+    let mut app = Workspace::default();
+    for (name, account) in [("caelum", "team"), ("nova", "team"), ("foreign", "other")] {
+        app.remote.saved.checkouts.insert(
+            name.into(),
+            Checkout {
+                source: Source {
+                    project: format!("/src/{name}"),
+                    account: account.into(),
+                    repository: format!("team/{name}"),
+                    base: "main".into(),
+                    publish: None,
+                    published_tip: None,
+                    environment: None,
+                },
+                phase: Phase::Ready {
+                    machine: Machine {
+                        key: MachineId {
+                            host: Host::Boat,
+                            account: account.into(),
+                            id: "vm1".into(),
+                        },
+                        name: "dev".into(),
+                        state: "ready".into(),
+                        auto_stop_unix: None,
+                    },
+                    branch: "main".into(),
+                },
+                root: Some(format!("/work/{name}")),
+                thread: Default::default(),
+                other_threads: vec![],
+                opencode_runner: true,
+                pinned_stats: false,
+                defaults: None,
+                lifetime: Default::default(),
+            },
+        );
+    }
+    let host = "boat:team:vm1";
+    let mut args = json!({"worktree":"/work/caelum","provider":"codex","projects":[{"worktree":"/work/foreign","access":"read"}]});
+    let launch = |app: &mut Workspace, args| {
+        crate::boat::dispatch(app, "ssh_sessions_create", host, args).unwrap_or_else(|r| r)
+    };
+    assert_eq!(launch(&mut app, args.clone()).0, 409);
+    assert!(app.sessions.is_empty());
+    args["projects"][0]["worktree"] = json!("/work/nova");
+    let (code, session) = launch(&mut app, args.clone());
+    assert_eq!(code, 201, "{session}");
+    assert_eq!(session["machine"], host);
+    assert_eq!(session["projects"], args["projects"]);
+    assert_eq!(app.sessions[0].scope.project, "boat://checkout/caelum");
+    args["provider"] = json!("opencode");
+    assert_eq!(launch(&mut app, args.clone()).0, 409);
+    args["projects"][0]["access"] = json!("write");
+    assert_eq!(launch(&mut app, args).0, 201);
+    assert_eq!(
+        app.sessions[1].scope.project,
+        "boat://checkout/caelum/opencode"
     );
 }

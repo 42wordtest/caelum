@@ -2,6 +2,7 @@
 mod actions;
 pub(super) use actions::edit;
 mod menu;
+mod projects;
 mod targets;
 
 use crate::{
@@ -109,6 +110,7 @@ pub(super) struct Menu {
     kind: Kind,
     query: TextEdit,
     active: Option<String>,
+    checkout: Option<String>,
 }
 
 pub(crate) fn open_permissions(s: &mut Workspace) {
@@ -136,6 +138,7 @@ fn open(s: &mut Workspace, kind: Kind) {
         kind,
         query: TextEdit::default(),
         active: None,
+        checkout: None,
     });
 }
 
@@ -329,11 +332,20 @@ fn target_chip(l: &Live, draft: &Draft, k: &Kit) -> Option<El> {
             .as_ref()
             .is_some_and(|m| m.kind == Kind::Target),
     );
-    if draft.launching(l) {
+    let multi = !projects::bindings(l, draft).is_empty();
+    let project = || {
         let name = draft.project(l).map_or("No project", |path| {
             crate::checkouts::project_name(&l.app, l.app.session_group(path))
         });
-        let project = target_button(Kind::Project, &ui::FOLDER, name, k);
+        let count = projects::bindings(l, draft).len();
+        let name = if count > 0 {
+            format!("{name} +{count}")
+        } else {
+            name.to_owned()
+        };
+        target_button(Kind::Project, &ui::FOLDER, &name, k)
+    };
+    if draft.launching(l) {
         let branch = draft.project(l).map(|_| {
             let name = targets::branch(l, draft).unwrap_or("Branch");
             target_button(Kind::Branch, &ui::BRANCH, name, k)
@@ -344,7 +356,7 @@ fn target_chip(l: &Live, draft: &Draft, k: &Kit) -> Option<El> {
                 .min_w(0.)
                 .gap(4.)
                 .center_y()
-                .child(project)
+                .child(project())
                 .child(target)
                 .children(branch),
         );
@@ -366,11 +378,19 @@ fn target_chip(l: &Live, draft: &Draft, k: &Kit) -> Option<El> {
         context.push_str(" · ");
         context.push_str(branch);
     }
-    Some(
+    let target = target.a11y_value(&context).help(format!(
+        "{context}\nChoose a machine, project, branch or worktree"
+    ));
+    Some(if multi {
+        row()
+            .min_w(0.)
+            .shrink()
+            .center_y()
+            .child(project())
+            .child(target)
+    } else {
         target
-            .a11y_value(&context)
-            .help(format!("{context}\nChoose a machine, branch or worktree")),
-    )
+    })
 }
 
 pub(crate) fn toolbar(s: &Workspace, k: &Kit, actions: El, status: Option<El>) -> El {

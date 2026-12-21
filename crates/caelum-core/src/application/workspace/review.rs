@@ -179,9 +179,13 @@ impl Workspace {
     }
 
     pub fn checkout_has_running_turn(&self, project: &str) -> bool {
-        self.sessions
-            .iter()
-            .any(|s| !s.forgotten() && !s.archived() && s.scope.project == project && s.working())
+        self.sessions.iter().any(|s| {
+            !s.forgotten()
+                && !s.archived()
+                && s.working()
+                && (s.scope.project == project
+                    || s.projects.iter().flatten().any(|b| b.worktree == project))
+        })
     }
 
     pub fn ci_fix_child_session(

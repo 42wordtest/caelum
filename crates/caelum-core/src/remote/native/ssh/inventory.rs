@@ -47,6 +47,29 @@ async fn run(access: &Access, paths: &BTreeSet<String>, script: &str) -> Result<
     String::from_utf8(bytes).map_err(|_| "Invalid UTF-8 in SSH worktree paths.".into())
 }
 
+impl Access {
+    /// Recheck every root over the primary checkout's authenticated connection
+    /// immediately before admission. Never resolve remote paths on the desktop.
+    pub(crate) fn verify_project_roots(&self, paths: BTreeSet<String>) -> Result<(), String> {
+        if !paths.contains(&self.root) {
+            return Err(
+                "The primary checkout must match the authenticated remote connection.".into(),
+            );
+        }
+        let data = self.io.block_on(run(self, &paths, INSPECT))?;
+        let mut fields = data.split_terminator('\0');
+        for path in paths {
+            if fields.next() != Some(path.as_str()) || fields.next().is_none() {
+                return Err(format!("Missing or changed SSH Git checkout: {path}"));
+            }
+        }
+        if fields.next().is_some() {
+            return Err("Unexpected SSH worktree response.".into());
+        }
+        Ok(())
+    }
+}
+
 /// Discovery includes saved roots, managed repositories and their linked
 /// worktrees. An explicit path inspects only that root, including custom repos.
 pub async fn inspect_ssh_worktrees(

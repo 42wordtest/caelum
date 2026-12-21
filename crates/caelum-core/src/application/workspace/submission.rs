@@ -221,9 +221,21 @@ impl Workspace {
             session.draft.clear();
             session.options_dirty = false;
             let command = if provider_command {
-                Command::RunOpenCodeCommand(key, prompt.clone(), session.options.clone())
+                Command::RunOpenCodeCommand(
+                    key,
+                    prompt.clone(),
+                    session.options.clone(),
+                    session.projects.clone(),
+                )
             } else {
-                Command::Send(key, prompt.clone(), session.options.clone(), skills, None)
+                Command::Send(
+                    key,
+                    prompt.clone(),
+                    session.options.clone(),
+                    skills,
+                    None,
+                    session.projects.clone(),
+                )
             };
             let request = self.request(command, Pending::Control(index));
             self.sessions[index].native_command = Some(NativeCommand { request, prompt });
@@ -231,6 +243,7 @@ impl Workspace {
         }
         if session.working()
             && session.scope.provider == Provider::OpenCode
+            && session.projects.is_none()
             && !session.options_dirty
             && session.queue.is_empty()
             && !session.queue_paused()
@@ -301,7 +314,13 @@ impl Workspace {
 
     pub fn review_blocker(&self, index: usize, project: &str) -> Option<&'static str> {
         let session = self.sessions.get(index)?;
-        if session.scope.project != project {
+        if session.scope.project != project
+            && !session
+                .projects
+                .iter()
+                .flatten()
+                .any(|b| b.worktree == project && b.access == crate::application::Access::Write)
+        {
             return Some("Choose a session in this checkout");
         }
         if session.working() {
@@ -332,6 +351,14 @@ impl Workspace {
         else {
             return false;
         };
+        let prompt = if self.sessions[index].scope.project != project {
+            format!(
+                "Address this review in checkout {}:\n{prompt}",
+                self.checkout_directory(project)
+            )
+        } else {
+            prompt
+        };
         self.send_raw(index, prompt)
     }
 
@@ -344,6 +371,9 @@ impl Workspace {
         }
         if !session.can_submit() || session.queue_paused() || session.error.is_some() {
             return Err("Session is not accepting prompts".into());
+        }
+        if let Some(projects) = &session.projects {
+            self.validate_projects(&session.scope, projects)?;
         }
         if let Some(reason) = self.worktree_prune_blocker(&session.scope.project) {
             return Err(reason.into());
@@ -379,6 +409,12 @@ impl Workspace {
         prompt: QueuedPrompt,
         origin: Origin,
     ) -> bool {
+        if let Some(projects) = &self.sessions[index].projects {
+            if let Err(reason) = self.validate_projects(&self.sessions[index].scope, projects) {
+                self.sessions[index].error = Some(reason);
+                return false;
+            }
+        }
         let blocked = self.worktree_prune_blocker(&self.sessions[index].scope.project);
         let session = &mut self.sessions[index];
         if prompt.text.trim().is_empty() || !session.can_send() || blocked.is_some() {
@@ -474,7 +510,12 @@ impl Workspace {
             && key.scope.provider == Provider::OpenCode
             && text == attempt.prompt.text
         {
-            Command::RunOpenCodeCommand(key.clone(), text, attempt.prompt.options.clone())
+            Command::RunOpenCodeCommand(
+                key.clone(),
+                text,
+                attempt.prompt.options.clone(),
+                self.sessions[index].projects.clone(),
+            )
         } else {
             Command::Send(
                 key.clone(),
@@ -482,6 +523,7 @@ impl Workspace {
                 attempt.prompt.options.clone(),
                 attempt.prompt.skills.clone(),
                 attempt.message_id.clone(),
+                self.sessions[index].projects.clone(),
             )
         };
         let request = self.request(command, Pending::Send(index));

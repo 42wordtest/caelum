@@ -1,6 +1,6 @@
 use super::{CodexConnection, CodexError, CodexProvider, PROVIDER_NAME};
 use crate::{
-    application::{CodexPermissions, HistoryAction},
+    application::{CodexPermissions, HistoryAction, Options},
     projects::Project,
 };
 use caelum_protocol::{
@@ -465,8 +465,19 @@ impl CodexProvider {
         effort: Option<&str>,
         permissions: Option<CodexPermissions>,
     ) -> Result<(), CodexError> {
-        self.start_prompt(project_path, thread_id, prompt, model, effort, permissions)
-            .map(|_| ())
+        self.start_prompt(
+            project_path,
+            thread_id,
+            prompt,
+            &Options {
+                model: model.map(str::to_owned),
+                effort: effort.map(str::to_owned),
+                permissions,
+                ..Default::default()
+            },
+            None,
+        )
+        .map(|_| ())
     }
 
     pub(crate) fn start_prompt(
@@ -474,9 +485,8 @@ impl CodexProvider {
         project_path: impl AsRef<Path>,
         thread_id: &str,
         prompt: &str,
-        model: Option<&str>,
-        effort: Option<&str>,
-        permissions: Option<CodexPermissions>,
+        options: &Options,
+        projects: Option<&[crate::application::Binding]>,
     ) -> Result<Option<String>, CodexError> {
         if thread_id.trim().is_empty() {
             return Err(CodexError::InvalidThreadId);
@@ -484,9 +494,6 @@ impl CodexProvider {
         if prompt.trim().is_empty() {
             return Err(CodexError::EmptyPrompt);
         }
-        let project = self.project(project_path)?;
-        let connection = self.connection_for_thread(&project, thread_id)?;
-        connection.queue_turn(thread_id);
         let (prompt, images) = crate::application::provider_prompt(prompt);
         let mut input = Vec::new();
         if !prompt.is_empty() {
@@ -499,15 +506,20 @@ impl CodexProvider {
         );
         let mut params = json!({
             "threadId": thread_id,
-            "model": model,
-            "effort": effort,
+            "model": options.model,
+            "effort": options.effort,
             "input": input
         });
-        let effective = permissions.or_else(|| project.is_remote().then(CodexPermissions::default));
-        if let Some(policy) = effective {
-            params["approvalPolicy"] = policy.approval_policy().into();
-            params["sandboxPolicy"] = policy.sandbox_policy();
-        }
+        super::sandbox::configure(
+            &mut params,
+            project_path.as_ref(),
+            self.inner.remote.as_deref(),
+            options,
+            projects,
+        )?;
+        let project = self.project(project_path)?;
+        let connection = self.connection_for_thread(&project, thread_id)?;
+        connection.queue_turn(thread_id);
         match connection.request("turn/start", params) {
             Ok(result) => Ok(connection.complete_turn_start(thread_id, &result)),
             Err(error) => {

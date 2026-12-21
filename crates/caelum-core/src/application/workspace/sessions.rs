@@ -65,6 +65,7 @@ impl Workspace {
 
     /// Reload session history on an explicit user refresh.
     pub fn refresh_session(&mut self, index: usize) {
+        self.refresh_bindings(index);
         self.refresh(index);
     }
 
@@ -463,6 +464,7 @@ impl Workspace {
             s.detach_backend();
         }
         s.scope = scope.clone();
+        s.projects = None;
         s.native_handoff = None;
         s.unbound = project.is_none();
         if change_provider {
@@ -552,6 +554,7 @@ impl Workspace {
         self.unread_hold = None;
         self.remote.saved.selected = None;
         if self.selected != Some(index) {
+            self.refresh_bindings(index);
             if let Some(previous) = self.selected.filter(|_| !keep_previous) {
                 self.dismiss_side_question(previous);
             }

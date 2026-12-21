@@ -10,7 +10,44 @@ pub(super) fn scene(state: &mut Workspace, name: &str) -> bool {
         return false;
     };
     let project = "/projects/caelum";
-    if name == "changes-statuses" {
+    if name == "changes-projects" {
+        use caelum_core::application::{Access, Binding, Provider};
+        let primary = l.app.selected.unwrap();
+        l.app.sessions[primary].scope.provider = Provider::Codex;
+        l.app.sessions[primary].projects = Some(vec![]);
+        for (name, access) in [("nova", Access::Write), ("conflux", Access::Read)] {
+            let path = format!("/projects/{name}");
+            l.app.projects.push(caelum_protocol::ProjectInfo {
+                name: name.into(),
+                path: path.clone(),
+            });
+            l.app.sessions[primary]
+                .projects
+                .as_mut()
+                .unwrap()
+                .push(Binding {
+                    worktree: path.clone(),
+                    access,
+                });
+            let changes = if access == Access::Write {
+                json!([{"path":"Cargo.toml","indexStatus":" ","worktreeStatus":"M"}])
+            } else {
+                json!([])
+            };
+            l.app
+                .services
+                .checkouts
+                .entry(path.clone())
+                .or_default()
+                .git = Some(
+                serde_json::from_value(json!({
+                    "projectPath":path,"repositoryRoot":path,"branch":"main","changes":changes
+                }))
+                .unwrap(),
+            );
+        }
+    }
+    if matches!(name, "changes-statuses" | "changes-projects") {
         let checkout = l.app.services.checkouts.get_mut(project).unwrap();
         checkout.git = Some(serde_json::from_value(json!({
             "projectPath":project,"repositoryRoot":project,"branch":"main",

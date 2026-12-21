@@ -250,6 +250,17 @@ pub(super) fn scene(state: &mut Workspace, name: &str) -> bool {
             Ok(Reply::Snapshot(Some(Box::new(saved)))),
         ));
         let mut finished = restored.sessions.remove(3);
+        use caelum_core::application::{Access, Binding};
+        finished.projects = Some(vec![
+            Binding {
+                worktree: "/projects/website".into(),
+                access: Access::Read,
+            },
+            Binding {
+                worktree: "/projects/tools".into(),
+                access: Access::Write,
+            },
+        ]);
         finished.details = l.app.sessions[3].details.take();
         l.app.sessions[3] = finished;
         let queued = &mut l.app.sessions[1];

@@ -1,5 +1,7 @@
 //! Local desktop control surface. Only `poll` touches the live workspace.
+mod boat;
 mod routes;
+pub use routes::group_schema;
 mod ssh;
 pub use ssh::ssh_schema;
 #[cfg(test)]
@@ -227,9 +229,24 @@ impl Endpoint {
             Ok(request) => request,
             Err((code, reason)) => return response(code, reason),
         };
+        let mutation = parts.method == "POST";
+        let operation = match &request {
+            routes::Request::SaveSsh(machine, name, group) => Some(
+                self.save_ssh_group(machine.clone(), name.clone(), group.clone())
+                    .await,
+            ),
+            routes::Request::Projects(id, projects) => {
+                Some(self.update_projects(*id, projects.clone()).await)
+            }
+            _ => None,
+        };
+        if let Some(result) = operation {
+            let (code, body) = result.unwrap_or_else(|e| e);
+            return response(code, body);
+        }
         let (code, value) = self
             .workspace(
-                |reply: &Reply| matches!(reply.0, 201 | 202),
+                move |reply: &Reply| matches!(reply.0, 201 | 202) || (mutation && reply.0 == 200),
                 move |app| Ok(request.apply(app)),
             )
             .await

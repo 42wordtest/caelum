@@ -159,10 +159,16 @@ pub(super) fn items(s: &Workspace, draft: &Draft, kind: Kind) -> Vec<Item> {
                 .into_iter()
                 .map(|p| {
                     let owner = owner.clone();
+                    let blocked = p == CodexPermissions::FullAccess
+                        && !super::projects::bindings(l, draft).is_empty();
                     Item::new(
                         format!("permission-{}", p.as_str()),
                         p.label(),
-                        p.description(),
+                        if blocked {
+                            "Remove additional projects first"
+                        } else {
+                            p.description()
+                        },
                         move |s, _| match owner {
                             Draft::Session(i) => live_mut(s).app.set_permissions(i, p),
                             Draft::Home(_) => live_mut(s).app.set_home_permissions(p),
@@ -170,6 +176,7 @@ pub(super) fn items(s: &Workspace, draft: &Draft, kind: Kind) -> Vec<Item> {
                         },
                     )
                     .current(current == p)
+                    .enabled(!blocked)
                 })
                 .collect()
         }

@@ -314,6 +314,70 @@ fn closing_project_groups_keeps_sessions_work_and_drafts_through_reopen_and_rest
 }
 
 #[test]
+fn additional_worktrees_preserve_the_thread_and_prior_success_on_partial_failure() {
+    let mut app = Workspace::default();
+    let root = std::env::temp_dir().join(uuid::Uuid::new_v4().to_string());
+    let [primary, second, third, created] = ["primary", "second", "third", "created"].map(|name| {
+        let path = root.join(name);
+        std::fs::create_dir_all(path.join(".git")).unwrap();
+        let path = path.canonicalize().unwrap().to_string_lossy().into_owned();
+        if name != "created" {
+            app.projects.push(ProjectInfo {
+                name: name.into(),
+                path: path.clone(),
+            });
+        }
+        path
+    });
+    let index = app.new_session(scope(Provider::Codex, &primary));
+    app.sessions[index].remote_id = Some("original".into());
+    let key = app.sessions[index].key();
+    let create = |app: &mut Workspace, project: String| {
+        app.create_worktree(
+            Task::CreateWorktree {
+                project,
+                branch: "feature".into(),
+                base: "main".into(),
+                directory: String::new(),
+            },
+            WorktreeDestination::Additional(index),
+        )
+        .unwrap()
+    };
+    let first = create(&mut app, second);
+    app.apply(Event::Completed(first,Ok(Reply::Task(TaskReply::Worktree(serde_json::from_value(json!({
+        "path":created,"project":{"name":"New","path":created},"branch":"feature","main":false,"available":true
+    })).unwrap())))));
+    let next = create(&mut app, third);
+    app.apply(Event::Completed(next, Err("branch already exists".into())));
+    assert_eq!(app.sessions.len(), 1);
+    assert_eq!(app.sessions[index].key(), key);
+    assert_eq!(
+        app.sessions[index].projects.as_deref(),
+        Some(
+            [Binding {
+                worktree: created.clone(),
+                access: Access::Write
+            }]
+            .as_slice()
+        )
+    );
+    assert!(app.send(index, "inspect changes".into()));
+    let sends: Vec<_> = app
+        .commands()
+        .into_iter()
+        .filter_map(|(_, command)| match command {
+            Command::Send(key, _, _, _, _, Some(projects)) => Some((key, projects)),
+            _ => None,
+        })
+        .collect();
+    assert_eq!(sends.len(), 1);
+    assert_eq!(sends[0].0.id, "original");
+    assert_eq!(sends[0].1[0].worktree, created);
+    std::fs::remove_dir_all(root).unwrap();
+}
+
+#[test]
 fn creating_a_worktree_for_home_only_retargets_the_captured_draft() {
     for retargeted in [false, true] {
         let mut app = Workspace::default();

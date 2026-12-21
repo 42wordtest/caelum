@@ -277,6 +277,24 @@ impl Workspace {
             fields.push(' ');
             fields.push_str(field);
         }
+        for binding in session.projects.iter().flatten() {
+            fields.push(' ');
+            fields.push_str(&self.checkout_directory(&binding.worktree));
+            if let Some(project) = self.projects.iter().find(|p| p.path == binding.worktree) {
+                fields.push(' ');
+                fields.push_str(&project.name);
+            }
+            if let Some(branch) = self
+                .services
+                .checkouts
+                .get(&binding.worktree)
+                .and_then(|c| c.git.as_ref())
+                .and_then(|g| g.branch.as_deref())
+            {
+                fields.push(' ');
+                fields.push_str(branch);
+            }
+        }
         if let Some(source) = session.child_source() {
             fields.push_str(" child ");
             fields.push_str(&source);

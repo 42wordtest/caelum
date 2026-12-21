@@ -81,13 +81,12 @@ fn starts_lists_streams_replays_history_and_resolves_permissions() {
     assert_eq!(listed.sessions[0].id, session_id);
 
     provider
-        .send_prompt_with_options(
+        .send_project_prompt(
             &fixture.project,
             &session_id,
             "hello world",
-            None,
-            None,
-            None,
+            (None, None, None),
+            Some("Additional checkout: /work/nova"),
         )
         .unwrap();
 
@@ -104,7 +103,10 @@ fn starts_lists_streams_replays_history_and_resolves_permissions() {
         }
     }
     assert!(saw_completed);
-    assert_eq!(saw_message, "echo:claude-opus-5-5:medium:plan:hello world");
+    assert_eq!(
+        saw_message,
+        "echo:claude-opus-5-5:medium:plan:hello world Additional checkout: /work/nova"
+    );
 
     let (_, history) = provider
         .resume_session(&fixture.project, &session_id)

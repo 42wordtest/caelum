@@ -332,6 +332,7 @@ fn losing_a_link_retires_the_send_and_only_admits_new_work_after_its_connected_n
                 Options::default(),
                 Vec::new(),
                 None,
+                None,
             ),
         )
         .unwrap();

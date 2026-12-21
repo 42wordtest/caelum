@@ -140,6 +140,7 @@ fn from_legacy(old: caelum_protocol::WorkspaceSnapshot) -> Snapshot {
 
 pub(super) fn saved(scope: Scope, remote_id: Option<String>) -> SavedSession {
     SavedSession {
+        projects: None,
         local_id: uuid::Uuid::new_v4(),
         external: false,
         previous_threads: Default::default(),

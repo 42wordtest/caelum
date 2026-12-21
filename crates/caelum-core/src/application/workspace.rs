@@ -3,6 +3,7 @@ mod archive;
 mod auto_resume;
 #[cfg(test)]
 mod auto_resume_tests;
+mod bindings;
 mod completion;
 mod composer;
 mod controls;
@@ -89,6 +90,8 @@ pub struct Session {
     pub last_activity: Option<u64>,
     pub conversation: Conversation,
     pub options: Options,
+    /// None inherits provider defaults. Some(empty) revokes previously writable roots.
+    pub projects: Option<Vec<super::Binding>>,
     history: history::State,
     history_epoch: uuid::Uuid,
     submission: submission::Submission,
@@ -186,6 +189,7 @@ impl Session {
             last_activity: None,
             conversation: Conversation::default(),
             options: Options::default(),
+            projects: None,
             history: Default::default(),
             history_epoch: uuid::Uuid::new_v4(),
             submission: Default::default(),

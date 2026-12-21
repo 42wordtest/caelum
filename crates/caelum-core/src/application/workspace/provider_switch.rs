@@ -272,6 +272,7 @@ impl Workspace {
             _ => false,
         });
         s.can_send()
+            && s.projects.as_ref().is_none_or(Vec::is_empty)
             && !s.commanding()
             && !s.control_busy()
             && !s.generating_side_answer()
@@ -314,6 +315,7 @@ impl Workspace {
         let s = &mut self.sessions[index];
         s.detach_backend();
         s.scope = scope.clone();
+        s.projects = None;
         s.options = options;
         s.options_dirty = true;
         s.error = None;

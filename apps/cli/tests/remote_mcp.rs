@@ -274,7 +274,9 @@ impl Client {
             Command::Shells(_) => Reply::Shells(vec![]),
             Command::Inbox(_) => Reply::Inbox(vec![]),
             // Desktop also refreshes the file browser and session metadata.
-            Command::Details(_) | Command::Task(Task::Directory { .. }) => return,
+            Command::Details(_) | Command::Task(Task::Directory { .. } | Task::Discover { .. }) => {
+                return
+            }
             other => panic!("Unexpected command: {other:?}"),
         };
         self.app
@@ -422,10 +424,30 @@ fn exercise() {
         json!({"machine":host,"worktree":path,"provider":"opencode",
         "expected_branch":branch,"model":MODEL,"effort":"high","title":branch,"prompt":format!("Start {branch}")})
     };
+    let members =
+        json!([{"worktree":tasks[1].0,"access":"write"},{"worktree":tasks[2].0,"access":"write"}]);
+    let group = json!({"worktree":tasks[0].0,"projects":members});
+    client.call(
+        "groups_save",
+        json!({"name":"Aegis group","machine":host,"group":group}),
+    );
+    assert_eq!(
+        client.call("groups_list", json!({}))["Aegis group"]["projects"],
+        members
+    );
+    let mut args = launch(&tasks[0].0, &tasks[0].1);
+    args["projects"] = json!([{"worktree":tasks[1].0,"access":"read"}]);
+    client.reject("sessions_create", args, "read-only");
     for (i, (path, branch)) in tasks.iter().enumerate() {
-        client.send(i, "sessions_create", launch(path, branch));
+        let mut args = launch(path, branch);
+        if i == 0 {
+            args["group"] = json!("Aegis group");
+        }
+        client.send(i, "sessions_create", args);
     }
     let mut replies = client.receive(3, false);
+    assert_eq!(replies[&0]["projects"], members);
+    client.call("groups_delete", json!({"name":"Aegis group"}));
     for number in [1, 2] {
         let branch = format!("feature-{number}");
         let args = json!({"machine":"Aegis","worktree":repo,"base":"main","branch":branch});
@@ -467,10 +489,20 @@ fn exercise() {
             .iter()
             .position(|s| s.local_id.to_string() == *id)
             .unwrap();
-        assert_eq!(
-            client.app.sidebar_sessions(None, branch, false),
-            [FeedSession::Local(i)]
-        );
+        let matches = client.app.sidebar_sessions(None, branch, false);
+        assert!(matches.contains(&FeedSession::Local(i)));
+        if matches!(n, 1 | 2) {
+            let primary = client
+                .app
+                .sessions
+                .iter()
+                .position(|s| s.local_id.to_string() == replies[&0]["id"])
+                .unwrap();
+            assert!(matches.contains(&FeedSession::Local(primary)));
+            assert_eq!(matches.len(), 2);
+        } else {
+            assert_eq!(matches.len(), 1);
+        }
         assert_eq!(
             client.app.session_branch(&client.app.sessions[i]),
             Some(branch.as_str())
@@ -555,6 +587,20 @@ fn exercise() {
     args.as_object_mut().unwrap().remove("prompt");
     let separate = client.call("sessions_create", args);
     assert_eq!(separate["machine"], other);
+    let updated = client.call(
+        "sessions_projects",
+        json!({"id":separate["id"],"projects":members}),
+    );
+    assert_eq!(updated["projects"], members);
+    client.reject(
+        "sessions_projects",
+        json!({"id":separate["id"],"projects":[{"worktree":missing,"access":"write"}]}),
+        "Missing",
+    );
+    assert_eq!(
+        client.call("sessions_status", json!({"id":separate["id"]}))["projects"],
+        members
+    );
     assert_ne!(
         client.app.sessions[5].scope,
         client
@@ -581,6 +627,10 @@ fn exercise() {
         .any(|(_, c)| matches!(c, Command::Start(..) | Command::Send(..))));
     let restored = client.call("sessions_list", json!({}));
     assert_eq!(restored.as_array().unwrap().len(), 6);
+    assert_eq!(
+        client.call("sessions_status", json!({"id":replies[&0]["id"]}))["projects"],
+        members
+    );
     for id in ids {
         assert_eq!(
             restored
