@@ -35,12 +35,25 @@ pub(crate) fn confirmation(s: &Workspace, k: &Kit) -> El {
         ));
     let owner = picker.token();
     let boundary = point.boundary.clone();
-    let mut actions = row().w_full().flex_wrap().justify_end().gap(6.);
+    let mut actions = row().w_full().flex_wrap().justify_end().gap(6.).child(
+        Button::new("Cancel")
+            .variant(ButtonVariant::GhostMuted)
+            .on_press(|s: &mut Workspace| live_mut(s).panels.set_overlay(None))
+            .build(k)
+            .key("rewind-cancel"),
+    );
     match picker.file_preview() {
         Some(FilePreview::Available { paths, .. }) if !paths.is_empty() => {
             body = body
                 .child(ui::divider(k))
-                .child(ui::caption(format!("{} changed paths", paths.len()), k))
+                .child(ui::caption(
+                    format!(
+                        "{} changed path{}",
+                        paths.len(),
+                        if paths.len() == 1 { "" } else { "s" }
+                    ),
+                    k,
+                ))
                 .child(
                     text(paths.join("\n"))
                         .font(k.ty.mono)

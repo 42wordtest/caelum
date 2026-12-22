@@ -286,7 +286,7 @@ pub(crate) fn view(s: &Workspace, k: &Kit, inset: f32) -> El {
     if let Some(error) = l.app.persistence_error() {
         body = body.child(ui::notice("Couldn’t load workspace", error, k));
     }
-    let mut actions = row().w_full().center_y().gap(8.0);
+    let mut actions = row().w_full().center_y().flex_wrap().gap(8.0);
     if l.app.restored() {
         actions = actions.child(
             Button::new("Back")
@@ -350,12 +350,15 @@ pub(crate) fn view(s: &Workspace, k: &Kit, inset: f32) -> El {
     if state.job.is_some() {
         body = body.child(ui::caption("Reading workspace…", k));
     } else if let Some(preview) = &state.preview {
+        let is_current = l.app.restored() && state.source == "Current workspace";
         body = body.child(ui::divider(k)).child(summary(state, preview, k));
         let actions = row()
+            .flex_wrap()
             .gap(8.0)
             .child(
                 Button::new("Restore workspace")
                     .variant(ButtonVariant::Contrast)
+                    .disabled(is_current)
                     .on_press(restore)
                     .build(k)
                     .key("recovery-restore"),
@@ -366,8 +369,9 @@ pub(crate) fn view(s: &Workspace, k: &Kit, inset: f32) -> El {
                     .build(k)
                     .key("recovery-export"),
             );
-        body = body.child(ui::divider(k))
-            .child(ui::caption("Restore replaces this workspace and keeps the original file. Queues stay paused. Setup and automations won’t run.", k))
+        body = body
+            .child(ui::divider(k))
+            .children((!is_current).then(|| ui::caption("Original file kept · queues paused", k)))
             .child(actions);
         if let Some(path) = &state.exported {
             body = body
@@ -408,13 +412,41 @@ pub(crate) fn view(s: &Workspace, k: &Kit, inset: f32) -> El {
 fn summary(state: &State, preview: &RecoveryPreview, k: &Kit) -> El {
     let snapshot = preview.snapshot();
     let settings = &snapshot.preferences;
-    let mut body = col().w_full().gap(10.0)
-        .child(text(&state.source).font(crate::theme::page_title()).color(k.c.text_base).truncate())
-        .child(text(format!("Projects: {}  ·  Session links: {}  ·  Drafts: {}  ·  Queued: {}",
-            snapshot.projects.len() + snapshot.remote.checkouts.len(), preview.links, preview.drafts, preview.queued))
-            .font(k.ty.ui_medium).color(k.c.text_base).wrap())
-        .child(ui::caption(format!("Settings: {} · {} · {}", settings.theme_family, settings.theme, settings.default_provider.name()), k))
-        .child(ui::caption("Drafts, attachments, local queues and settings are saved here. History and provider queues require the provider. Exports exclude history and credentials.", k));
+    let family = crate::theme::FAMILIES
+        .iter()
+        .find_map(|(id, name)| (*id == settings.theme_family).then_some(*name))
+        .unwrap_or(&settings.theme_family);
+    let mode = match settings.theme.as_str() {
+        "light" => "Light",
+        "dark" => "Dark",
+        "system" => "System",
+        other => other,
+    };
+    let mut body = col()
+        .w_full()
+        .gap(10.0)
+        .child(
+            text(&state.source)
+                .font(crate::theme::section_title())
+                .color(k.c.text_base)
+                .truncate(),
+        )
+        .child(
+            text(format!(
+                "Projects: {}  ·  Session links: {}  ·  Drafts: {}  ·  Queued: {}",
+                snapshot.projects.len() + snapshot.remote.checkouts.len(),
+                preview.links,
+                preview.drafts,
+                preview.queued
+            ))
+            .font(k.ty.ui_medium)
+            .color(k.c.text_base)
+            .wrap(),
+        )
+        .child(ui::caption(
+            format!("{family} · {mode} · {}", settings.default_provider.name()),
+            k,
+        ));
     if !snapshot.projects.is_empty()
         || !snapshot.sessions.is_empty()
         || !snapshot.remote.checkouts.is_empty()
@@ -493,11 +525,12 @@ fn summary(state: &State, preview: &RecoveryPreview, k: &Kit) -> El {
         if !preview.uses(provider) || state.installed.contains(&provider) {
             continue;
         }
-        let mut line = row().w_full().gap(8.0).center_y().child(
+        let mut line = row().w_full().gap(8.0).center_y().flex_wrap().child(
             ui::caption(
                 format!("{} unavailable · Session links kept", provider.name()),
                 k,
             )
+            .min_w(0.0)
             .grow(1.0),
         );
         if let Some(&to) = state.installed.first()

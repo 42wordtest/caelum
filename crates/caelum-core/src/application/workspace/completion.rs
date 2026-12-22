@@ -275,7 +275,15 @@ impl Workspace {
         match (pending, reply) {
             (Pending::Inbox(index, revision), Reply::Inbox(items)) => {
                 let session = &mut self.sessions[index];
-                if session.shell_controls_available() && session.inbox.revision == revision {
+                if session.inbox.revision != revision {
+                    // A live update invalidates this read, but it may be our only
+                    // evidence of older work. Reconcile before advancing local prompts.
+                    if !items.is_empty() && !session.disconnected {
+                        self.refresh_inbox(index);
+                    }
+                    return;
+                }
+                if session.shell_controls_available() {
                     for item in &items {
                         if item["sessionID"]
                             .as_str()

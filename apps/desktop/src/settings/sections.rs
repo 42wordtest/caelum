@@ -93,6 +93,7 @@ pub(super) fn worktrees(s: &Workspace, k: &Kit) -> El {
     for days in [7u32, 14, 30] {
         thresholds = thresholds.child(
             ui::segment(&format!("{days} days"), idle_days == days, k)
+                .grow(1.0)
                 .on_press(move |s: &mut Workspace| {
                     live_mut(s).app.set_worktree_idle_days(days);
                 })
@@ -112,7 +113,11 @@ pub(super) fn worktrees(s: &Workspace, k: &Kit) -> El {
         )
         .child(projects_directory(s, k))
         .child(ui::divider(k))
-        .child(ui::caption("Storage directory", k))
+        .child(
+            text("Storage directory")
+                .font(crate::theme::row_title(k))
+                .color(k.c.text_base),
+        )
         .child(
             row()
                 .w_full()

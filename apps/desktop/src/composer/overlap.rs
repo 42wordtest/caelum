@@ -36,6 +36,7 @@ pub(crate) fn warning(l: &Live, index: usize, k: &Kit) -> Option<El> {
         row()
             .w_full()
             .h(24.)
+            .px(6.)
             .center_y()
             .gap(6.)
             .child(ui::status_dot(k.c.warning.fg))
@@ -58,6 +59,7 @@ pub(crate) fn warning(l: &Live, index: usize, k: &Kit) -> Option<El> {
     .key("edit-overlaps")
     .label(&label)
     .expanded(open)
+    .focus_ring(1.5, -1.5, k.c.border_focus)
     .on_press(move |s: &mut Workspace| {
         live_mut(s)
             .composer
@@ -73,6 +75,7 @@ pub(crate) fn warning(l: &Live, index: usize, k: &Kit) -> Option<El> {
         for peer in &overlaps {
             group = group.child(link(l, peer, false, k));
         }
+        group = group.child(ui::divider(k).opacity(0.5).mt(2.));
     }
     Some(group)
 }
@@ -96,6 +99,8 @@ fn link(l: &Live, peer: &EditOverlap, single: bool, k: &Kit) -> El {
         row()
             .w_full()
             .min_h(24.)
+            .pl(if single { 6. } else { 18. })
+            .pr(6.)
             .gap(6.)
             .center_y()
             .children(single.then(|| ui::status_dot(k.c.warning.fg)))
@@ -127,6 +132,7 @@ fn link(l: &Live, peer: &EditOverlap, single: bool, k: &Kit) -> El {
     .key(format!("edit-overlap-{index}"))
     .label(&label)
     .help(label)
+    .focus_ring(1.5, -1.5, k.c.border_focus)
     .on_press(move |s: &mut Workspace| {
         let l = live_mut(s);
         if l.app

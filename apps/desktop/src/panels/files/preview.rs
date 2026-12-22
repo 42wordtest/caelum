@@ -247,7 +247,22 @@ fn document(
         }
         browser = browser.child(actions(s, k, project, path, None));
     }
-    if matches!(live(s).panels.finding, Find::Open { .. }) {
+    if let Find::Open { cursor } = live(s).panels.finding {
+        let query = live(s).panels.find.text.to_lowercase();
+        let match_status = (!query.is_empty()).then(|| {
+            let total = file
+                .content
+                .lines()
+                .filter(|line| line.to_lowercase().contains(&query))
+                .count();
+            if total == 0 {
+                "No matches".to_owned()
+            } else if let Some(at) = cursor.filter(|&i| i < total) {
+                format!("{}/{total}", at + 1)
+            } else {
+                format!("{total}")
+            }
+        });
         browser = browser.child(
             row()
                 .w_full()
@@ -275,6 +290,7 @@ fn document(
                         )
                         .on_submit(|s: &mut Workspace, tx| super::find_next(s, false, tx)),
                 )
+                .children(match_status.map(|status| ui::caption(status, k).px(4.0)))
                 .child(
                     quiet_button(&glyphs::CHEVRON_UP, "Previous match")
                         .on_press(|s: &mut Workspace, tx: &mut rune::Tx| {
@@ -288,6 +304,16 @@ fn document(
                             super::find_next(s, false, tx)
                         })
                         .build(k),
+                )
+                .child(
+                    quiet_button(&glyphs::CLOSE, "Close find")
+                        .on_press(|s: &mut Workspace| {
+                            let l = live_mut(s);
+                            l.panels.close_find();
+                            l.focus();
+                        })
+                        .build(k)
+                        .key("close-local-file-search"),
                 ),
         );
     }

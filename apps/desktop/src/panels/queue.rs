@@ -195,7 +195,7 @@ pub fn queue_section(s: &Workspace, k: &Kit, index: usize, activity: Option<El>)
 pub fn composer_context(s: &Workspace, k: &Kit, index: usize) -> El {
     let mut context = col().w_full().gap(4.0);
     if let Some(error) = live(s).app.persistence_error() {
-        context = context.child(label(error, k));
+        context = context.child(label(error, k).color(k.c.danger.fg).role("alert"));
     }
     context.child(crate::composer::attachments(s, k, index))
 }
@@ -382,31 +382,29 @@ fn local_actions(s: &Workspace, k: &Kit, index: usize, position: usize) -> El {
     };
     let edit = snapshot.clone();
     actions
-        .child(
-            row_action(
-                k,
-                &ui::EDIT,
-                "Edit queued message",
-                !can_edit(s),
-                move |s| {
-                    if !can_edit(s)
-                        || live(s).app.sessions[index].queue.get(position) != Some(&*edit)
-                    {
-                        return;
-                    }
-                    let l = live_mut(s);
-                    let queued = l.app.sessions[index].queue.remove(position);
-                    let (text, attachments) = caelum_core::application::split_context(&queued.text);
-                    l.drafts[index] = TextEdit::new(text);
-                    l.app.sessions[index].attachments = attachments;
-                    l.app.sessions[index].options = queued.options;
-                    l.app.options_changed(index);
-                    l.panels.expanded_queues.remove(&index);
-                    l.drafts[index].focused = true;
-                },
-            )
-            .key(format!("edit-queued-{index}-{position}")),
-        )
+        .child({
+            let editable = can_edit(s);
+            let button = row_action(k, &ui::EDIT, "Edit queued message", !editable, move |s| {
+                if !can_edit(s) || live(s).app.sessions[index].queue.get(position) != Some(&*edit) {
+                    return;
+                }
+                let l = live_mut(s);
+                let queued = l.app.sessions[index].queue.remove(position);
+                let (text, attachments) = caelum_core::application::split_context(&queued.text);
+                l.drafts[index] = TextEdit::new(text);
+                l.app.sessions[index].attachments = attachments;
+                l.app.sessions[index].options = queued.options;
+                l.app.options_changed(index);
+                l.panels.expanded_queues.remove(&index);
+                l.drafts[index].focused = true;
+            })
+            .key(format!("edit-queued-{index}-{position}"));
+            if editable {
+                button
+            } else {
+                button.help("Clear the current draft to edit this queued message")
+            }
+        })
         .child(
             row_action(
                 k,

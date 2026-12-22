@@ -103,7 +103,10 @@ pub(super) fn view(a: &super::State, k: &Kit) -> El {
         .key("automation-orphans");
     let mut tools = row().w_full().center_y().flex_wrap().gap(8.);
     if storage.busy {
-        tools = tools.child(ui::caption("Checking local checkouts…", k));
+        tools = tools
+            .child(toggle)
+            .child(rune::el().grow(1.))
+            .child(ui::caption("Checking local checkouts…", k));
     } else if state.reviewing {
         let eligible = storage.entries.iter().filter(|e| e.skip.is_none());
         let count = eligible.clone().count();
@@ -121,6 +124,7 @@ pub(super) fn view(a: &super::State, k: &Kit) -> El {
             .child(
                 Button::new(format!("Remove {count} · {}", size(bytes)))
                     .variant(ButtonVariant::Danger)
+                    .disabled(count == 0)
                     .on_press(|s: &mut Workspace| {
                         let l = live_mut(s);
                         if let Some(service) = l.automations.service() {
@@ -134,8 +138,10 @@ pub(super) fn view(a: &super::State, k: &Kit) -> El {
                         }
                     })
                     .build(k)
+                    .press_on_return()
                     .key("automation-cleanup-confirm"),
-            );
+            )
+            .child(ui::caption("Branches kept", k));
     } else {
         tools = tools
             .child(toggle)
@@ -172,6 +178,7 @@ pub(super) fn view(a: &super::State, k: &Kit) -> El {
         return body.child(super::view::empty("No retained local checkouts", false, k));
     }
     for project in storage.entries.chunk_by(|a, b| a.project == b.project) {
+        let project_name = super::choices::project_name(&project[0].project);
         body = body.child(ui::divider(k)).child(
             row()
                 .w_full()
@@ -179,23 +186,32 @@ pub(super) fn view(a: &super::State, k: &Kit) -> El {
                 .center_y()
                 .flex_wrap()
                 .child(
-                    text(&project[0].project)
-                        .font(k.ty.ui_medium)
-                        .color(k.c.text_base)
+                    text(project_name)
+                        .font(crate::theme::row_title(k))
+                        .color(k.c.text_muted)
                         .min_w(0.)
                         .grow(1.)
                         .truncate()
-                        .help_when_truncated(&project[0].project),
+                        .help(&project[0].project),
                 )
                 .child(ui::caption(summary(project), k)),
         );
         for group in project.chunk_by(|a, b| a.definition == b.definition) {
             let id = group[0].definition.clone();
-            let expanded = state.reviewing || state.expanded.as_ref() == Some(&id);
+            let has_removable = group.iter().any(|item| item.skip.is_none());
+            let expanded =
+                (state.reviewing && has_removable) || state.expanded.as_ref() == Some(&id);
             let name = a
                 .definition(&id)
                 .map_or(&group[0].name, |def| &def.spec.name);
-            let mut line = row().w_full().center_y().gap(6.).min_h(30.);
+            let mut line = row()
+                .w_full()
+                .center_y()
+                .gap(6.)
+                .px(4.)
+                .min_h(30.)
+                .radius(6.)
+                .hover_group();
             if !state.reviewing {
                 line = line.child(controls::disclosure(expanded, k));
             }
@@ -215,7 +231,10 @@ pub(super) fn view(a: &super::State, k: &Kit) -> El {
                     .interactive(line)
                     .role("button")
                     .label(name)
+                    .expanded(expanded)
                     .focusable(true)
+                    .focus_ring(1.5, -1.5, k.c.border_focus)
+                    .press_on_return()
                     .key(format!("automation-storage-{id}"))
                     .on_press(move |s: &mut Workspace| {
                         live_mut(s).automations.storage.expanded = (!expanded).then(|| id.clone());
@@ -231,10 +250,17 @@ pub(super) fn view(a: &super::State, k: &Kit) -> El {
                     if let Some(bytes) = item.bytes {
                         details.push(size(bytes));
                     }
+                    let removing = state.reviewing && item.skip.is_none();
                     if let Some(reason) = &item.skip {
                         details.push(format!("Kept: {reason}"));
-                    } else if state.reviewing {
-                        details.push("Remove".into());
+                    }
+                    let mut meta = row().w_full().center_y().flex_wrap().gap(6.);
+                    if !details.is_empty() {
+                        meta = meta.child(ui::caption(details.join(" · "), k).wrap());
+                    }
+                    if removing {
+                        meta =
+                            meta.child(text("Remove").font(k.ty.small_medium).color(k.c.danger.fg));
                     }
                     body = body.child(
                         col()
@@ -247,7 +273,7 @@ pub(super) fn view(a: &super::State, k: &Kit) -> El {
                                     .w_full()
                                     .selectable(true),
                             )
-                            .child(ui::caption(details.join(" · "), k).w_full().wrap()),
+                            .child(meta),
                     );
                 }
             }

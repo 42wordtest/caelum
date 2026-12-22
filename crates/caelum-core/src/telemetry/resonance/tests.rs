@@ -2,8 +2,11 @@ use super::*;
 use crate::telemetry::{Meter, Store};
 use caelum_protocol::StatsProvider;
 
+mod pilot;
+
 fn turn() -> Record {
     Record {
+        execution: None,
         pr: Some(42),
         pr_branch: Some("private-branch".into()),
         project: "/private-checkout".into(),
@@ -31,7 +34,7 @@ fn turn() -> Record {
 #[test]
 fn matches_history_import_and_omits_private_values() {
     let mut row = turn();
-    let body = encode(&row, "demo").unwrap();
+    let body = encode(&row, "demo", None).unwrap();
     assert!(!String::from_utf8_lossy(&body).contains("private"));
     let request = ExportTraceServiceRequest::decode(body.as_slice()).unwrap();
     let span = &request.resource_spans[0].scope_spans[0].spans[0];
@@ -59,17 +62,19 @@ fn matches_history_import_and_omits_private_values() {
     row.meter.estimated_cost = true;
     row.pr = None;
     let without_pr =
-        ExportTraceServiceRequest::decode(encode(&row, "demo").unwrap().as_slice()).unwrap();
+        ExportTraceServiceRequest::decode(encode(&row, "demo", None).unwrap().as_slice()).unwrap();
     assert!(!without_pr.resource_spans[0].scope_spans[0].spans[0]
         .attributes
         .iter()
         .any(|a| a.key == "resonance.pr"));
-    assert!(!String::from_utf8_lossy(&encode(&row, "demo").unwrap()).contains("cost_usd_micros"));
+    assert!(
+        !String::from_utf8_lossy(&encode(&row, "demo", None).unwrap()).contains("cost_usd_micros")
+    );
     row.estimated = true;
-    assert!(encode(&row, "demo").is_none());
+    assert!(encode(&row, "demo", None).is_none());
     row.estimated = false;
     row.outcome = None;
-    assert!(encode(&row, "demo").is_none());
+    assert!(encode(&row, "demo", None).is_none());
 }
 
 #[test]
@@ -273,12 +278,16 @@ fn explicit_aliases_only() {
 
 #[tokio::test]
 async fn delivery_requires_access_and_protobuf_acknowledgement() {
+    check_upload(encode(&turn(), "demo", None).unwrap()).await;
+    check_upload(pilot::body()).await;
+}
+
+async fn check_upload(body: Vec<u8>) {
     use wiremock::{
         matchers::{body_bytes, header, method},
         Mock, MockServer, ResponseTemplate,
     };
     let server = MockServer::start().await;
-    let body = encode(&turn(), "demo").unwrap();
     Mock::given(method("POST"))
         .and(header("cf-access-client-id", "synthetic"))
         .and(header("cf-access-client-secret", "token"))
@@ -298,5 +307,6 @@ async fn delivery_requires_access_and_protobuf_acknowledgement() {
     assert_eq!(headers.iter().count(), 1);
     let report: serde_json::Value =
         serde_json::from_slice(headers.iter().next().unwrap().as_bytes()).unwrap();
+    assert_eq!(report["v"], 1);
     assert_eq!(report["bytes"], body.len());
 }

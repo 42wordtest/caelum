@@ -1,3 +1,7 @@
+mod format;
+
+use format::{compact, cost, model_name, token_total};
+
 use crate::{
     Workspace,
     commands::{service_refresh, service_status},
@@ -127,7 +131,8 @@ pub(crate) fn view(s: &Workspace, k: &Kit, layers: &mut Vec<El>) -> El {
         .label("Statistics provider")
         .open(l.commands.stats_menu == Some(FilterMenu::Provider))
         .on_toggle(|s: &mut Workspace| {
-            live_mut(s).commands.stats_menu = Some(FilterMenu::Provider);
+            let menu = &mut live_mut(s).commands.stats_menu;
+            *menu = (*menu != Some(FilterMenu::Provider)).then_some(FilterMenu::Provider);
         })
         .on_close(close_menu)
         .on_choose(move |s: &mut Workspace, value, _| {
@@ -186,9 +191,14 @@ pub(crate) fn view(s: &Workspace, k: &Kit, layers: &mut Vec<El>) -> El {
                 .open(l.commands.stats_menu == Some(FilterMenu::Project))
                 .on_toggle(|s: &mut Workspace| {
                     let c = &mut live_mut(s).commands;
-                    c.stats_menu = Some(FilterMenu::Project);
-                    c.stats_search.clear();
-                    c.stats_search.focused = true;
+                    if c.stats_menu == Some(FilterMenu::Project) {
+                        c.stats_menu = None;
+                        c.stats_search.focused = false;
+                    } else {
+                        c.stats_menu = Some(FilterMenu::Project);
+                        c.stats_search.clear();
+                        c.stats_search.focused = true;
+                    }
                 })
                 .on_close(close_menu)
                 .on_choose(move |s: &mut Workspace, value, _| {
@@ -251,7 +261,7 @@ pub(crate) fn view(s: &Workspace, k: &Kit, layers: &mut Vec<El>) -> El {
         }
         let activity = activity(stats, l.focus_key.as_deref(), k);
         let tokens = breakdown(&stats.tokens, k);
-        let charts = if width >= 730. {
+        let charts = if width >= 820. {
             row()
                 .w_full()
                 .gap(if width >= 900. { 24. } else { 16. })
@@ -330,13 +340,23 @@ fn summary(stats: &OpenCodeStats, k: &Kit) -> El {
         ));
     }
     if stats.estimated_turns > 0 || stats.unpriced > 0 {
-        body = body.child(ui::caption(
-            format!(
-                "{} turns with approximate text tokens · {} turns without a price",
-                stats.estimated_turns, stats.unpriced
-            ),
-            k,
-        ));
+        let mut parts = Vec::new();
+        if stats.estimated_turns > 0 {
+            let noun = if stats.estimated_turns == 1 {
+                "turn"
+            } else {
+                "turns"
+            };
+            parts.push(format!(
+                "{} {noun} with approximate text tokens",
+                stats.estimated_turns
+            ));
+        }
+        if stats.unpriced > 0 {
+            let noun = if stats.unpriced == 1 { "turn" } else { "turns" };
+            parts.push(format!("{} {noun} without a price", stats.unpriced));
+        }
+        body = body.child(ui::caption(parts.join(" · "), k));
     }
     if stats.dropped > 0 {
         body = body.child(ui::caption(
@@ -360,6 +380,8 @@ fn activity(stats: &OpenCodeStats, focus: Option<&str>, k: &Kit) -> El {
             .w_full()
             .center_y()
             .justify_between()
+            .flex_wrap()
+            .gap(8.0)
             .child(heading("Activity", k))
             .child(ui::caption(
                 format!(
@@ -543,31 +565,6 @@ fn meter(share: f64, k: &Kit) -> El {
         )
 }
 
-fn model_name(id: &str) -> String {
-    let slug = id.rsplit('/').next().unwrap_or(id);
-    let family = match slug.split('-').next() {
-        Some("gpt") => "GPT",
-        Some("claude") => "Claude",
-        Some("gemini") => "Gemini",
-        Some("grok") => "Grok",
-        Some("deepseek") => "DeepSeek",
-        _ => return id.to_owned(),
-    };
-    let mut name = family.to_owned();
-    let mut version = false;
-    for part in slug.split('-').skip(1).filter(|part| !part.is_empty()) {
-        let digit = part.len() == 1 && part.as_bytes()[0].is_ascii_digit();
-        name.push(if version && digit { '.' } else { ' ' });
-        version = digit;
-        let mut chars = part.chars();
-        if let Some(first) = chars.next() {
-            name.push(first.to_ascii_uppercase());
-            name.push_str(chars.as_str());
-        }
-    }
-    name
-}
-
 #[derive(Clone, Copy, Default, PartialEq)]
 enum Metric {
     #[default]
@@ -601,8 +598,21 @@ impl ModelSort {
                 .center_y()
                 .gap(4.)
                 .h(26.)
-                .children(active.then(|| rune::icon(glyph, 12.).color(k.c.icon_muted)))
-                .child(ui::caption(name, k).group_color(k.c.text_base)),
+                .children(active.then(|| rune::icon(glyph, 12.).color(k.c.icon_base)))
+                .child(
+                    text(name)
+                        .font(if active {
+                            k.ty.small_medium
+                        } else {
+                            k.ty.small
+                        })
+                        .color(if active {
+                            k.c.text_base
+                        } else {
+                            k.c.text_muted
+                        })
+                        .group_color(k.c.text_base),
+                ),
             k,
         )
         .key(format!("stats-sort-{name}"))
@@ -728,6 +738,7 @@ fn models(stats: &OpenCodeStats, l: &Live, width: f32, k: &Kit) -> El {
                     .child(column(
                         68.0,
                         col()
+                            .items_end()
                             .gap(3.)
                             .child(number(compact(tokens), k.c.text_base))
                             .children((!wide && total > 0.).then(|| {
@@ -755,29 +766,4 @@ fn heading(name: &str, k: &Kit) -> El {
     text(name)
         .font(crate::theme::section_title())
         .color(k.c.text_base)
-}
-
-fn token_total(tokens: &StatsTokens) -> f64 {
-    tokens.input + tokens.output + tokens.reasoning + tokens.cache.read + tokens.cache.write
-}
-
-fn cost(usd: f64, unknown: u64, count: u64) -> String {
-    if unknown > 0 && unknown == count && usd == 0. {
-        "—".into()
-    } else if unknown > 0 {
-        format!("${usd:.2}+")
-    } else {
-        format!("${usd:.2}")
-    }
-}
-fn compact(n: f64) -> String {
-    if n >= 1e9 {
-        format!("{:.1}B", n / 1e9)
-    } else if n >= 1e6 {
-        format!("{:.1}M", n / 1e6)
-    } else if n >= 1e3 {
-        format!("{:.1}K", n / 1e3)
-    } else {
-        format!("{n:.0}")
-    }
 }

@@ -56,7 +56,7 @@ pub(super) fn view(s: &Workspace, k: &Kit, origin: usize, item: &RowItem) -> El 
             )
         } else {
             (
-                "Open thread",
+                "Open session",
                 ButtonVariant::GhostMuted,
                 "subagent-detail-open",
             )

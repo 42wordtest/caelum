@@ -29,11 +29,7 @@ pub fn composer(s: &Workspace, k: &Kit, padding: f32, wide: bool, layers: &mut V
     let external = index.and_then(|i| external_bar(s, i, k));
     if let Some(index) = index {
         if let Some(prompt) = crate::questions::active(l, index) {
-            let questions = crate::questions::view(s, k, index, prompt, padding);
-            return match external {
-                Some(bar) => col().w_full().child(bar).child(questions),
-                None => questions,
-            };
+            return crate::questions::view(s, k, index, prompt, padding, external);
         }
         if l.commands.side_editors.contains_key(&index) {
             return crate::commands::side_view(s, k, index, padding);
