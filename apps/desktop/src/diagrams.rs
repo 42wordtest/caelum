@@ -67,6 +67,17 @@ pub(crate) fn may_contain(markdown: &str) -> bool {
     fences::candidate(markdown).is_some()
 }
 
+pub(crate) fn linked(markdown: Markdown, owner: caelum_core::application::FeedSession) -> Markdown {
+    let primary = owner.clone();
+    markdown
+        .on_link_tx(move |s: &mut Workspace, url, tx| {
+            crate::panels::open_chat_link(s, &primary, url, tx)
+        })
+        .on_link_secondary(move |s: &mut Workspace, url, at, tx| {
+            crate::context::link(s, owner.clone(), url, at, tx)
+        })
+}
+
 pub(crate) fn transcript(
     s: &Workspace,
     k: &Kit,

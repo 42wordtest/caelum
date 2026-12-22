@@ -39,6 +39,25 @@ use super::{
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
 
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub enum Blocked {
+    Removed,
+    Account,
+    Stopped,
+    SshRemoved,
+}
+
+impl Blocked {
+    pub fn reason(self) -> &'static str {
+        match self {
+            Self::Removed => "VM checkout removed.",
+            Self::Account => "Connect the Boat account that owns this session in Settings.",
+            Self::Stopped => "VM stopped. Your draft is saved.",
+            Self::SshRemoved => "Saved SSH machine removed.",
+        }
+    }
+}
+
 /// Reopening keeps the saved session's identity. Only a new draft chooses today's VM provider.
 #[derive(Clone, Copy, Debug, Default, Eq, PartialEq)]
 pub enum SessionIntent {

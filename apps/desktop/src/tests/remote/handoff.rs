@@ -189,7 +189,7 @@ fn composer_handoff_can_be_cancelled_then_continued_on_a_vm_without_sending() {
     confirm(&mut rt);
     rt.update(|s, _| {
         let l = live_mut(s);
-        assert_eq!(l.panels.screen, Screen::Remote);
+        assert!(l.managed_thread());
         let cmds = l.app.commands();
         let [(req, Command::Remote(Operation::Prepare(_, _, None)))] = cmds.as_slice() else {
             panic!("{cmds:?}")

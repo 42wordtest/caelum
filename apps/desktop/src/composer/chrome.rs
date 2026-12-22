@@ -23,29 +23,43 @@ pub(crate) enum Draft {
 }
 
 impl Draft {
+    pub(crate) fn scroll_state<'a>(&self, l: &'a Live) -> Option<&'a super::Editor> {
+        match self {
+            Self::Session(i) => l.composer.editors.get(*i),
+            Self::Boat(_, thread) => Some(&l.composer.threads.get(thread)?.editor),
+            Self::Home(_) => None,
+        }
+    }
+
+    pub(crate) fn text<'a>(&self, l: &'a Live) -> Option<&'a TextEdit> {
+        match self {
+            Self::Session(i) => l.drafts.get(*i),
+            Self::Boat(_, thread) => Some(&l.composer.threads.get(thread)?.text),
+            Self::Home(_) => Some(&l.home.editor),
+        }
+    }
+
+    pub(crate) fn text_mut<'a>(&self, l: &'a mut Live) -> Option<&'a mut TextEdit> {
+        match self {
+            Self::Session(i) => l.drafts.get_mut(*i),
+            Self::Boat(_, thread) => Some(&mut l.composer.threads.get_mut(thread)?.text),
+            Self::Home(_) => Some(&mut l.home.editor),
+        }
+    }
+
     fn launching(&self, l: &Live) -> bool {
         matches!(self, Self::Session(i) if l.app.sessions[*i].composer_draft())
     }
 
     pub(crate) fn current(l: &Live) -> Option<Self> {
-        match l.panels.screen {
-            Screen::Home => Some(Self::Home(l.app.home.generation())),
-            Screen::Remote => {
-                let id = l.app.remote.saved.selected.as_ref()?;
-                Some(Self::Boat(
-                    id.clone(),
-                    l.app
-                        .remote
-                        .saved
-                        .checkouts
-                        .get(id)?
-                        .thread
-                        .editor_key(id)
-                        .into(),
-                ))
-            }
-            _ => crate::split::composer_target(l).map(Self::Session),
+        use caelum_core::application::FeedSession;
+        if l.panels.screen == Screen::Home {
+            return Some(Self::Home(l.app.home.generation()));
         }
+        Some(match l.focused_session()? {
+            FeedSession::Local(i) => Self::Session(i),
+            FeedSession::Vm(link) => Self::Boat(link.checkout, link.thread),
+        })
     }
 
     pub(crate) fn project<'a>(&self, l: &'a Live) -> Option<&'a str> {

@@ -1,16 +1,15 @@
 use super::Live;
 use crate::panels::Screen;
 use caelum_core::application::{
-    Entry, EntryKind, Event, Provider, Session, Workspace, presentation::TurnPreview,
+    Entry, EntryKind, Event, FeedSession, Provider, Session, StreamProgress, Workspace,
+    presentation::TurnPreview,
 };
 use rune::Tx;
 
 pub(crate) struct StreamSnapshot {
     screen: Screen,
-    overlay: bool,
-    selected: Option<usize>,
-    sessions: Vec<(usize, u64, bool)>,
-    remote: Option<(String, usize, usize, bool)>,
+    owners: [Option<FeedSession>; 2],
+    progress: [Option<StreamProgress>; 2],
 }
 
 /// Text deltas can change these visible session properties even while their
@@ -208,81 +207,37 @@ impl Live {
     }
 
     pub(crate) fn stream_snapshot(&self) -> StreamSnapshot {
-        let overlay = self.base_obscured();
-        let mut sessions = Vec::with_capacity(2);
-        if self.panels.screen == Screen::Conversation && !overlay {
-            let mut push = |index: usize| {
-                if let Some(session) = self.app.sessions.get(index)
-                    && !sessions.iter().any(|(seen, _, _)| *seen == index)
-                {
-                    sessions.push((index, session.conversation.activity, session.working()));
-                }
-            };
-            if let Some(index) = self.app.selected {
-                push(index);
-            }
-            if let Some(index) = self.secondary_session() {
-                push(index);
-            }
-        }
-        let remote = (self.panels.screen == Screen::Remote && !overlay)
-            .then(|| {
-                let id = self.app.remote.saved.selected.as_deref()?;
-                let checkout = self.app.remote.saved.checkouts.get(id)?;
-                Some((
-                    id.to_owned(),
-                    checkout.thread.lines.len(),
-                    checkout.thread.lines.last().map_or(0, |l| l.text.len()),
-                    checkout.thread.lines.iter().any(|l| l.partial),
-                ))
-            })
-            .flatten();
+        let owners = self.visible_transcripts();
         StreamSnapshot {
             screen: self.panels.screen,
-            overlay,
-            selected: self.app.selected,
-            sessions,
-            remote,
+            progress: owners
+                .each_ref()
+                .map(|owner| owner.as_ref()?.stream_progress(&self.app)),
+            owners,
         }
     }
 
     pub(crate) fn stream_progressed(&self, before: &StreamSnapshot, history_loaded: bool) -> bool {
         if history_loaded
-            || before.overlay
-            || self.base_obscured()
+            || before.owners != self.visible_transcripts()
+            || self.last_selected != self.app.selected
             || before.screen != self.panels.screen
             || self.last_screen != self.panels.screen
         {
             return false;
         }
-        match self.panels.screen {
-            Screen::Conversation => {
-                before.selected == self.app.selected
-                    && self.last_selected == self.app.selected
-                    && before
-                        .sessions
-                        .iter()
-                        .any(|&(index, activity, was_working)| {
-                            self.app.sessions.get(index).is_some_and(|session| {
-                                session.conversation.activity != activity
-                                    && (was_working || session.working())
-                            })
-                        })
-            }
-            Screen::Remote => before.remote.as_ref().is_some_and(
-                |(id, prev_lines, prev_last_len, was_partial)| {
-                    self.app.remote.saved.selected.as_deref() == Some(id.as_str())
-                        && self.app.remote.saved.checkouts.get(id).is_some_and(|c| {
-                            let lines = c.thread.lines.len();
-                            let last_len = c.thread.lines.last().map_or(0, |l| l.text.len());
-                            let is_partial = c.thread.lines.iter().any(|l| l.partial);
-                            (lines != *prev_lines || last_len != *prev_last_len)
-                                && (*was_partial || is_partial)
-                        })
-                },
-            ),
-            _ => false,
-        }
+        before
+            .owners
+            .iter()
+            .zip(&before.progress)
+            .any(|(owner, progress)| {
+                let (Some(owner), Some(old)) = (owner, progress) else {
+                    return false;
+                };
+                owner
+                    .stream_progress(&self.app)
+                    .is_some_and(|new| (old.active || new.active) && *old != new)
+            })
     }
 
     pub(crate) fn finish_stream_poll(&mut self, before: &StreamSnapshot, tx: &mut Tx) -> bool {
@@ -291,9 +246,13 @@ impl Live {
         for (index, session) in self.app.sessions.iter().enumerate() {
             let length = session.conversation.entries.len();
             let was_working = before
-                .sessions
+                .owners
                 .iter()
-                .any(|&(seen, _, working)| seen == index && working);
+                .zip(&before.progress)
+                .any(|(seen, progress)| {
+                    *seen == Some(FeedSession::Local(index))
+                        && progress.as_ref().is_some_and(|p| p.active)
+                });
             if length != self.history_lengths[index]
                 && !session.working()
                 && !was_working

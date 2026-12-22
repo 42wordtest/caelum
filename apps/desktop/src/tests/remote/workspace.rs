@@ -155,7 +155,7 @@ fn vm_launcher_opens_pi_without_submitting_or_replacing_the_previous_chat() {
     show_launcher(&mut rt);
     click(&mut rt, "launch-pi-checkout-example");
     let l = live_mut(&mut rt.state);
-    assert_eq!(l.panels.screen, Screen::Remote);
+    assert!(l.managed_thread());
     let checkout = &l.app.remote.saved.checkouts[id];
     assert_eq!(checkout.thread.provider, VmProvider::Pi);
     assert!(checkout.thread.conversation().is_none());
