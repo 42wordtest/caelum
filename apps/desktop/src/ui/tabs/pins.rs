@@ -41,10 +41,10 @@ pub(super) fn rail(s: &Workspace, k: &Kit, viewport: Option<f32>) -> Option<(El,
             .filter(|slot| !slot.expanded)
             .and_then(|slot| groups::summary(l, slot));
         let activity = status.map(|status| match status {
-            TabItemStatus::Attention => ("Needs attention", k.c.warning.fg),
-            TabItemStatus::Failed => ("Failed", k.c.danger.fg),
-            TabItemStatus::Busy => ("Working", k.c.icon_muted),
-            _ => ("Unread", k.c.text_accent),
+            TabItemStatus::Attention => ("Needs attention", ui::status_dot(k.c.warning.fg)),
+            TabItemStatus::Failed => ("Failed", ui::status_dot(k.c.danger.fg)),
+            TabItemStatus::Busy => ("Working", super::switching::ring(k)),
+            _ => ("Unread", ui::status_dot(k.c.text_accent)),
         });
         let target = path.clone();
         let mut button = ui::inline_action(row().size(SIZE, SIZE).center(), k)
@@ -57,22 +57,24 @@ pub(super) fn rail(s: &Workspace, k: &Kit, viewport: Option<f32>) -> Option<(El,
             .hover(k.c.hover)
             .on_press(move |s: &mut Workspace, _: &mut Tx| open(s, &target))
             .child(l.feed.project_badge(&l.app, Some(path), k).size(16., 16.));
-        if let Some((description, color)) = activity {
-            button = button
-                .description(description)
-                .child(ui::status_dot(color).pin(None, Some(2.), Some(2.), None));
+        if let Some((description, mark)) = activity {
+            button =
+                button
+                    .description(description)
+                    .child(mark.pin(None, Some(2.), Some(2.), None));
         }
         if expanded {
             button = button.fill(k.c.layer_02);
         }
         badges = badges.child(crate::context::project_tab(button, path, id));
     }
-    Some((
-        col()
-            .key("project-pins")
-            .size(width, SIZE)
-            .scroll_x()
-            .child(badges),
-        width,
-    ))
+    let mut rail = col()
+        .key("project-pins")
+        .size(width, SIZE)
+        .scroll_x()
+        .child(badges);
+    if pins.len() as f32 > capacity {
+        rail = rail.scroll_fade(rune::ScrollFade::strength(10.));
+    }
+    Some((rail, width))
 }

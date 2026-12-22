@@ -307,7 +307,7 @@ fn summary(s: &Workspace, k: &Kit, index: usize, position: usize, row_id: &str) 
             .child(
                 row()
                     .w_full()
-                    .center_y()
+                    .items_start()
                     .gap(6.0)
                     .child(file_list(s, k, index, row_id, &summary).grow(1.).min_w(0.))
                     .children(recorded),

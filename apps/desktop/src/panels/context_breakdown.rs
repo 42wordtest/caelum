@@ -108,18 +108,13 @@ pub fn context_pill(s: &Workspace, k: &Kit, index: usize, wide: bool) -> Option<
     if !state.reported && state.empty && state.level == ContextLevel::Normal && !open {
         return None;
     }
-    let (fill, border, fg) = meter_colors(state.level, open, k);
+    let (fill, _, fg) = meter_colors(state.level, open, k);
     let show_label = (wide && state.reported) || state.level != ContextLevel::Normal;
     let ring = ProgressCircle::new(state.percent.unwrap_or(0.0).min(100.0) as f32 / 100.0)
         .label("Context usage")
         .build(k)
         .opacity(if state.reported { 1.0 } else { 0.85 });
-    let meter = row()
-        .h(28.0)
-        .center_y()
-        .fill(fill)
-        .border(1.0, border)
-        .child(ring);
+    let meter = row().h(28.0).center_y().fill(fill).child(ring);
     let meter = if show_label && let Some(label) = &state.compact_label {
         meter
             .px(8.0)
@@ -686,7 +681,7 @@ fn meter_colors(level: ContextLevel, open: bool, k: &Kit) -> (Color, Color, Colo
             k.alpha(k.c.warning.fg, 0.28),
             k.c.warning.fg,
         ),
-        ContextLevel::Normal if open => (ui::tonal_fill(k), Color::TRANSPARENT, k.c.text_base),
+        ContextLevel::Normal if open => (k.c.pressed, Color::TRANSPARENT, k.c.text_base),
         ContextLevel::Normal => (Color::TRANSPARENT, Color::TRANSPARENT, k.c.text_muted),
     }
 }

@@ -454,6 +454,12 @@ impl Workspace {
                     }),
                 _ => None,
             };
+            if method == "session.execution.started" && provider == Provider::OpenCode {
+                session.usage.execution_enabled = crate::telemetry::execution_enabled(
+                    path,
+                    self.project_roots.get(path).map(String::as_str),
+                );
+            }
             if let Some(row) = session.usage.event(
                 &session.scope,
                 id.unwrap(),

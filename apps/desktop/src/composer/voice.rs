@@ -220,15 +220,22 @@ pub(super) fn sync(l: &mut Live, tx: &mut Tx) -> bool {
     }
     let mut changed = false;
     if let Ok(clip) = &mut note.clip {
-        if (l.base_obscured()
-            || matches!(note.owner, Draft::Session(i) if l.commands.side_editors.contains_key(&i) || crate::questions::active(l, i).is_some()))
-            && matches!(clip.phase, Phase::Recording(..) | Phase::Permission)
-        {
-            return true;
+        let interrupted = l.base_obscured()
+            || matches!(note.owner, Draft::Session(i) if l.commands.side_editors.contains_key(&i) || crate::questions::active(l, i).is_some());
+        if interrupted {
+            if matches!(clip.phase, Phase::Recording(..)) {
+                clip.stop();
+                changed = true;
+            }
+            if matches!(clip.phase, Phase::Permission) {
+                tx.wake_after(Duration::from_millis(150));
+                l.composer.voice = Some(note);
+                return false;
+            }
         }
         match clip.tick(l, &note.owner) {
             Ok(update) => {
-                changed = update;
+                changed |= update;
                 if !matches!(clip.phase, Phase::Review(_)) || clip.player.is_some() {
                     tx.wake_after(Duration::from_millis(150));
                 }
@@ -294,6 +301,8 @@ fn action(label: &str, key: &'static str, k: &Kit, apply: fn(&mut Clip)) -> El {
             }
         })
         .build(k)
+        .h(24.)
+        .px(8.)
         .key(key)
 }
 
@@ -309,6 +318,7 @@ pub(super) fn review(l: &Live, k: &Kit) -> Option<El> {
         Err(error) => Some(*error),
         Ok(clip) => {
             let time = format!("{}:{:02}", clip.seconds / 60, clip.seconds % 60);
+            let recording = matches!(clip.phase, Phase::Recording(..));
             let label = match clip.phase {
                 Phase::Permission => "Waiting for microphone access…".into(),
                 Phase::Recording(..) => format!("Recording · {time}"),
@@ -316,7 +326,9 @@ pub(super) fn review(l: &Live, k: &Kit) -> Option<El> {
                 Phase::Transcribing(..) => format!("Transcribing · {time}"),
                 Phase::Review(_) => format!("Voice note · {time}"),
             };
-            bar = bar.child(ui::caption(label, k));
+            bar = bar
+                .children(recording.then(|| ui::status_dot(k.c.danger.fg).a11y_hidden()))
+                .child(ui::caption(label, k));
             if matches!(clip.phase, Phase::Recording(..)) {
                 bar = bar.child(action("Stop recording", "voice-stop", k, Clip::stop));
             }

@@ -601,7 +601,7 @@ fn render_row(s: &Workspace, k: &Kit, item: &RowItem, selected: bool) -> El {
         let label = if item.needs_input {
             "Respond"
         } else {
-            "Open subagent"
+            "Open session"
         };
         actions = actions.child(
             crate::quiet_button(&glyphs::CARET_RIGHT, label)
@@ -674,29 +674,28 @@ fn render_row(s: &Workspace, k: &Kit, item: &RowItem, selected: bool) -> El {
         .child(ui::status_dot(ink).mt(5.))
         .child(text_col);
 
-    let summary = if item.session_id.is_some() {
-        let peek_id = item.entry_id.clone();
-        ui::inline_action(summary_inner, k)
-            .label(format!("Inspect subagent {}", item.description))
-            .expanded(selected)
-            .key(format!("subagent-drawer-peek-{parent}-{}", item.entry_id))
-            .on_press(move |s: &mut Workspace| {
-                let l = live_mut(s);
-                l.subagents.selected = Some(key.clone());
-                if !l.subagents.expanded.contains_key(&key)
-                    && let Some(child) = l.app.peek_subagent(parent, &peek_id)
-                {
-                    l.subagents.expanded.insert(key.clone(), child);
-                    l.sync_editors();
-                }
-            })
-    } else {
-        summary_inner
-    };
+    let has_session = item.session_id.is_some();
+    let peek_id = item.entry_id.clone();
+    let summary = ui::inline_action(summary_inner, k)
+        .label(format!("Inspect subagent {}", item.description))
+        .expanded(selected)
+        .key(format!("subagent-drawer-peek-{parent}-{}", item.entry_id))
+        .on_press(move |s: &mut Workspace| {
+            let l = live_mut(s);
+            l.subagents.selected = Some(key.clone());
+            if has_session
+                && !l.subagents.expanded.contains_key(&key)
+                && let Some(child) = l.app.peek_subagent(parent, &peek_id)
+            {
+                l.subagents.expanded.insert(key.clone(), child);
+                l.sync_editors();
+            }
+        });
 
     let mut container = row()
         .w_full()
         .center_y()
+        .hover_group()
         .gap(4.0)
         .pl(indent)
         .pr(2.0)
@@ -704,7 +703,11 @@ fn render_row(s: &Workspace, k: &Kit, item: &RowItem, selected: bool) -> El {
         .radius(6.0)
         .key(format!("subagent-drawer-row-{parent}-{}", item.entry_id))
         .child(summary)
-        .child(actions);
+        .child(
+            actions
+                .group_opacity(if selected { 1.0 } else { 0.0 }, 1.0)
+                .group_motion(k.motion.control, k.motion.control),
+        );
     if selected {
         container = container.fill(ui::tonal_fill(k));
     }

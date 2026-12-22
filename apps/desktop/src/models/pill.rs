@@ -72,6 +72,7 @@ pub(crate) fn pill(s: &Workspace, k: &Kit, context: Option<El>) -> El {
                 .shrink()
                 .truncate(),
         );
+    let has_context = context.is_some();
     let mut pill = row()
         .key("composer-model-effort")
         .min_w(0.)
@@ -80,6 +81,7 @@ pub(crate) fn pill(s: &Workspace, k: &Kit, context: Option<El>) -> El {
         .radius(k.radius.md)
         .fill(crate::ui::tonal_fill(k))
         .children(context)
+        .children(has_context.then(|| el().w(1.).h(14.).fill(k.c.border_base)))
         .child(
             segment(
                 "Model",
@@ -101,13 +103,16 @@ pub(crate) fn pill(s: &Workspace, k: &Kit, context: Option<El>) -> El {
                     .h(28.)
                     .px(8.)
                     .center_y()
-                    .w((rune::text::measure(value, &[], k.ty.small, None).0 + 16.).clamp(36., 96.))
+                    .min_w(36.)
+                    .max_w(96.)
+                    .shrink()
                     .corners([0., k.radius.md, k.radius.md, 0.])
                     .child(
                         text(value)
                             .font(k.ty.small)
                             .color(k.c.text_muted)
                             .min_w(0.)
+                            .shrink()
                             .truncate(),
                     ),
             )

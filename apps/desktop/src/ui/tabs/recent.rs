@@ -157,7 +157,18 @@ pub(crate) fn overlay(s: &Workspace, k: &Kit, layers: &mut Vec<El>) {
         }
         let (title, _) = identity(&l.app, tab);
         let selected = i == cycle.cursor;
-        let unread = status(&l.app, tab, false) == Some(TabItemStatus::Unread);
+        let state = status(&l.app, tab, false);
+        let (status_label, status_mark) = match state {
+            Some(TabItemStatus::Attention) => (
+                Some("Needs attention"),
+                Some(ui::status_dot(k.c.warning.fg)),
+            ),
+            Some(TabItemStatus::Failed) => (Some("Failed"), Some(ui::status_dot(k.c.danger.fg))),
+            Some(TabItemStatus::Busy) => (Some("Working"), Some(super::switching::ring(k))),
+            Some(TabItemStatus::Unread) => (Some("Unread"), Some(ui::status_dot(k.c.text_accent))),
+            Some(TabItemStatus::Saved) => (Some("Saved"), Some(ui::status_dot(k.c.success.fg))),
+            None => (None, None),
+        };
         let location = context(l, tab);
         let snippet = preview::snippet(s, tab, title, k, 1);
         let item = col()
@@ -168,10 +179,9 @@ pub(crate) fn overlay(s: &Workspace, k: &Kit, layers: &mut Vec<El>) {
             .justify_center()
             .role("option")
             .label(title)
-            .description(if unread {
-                format!("Unread, {location}")
-            } else {
-                location.clone()
+            .description(match status_label {
+                Some(label) => format!("{label}, {location}"),
+                None => location.clone(),
             })
             .position_in_set(i + 1, cycle.items.len())
             .focus_selected(selected)
@@ -188,7 +198,7 @@ pub(crate) fn overlay(s: &Workspace, k: &Kit, layers: &mut Vec<El>) {
                             .min_w(0.)
                             .truncate(),
                     )
-                    .children(unread.then(|| ui::status_dot(k.c.text_accent)))
+                    .children(status_mark)
                     .child(ui::caption(location, k).max_w(156.).truncate_middle()),
             )
             .children(snippet)
