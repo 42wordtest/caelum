@@ -33,6 +33,7 @@ pub struct State {
     position: Rc<Cell<ScrollPos>>,
     mounted: bool,
     destination_hovered: bool,
+    destination_entry: u64,
     catalogue: Option<caelum_core::application::Scope>,
 }
 
@@ -44,6 +45,7 @@ impl Default for State {
             position: Default::default(),
             mounted: false,
             destination_hovered: false,
+            destination_entry: 0,
             catalogue: None,
         }
     }

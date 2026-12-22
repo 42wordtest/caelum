@@ -209,57 +209,40 @@ fn destination(s: &Workspace, k: &Kit, reduced_motion: bool) -> El {
         }
     }
     let open = crate::palette::destinations::picker_shown(l);
-    k.interactive_with(
+    ui::inline_action(
         row()
             .center_y()
             .h(30.)
             .px(10.)
             .gap(5.)
             .radius(k.radius.md)
-            .clip_rounded(k.radius.md)
-            .hover_group_pointer()
             .min_w(0.)
             .shrink(),
-        k.c.text_base.alpha(0.08),
-        k.c.pressed,
+        k,
     )
-    .role("button")
-    .focusable(true)
     .focus_ring(1.5, -1.5, k.c.border_focus)
     .key("home-destination-trigger")
     .label("Choose a project")
     .a11y_value(path.map_or("General", |_| name.as_str()))
     .help(path.unwrap_or("General · Choose a project"))
     .expanded(open)
-    .on_hover_change(|s: &mut Workspace, inside, _| live_mut(s).home.destination_hovered = inside)
+    .on_hover_change(|s: &mut Workspace, inside, _| {
+        let home = &mut live_mut(s).home;
+        if inside && !home.destination_hovered {
+            // A completed one-shot keeps its final frame for the same element key.
+            home.destination_entry += 1;
+        }
+        home.destination_hovered = inside;
+    })
     .on_press(super::destination_picker)
-    .children(
-        (l.home.destination_hovered && !open && !reduced_motion).then(|| {
-            let ink = k.c.text_base;
-            el().key("home-destination-shimmer")
-                .absolute(0., 0.)
-                .w_frac(0.5)
-                .h_full()
-                .linear_gradient(
-                    1.85,
-                    [
-                        (0., ink.alpha(0.)),
-                        (0.5, ink.alpha(if k.dark { 0.15 } else { 0.09 })),
-                        (1., ink.alpha(0.)),
-                    ],
-                )
-                .looping(
-                    rune::LoopSpec::slide(0.8, [-1., 0.], [2., 0.]).easing(rune::Easing::LINEAR),
-                )
-                .loop_times(1)
-                .a11y_hidden()
-        }),
-    )
     .children(available.then(|| {
-        text("Working in")
-            .font(k.ty.body)
-            .color(k.c.text_muted)
-            .group_color(k.c.text_base)
+        let motion = if l.home.destination_hovered && !open && !reduced_motion {
+            ui::Shimmer::Once
+        } else {
+            ui::Shimmer::Still
+        };
+        ui::shimmer_text("Working in", k.ty.body, motion, k)
+            .key(format!("destination-label-{}", l.home.destination_entry))
     }))
     .child(
         text(name)
@@ -278,7 +261,8 @@ fn destination(s: &Workspace, k: &Kit, reduced_motion: bool) -> El {
             },
             16.,
         )
-        .color(k.c.icon_base)
+        .color(k.c.icon_muted)
+        .group_color(k.c.icon_base)
         .a11y_hidden(),
     )
 }
