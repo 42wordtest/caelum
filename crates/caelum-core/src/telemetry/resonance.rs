@@ -47,9 +47,23 @@ impl Exporter {
                 else {
                     return;
                 };
-                for row in rx {
-                    let Some(body) = alias(&projects, &row.project).and_then(|a| encode(&row, a))
-                    else {
+                for mut row in rx {
+                    let Some(project) = alias(&projects, &row.project) else {
+                        continue;
+                    };
+                    // Turn completion also triggers asynchronous PR discovery.
+                    // The PR created during this turn may not be in the UI cache yet.
+                    if row.pr.is_none() && Path::new(&row.project).is_absolute() {
+                        if let Some(branch) = &row.pr_branch {
+                            row.pr = crate::github::turn_pull_request(
+                                Path::new(&row.project),
+                                branch,
+                                row.timestamp,
+                                row.duration,
+                            );
+                        }
+                    }
+                    let Some(body) = encode(&row, project) else {
                         continue;
                     };
                     runtime.block_on(async {
@@ -205,6 +219,13 @@ fn encode(row: &Record, project: &str) -> Option<Vec<u8>> {
         attr("resonance.input_tokens", IntValue(input.try_into().ok()?)),
         attr("resonance.output_tokens", IntValue(output.try_into().ok()?)),
     ];
+    if let Some(pr) = row
+        .pr
+        .and_then(|n| i64::try_from(n).ok())
+        .filter(|n| *n > 0)
+    {
+        attributes.push(attr("resonance.pr", IntValue(pr)));
+    }
     if let Some(cost) = m
         .cost
         .filter(|_| !m.estimated_cost && m.unpriced_steps == 0)

@@ -28,6 +28,9 @@ type Report = (OpenCodeStats, Vec<OpenCodeStatsProject>);
 
 #[derive(Clone, Debug)]
 pub struct Record {
+    // Export-only context. Branches never enter usage storage or the wire format.
+    pub(crate) pr: Option<u64>,
+    pub(crate) pr_branch: Option<String>,
     project: String,
     provider: StatsProvider,
     session: String,
