@@ -761,14 +761,21 @@ pub fn compaction(
                         .w_full()
                         .center_y()
                         .child(ui::caption("Context summary", k).grow(1.0))
-                        .child(
-                            quiet_button(&glyphs::COPY, "Copy context summary")
-                                .on_press(move |_: &mut Workspace, tx: &mut rune::Tx| {
-                                    tx.copy(copy.clone())
+                        .child({
+                            let key = format!("copy-compaction-{index}-{row_id}");
+                            let feedback = key.clone();
+                            crate::copy_feedback::button(s, &key, "Copy context summary")
+                                .on_press(move |s: &mut Workspace, tx: &mut rune::Tx| {
+                                    crate::copy_feedback::text(
+                                        s,
+                                        tx,
+                                        feedback.clone(),
+                                        copy.clone(),
+                                    );
                                 })
                                 .build(k)
-                                .key(format!("copy-compaction-{index}-{row_id}")),
-                        ),
+                                .key(key)
+                        }),
                 )
                 .child(
                     crate::diagrams::transcript(s, k, prefix, index, &row_id, summary)

@@ -139,7 +139,8 @@ pub(super) fn view(s: &Workspace, l: &Live, k: &Kit, prefs: &MonitorPreferences)
         let target = id.clone();
         let status = activity.as_deref().unwrap_or(label);
         // Only the text itself is a link. The flexible column owns the empty space.
-        let link = ui::inline_action(value(title, k).help_when_truncated(title), k)
+        let link = ui::inline_action(value(title, k).min_w(0.).help_when_truncated(title), k)
+            .min_w(0.)
             .key(format!("monitor-session-{position}"))
             .label(format!("{title} · {status}"))
             .disabled(!id.can_open(app))
