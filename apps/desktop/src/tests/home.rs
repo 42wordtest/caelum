@@ -43,15 +43,33 @@ fn destination_shimmers_once_on_entry_without_moving_the_picker() {
     let mut rt = design_runtime("home", (800., 620.));
     let trigger = element(&rt, DESTINATION).rect;
     let (x, y) = rt.find(DESTINATION).unwrap();
-    let band = "home-destination-shimmer";
+    let band = "shimmer-band";
+    let ink = |rt: &Runtime<Workspace>| {
+        rt.elements()
+            .into_iter()
+            .filter(|e| !e.exiting && e.text.as_deref() == Some("Working in"))
+            .map(|e| e.rect)
+            .collect::<Vec<_>>()
+    };
+    let base = ink(&rt)[0];
     rt.pointer_move(x, y);
     advance(&mut rt, 0.25);
+    assert_eq!(ink(&rt), [base, base]);
     let start = element(&rt, band).rect[0];
     advance(&mut rt, 0.25);
     assert!(element(&rt, band).rect[0] > start);
+    assert_eq!(ink(&rt), [base, base]);
     assert_eq!(element(&rt, DESTINATION).rect, trigger);
     advance(&mut rt, 0.6);
     assert!(element(&rt, band).visible[2] < 1.);
+    rt.pointer_move(0., 0.);
+    advance(&mut rt, 0.1);
+    assert_eq!(ink(&rt), [base]);
+    rt.pointer_move(x, y);
+    advance(&mut rt, 0.25);
+    let restart = element(&rt, band).rect[0];
+    assert!((restart - start).abs() < 1., "{restart} vs {start}");
+    assert_eq!(ink(&rt), [base, base]);
     rt.pointer_move(0., 0.);
     advance(&mut rt, 0.1);
     rt.set_system_reduced_motion(true);
