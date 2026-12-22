@@ -78,7 +78,7 @@ pub(crate) fn sidebar(
         .pr(if query.text.is_empty() { 9. } else { 3. })
         .radius(6.)
         .fill(if query.focused {
-            k.c.bg_base
+            k.c.surface_base
         } else {
             super::tonal_fill(k)
         })

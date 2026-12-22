@@ -8,7 +8,7 @@ use super::{Screen, changes, checkout_error, files, show};
 
 /// The background for a flush Vercel detail pane.
 pub(crate) fn surface(k: &Kit) -> rune::Color {
-    k.c.bg_base.mix(k.c.bg_deep, 0.55)
+    k.c.surface_base.mix(k.c.surface_weak, 0.55)
 }
 
 pub(crate) fn view(s: &Workspace, k: &Kit) -> El {

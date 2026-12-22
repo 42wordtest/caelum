@@ -1,4 +1,5 @@
 //! Caelum's shared visual vocabulary, used by live views and deterministic previews.
+mod button;
 mod composer;
 pub(crate) mod markdown;
 pub(crate) mod navigation;
@@ -10,6 +11,7 @@ pub(crate) mod tabs;
 pub(crate) mod titlebar;
 pub(crate) mod workspace;
 
+pub use button::Button;
 pub(crate) use composer::{
     composer, composer_card, composer_disclosure, composer_dock, composer_editor, composer_list,
     composer_surface,
@@ -39,79 +41,6 @@ pub fn tonal_fill(k: &Kit) -> rune::Color {
     k.alpha(k.c.text_base, if k.dark { 0.08 } else { 0.06 })
 }
 
-/// App-sized controls, including the same keyboard and disabled treatment everywhere.
-pub struct Button(rune_kit::Button, rune_kit::ButtonVariant);
-impl Button {
-    pub fn new(label: impl Into<String>) -> Self {
-        Self(
-            rune_kit::Button::new(label).control_size(rune_kit::ControlSize::Large),
-            rune_kit::ButtonVariant::Neutral,
-        )
-    }
-    pub fn variant(mut self, value: rune_kit::ButtonVariant) -> Self {
-        self.0 = self.0.variant(value);
-        self.1 = value;
-        self
-    }
-    pub fn disabled(mut self, value: bool) -> Self {
-        self.0 = self.0.disabled(value);
-        self
-    }
-    pub fn skin_with(
-        mut self,
-        f: impl FnOnce(rune_kit::ButtonSkin) -> rune_kit::ButtonSkin + 'static,
-    ) -> Self {
-        self.0 = self.0.skin_with(f);
-        self
-    }
-    pub fn icon(mut self, value: &'static Icon) -> Self {
-        self.0 = self.0.icon(value);
-        self
-    }
-    pub fn on_press<S: 'static>(mut self, f: impl Fn(&mut S) + 'static) -> Self {
-        self.0 = self.0.on_press(f);
-        self
-    }
-    pub fn on_press_tx<S: 'static>(mut self, f: impl Fn(&mut S, &mut rune::Tx) + 'static) -> Self {
-        self.0 = self.0.on_press(f);
-        self
-    }
-    pub fn build(self, k: &Kit) -> El {
-        use rune_kit::ButtonVariant as V;
-        let mut skin = k.clone();
-        skin.ty.ui = TextStyle::new(12.0, 450.0);
-        skin.ty.ui_medium = TextStyle::new(12.0, 550.0);
-        skin.elevation.button_neutral.clear();
-        skin.elevation.button_contrast.clear();
-        skin.c.bg_button_neutral = match self.1 {
-            V::Danger => k.alpha(k.c.danger.fg, 0.10),
-            V::Warning => k.alpha(k.c.warning.fg, 0.10),
-            _ => tonal_fill(k),
-        };
-        skin.c.bg_contrast = k.c.bg_accent;
-        skin.c.text_contrast = k.c.submit_fg;
-        let border = match self.1 {
-            V::Danger => k.alpha(k.c.danger.fg, 0.22),
-            V::Warning => k.alpha(k.c.warning.fg, 0.22),
-            _ => rune::Color::TRANSPARENT,
-        };
-        let element = self
-            .0
-            .build(&skin)
-            .h(32.0)
-            .px(12.0)
-            .radius(8.0)
-            .border(1.0, border)
-            .focus_ring(1.5, 1.0, k.c.border_focus)
-            .self_start();
-        if self.1 == V::Contrast {
-            element.gradient(rune::Color::TRANSPARENT, rune::Color::TRANSPARENT)
-        } else {
-            element
-        }
-    }
-}
-
 pub fn field(editor: &rune::TextEdit, label: &str, placeholder: &str, k: &Kit) -> El {
     rune::text_input(editor, k.ty.ui)
         .single_line()
@@ -124,7 +53,7 @@ pub fn field(editor: &rune::TextEdit, label: &str, placeholder: &str, k: &Kit) -
         .px(10.0)
         .py(6.0)
         .radius(7.0)
-        .fill(k.c.bg_base)
+        .fill(k.c.surface_base)
         .border(
             1.0,
             if editor.focused {

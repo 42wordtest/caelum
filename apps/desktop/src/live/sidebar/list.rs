@@ -111,7 +111,7 @@ pub(super) fn threads(
             .child(
                 col()
                     .w_full()
-                    .fill(k.c.bg_deep)
+                    .fill(k.c.surface_weak)
                     .sticky_top(0.)
                     .on_visible(move |s: &mut Workspace, visible, tx| {
                         live_mut(s).feed.visible.show(owner.clone(), visible);
