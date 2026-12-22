@@ -590,7 +590,7 @@ pub(super) fn plus(k: &Kit) -> El {
         .label("New thread")
         .help("New thread in this worktree and provider")
         .on_press(new_thread)
-        .build(group_kit.as_ref().unwrap_or(k))
+        .build(k)
         .key("thread-tabs-new")
 }
 
