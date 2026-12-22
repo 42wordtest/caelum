@@ -5,12 +5,43 @@ use super::{Pending, Workspace};
 use crate::{
     application::{Command, Event, Provider, Reply, Scope},
     remote::{
-        native::{checkout_id, project_key, SessionIntent},
-        Job, Operation, Outcome, Phase, VmLink,
+        native::{checkout_id, project_key, runner_project, Blocked, SessionIntent},
+        Connection, Job, Operation, Outcome, Phase, VmLink,
     },
 };
 
 impl Workspace {
+    pub fn checkout_blocker(&self, id: &str) -> Option<Blocked> {
+        let Some(c) = self.remote.saved.checkouts.get(id) else {
+            return Some(Blocked::Removed);
+        };
+        if c.is_personal(id) {
+            let saved = c
+                .ssh_machine_id()
+                .is_some_and(|machine| self.remote.saved.ssh_machines.contains_key(machine));
+            return (!saved).then_some(Blocked::SshRemoved);
+        }
+        if matches!(self.remote.connection, Connection::SignedOut)
+            || self
+                .remote
+                .inventory
+                .as_ref()
+                .is_some_and(|i| i.account != c.source.account)
+        {
+            return Some(Blocked::Account);
+        }
+        self.vm_stopped(id).then_some(Blocked::Stopped)
+    }
+
+    /// Drafts can queue while connecting, but only for a verified checkout and provider lane.
+    pub fn project_accessible(&self, project: &str) -> bool {
+        checkout_id(project).is_none_or(|id| {
+            self.checkout_blocker(id).is_none()
+                && self.can_open_vm_session(id)
+                && (!runner_project(project) || self.remote.saved.checkouts[id].opencode_runner)
+        })
+    }
+
     /// A newly prepared machine can take over its launch editor. If the user
     /// edited it while the VM was starting, preserve both versions instead.
     fn native_editor(&mut self, scope: Scope, thread: &crate::remote::Thread, id: &str) -> usize {
@@ -103,6 +134,18 @@ impl Workspace {
             Some(self.new_session(scope))
         }
     }
+    /// Boat runners use the base VM's terminal. Personal machines use the open
+    /// provider's verified transport, including on an OpenCode-only host.
+    pub fn terminal_checkout(&self, project: &str) -> String {
+        match checkout_id(project) {
+            Some(id) if self.personal_checkout(id) => {
+                project_key(crate::remote::native::lane(project).unwrap_or(id))
+            }
+            Some(id) => project_key(id),
+            None => project.to_owned(),
+        }
+    }
+
     pub fn checkout_directory<'a>(&'a self, project: &'a str) -> std::borrow::Cow<'a, str> {
         if let Some(root) = crate::remote::native::worktree_root(project) {
             return root.into();

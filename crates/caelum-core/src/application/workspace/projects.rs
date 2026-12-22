@@ -139,6 +139,20 @@ impl Workspace {
         if self.closed_since(&project.path, request) {
             return;
         }
+        self.register_project(&project);
+        if current && navigation == self.navigation {
+            self.select_project(&project.path);
+            if let Some(provider) = provider {
+                self.project_draft(Scope {
+                    project: project.path,
+                    provider,
+                });
+            }
+            self.refresh_project();
+        }
+    }
+
+    pub(super) fn register_project(&mut self, project: &caelum_protocol::ProjectInfo) {
         if !self.projects.iter().any(|p| p.path == project.path) {
             // On reopen the sidebar remembers this root's slot. Insert it
             // before the same neighbour in the switcher.
@@ -171,16 +185,6 @@ impl Workspace {
             .map(|(i, _)| i)
             .collect::<Vec<_>>();
         self.detail_queue.extend(details);
-        if current && navigation == self.navigation {
-            self.select_project(&project.path);
-            if let Some(provider) = provider {
-                self.project_draft(Scope {
-                    project: project.path,
-                    provider,
-                });
-            }
-            self.refresh_project();
-        }
     }
 
     /// Most relevant existing conversation for a project, including linked worktrees.

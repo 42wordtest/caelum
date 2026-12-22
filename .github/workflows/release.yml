@@ -85,6 +85,7 @@ jobs:
     runs-on: ubuntu-24.04
     permissions:
       contents: write
+      id-token: write
     steps:
       - uses: actions/checkout@v7
         with:
@@ -106,7 +107,9 @@ jobs:
 
       - name: Publish or resume the verified draft
         if: needs.prepare.outputs.published != 'true'
-        uses: ch55secake/conflux@186b840c2b20c55af2e2f1f89441bd5905d24cf5
+        uses: ch55secake/conflux@4126024ca79e6bde9128628c9603655a29005615
+        env:
+          CONFLUX_RESONANCE_PROJECT: caelum
         with:
           tag: ${{ needs.prepare.outputs.release_tag }}
           commit: ${{ needs.prepare.outputs.release_commit }}

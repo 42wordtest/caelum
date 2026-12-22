@@ -1,4 +1,4 @@
-use crate::{live::Live, panels::Screen};
+use crate::{composer::chrome::Draft, live::Live};
 use caelum_core::templates::Target;
 use rune::TextEdit;
 
@@ -19,21 +19,16 @@ impl EditorOwner {
     }
 
     pub(super) fn current(l: &Live) -> Option<Self> {
-        match l.panels.screen {
-            Screen::Home => Some(Self::Home(l.app.home.draft.project.clone())),
-            Screen::Remote => {
-                let id = l.app.remote.saved.selected.as_ref()?;
-                let c = l.app.remote.saved.checkouts.get(id)?;
-                if !l.app.can_open_vm_session(id) || !c.thread.can_prompt_provider() {
+        match Draft::current(l)? {
+            Draft::Home(_) => Some(Self::Home(l.app.home.draft.project.clone())),
+            Draft::Boat(id, thread) => {
+                let c = l.app.remote.saved.checkouts.get(&id)?;
+                if !l.app.can_open_vm_session(&id) || !c.thread.can_prompt_provider() {
                     return None;
                 }
-                Some(Self::Boat {
-                    id: id.clone(),
-                    thread: c.thread.editor_key(id).into(),
-                })
+                Some(Self::Boat { id, thread })
             }
-            Screen::Conversation => {
-                let i = crate::split::composer_target(l)?;
+            Draft::Session(i) => {
                 if !l.app.sessions[i].scope.provider_available() {
                     return None;
                 }
@@ -43,7 +38,6 @@ impl EditorOwner {
                     Self::Composer(i)
                 })
             }
-            _ => None,
         }
     }
     pub(super) fn target(&self, l: &Live) -> Option<Target> {
@@ -67,35 +61,32 @@ impl EditorOwner {
             Self::Composer(i) => l.drafts.get(*i),
             Self::SideQuestion(i) => l.commands.side_editors.get(i),
             Self::Home(_) => Some(&l.home.editor),
-            Self::Boat { thread, .. } => crate::remote::draft_editor(l, thread),
+            Self::Boat { thread, .. } => Some(&l.composer.threads.get(thread)?.text),
         }
     }
     pub(super) fn replace(&self, l: &mut Live, text: String, caret: usize) {
+        if Self::current(l).as_ref() != Some(self) {
+            return;
+        }
         let editor = match self {
             Self::Composer(i) => &mut l.drafts[*i],
             Self::Home(_) => {
                 l.app.home.draft.text.clone_from(&text);
                 &mut l.home.editor
             }
-            Self::Boat { id, thread } => {
-                l.app
-                    .remote
-                    .saved
-                    .checkouts
-                    .get_mut(id)
-                    .unwrap()
-                    .thread
-                    .draft
-                    .clone_from(&text);
-                let Some(e) = crate::remote::draft_editor_mut(l, thread) else {
+            Self::Boat { thread, .. } => {
+                let Some(e) = l.composer.threads.get_mut(thread) else {
                     return;
                 };
-                e
+                &mut e.text
             }
             Self::SideQuestion(_) => return,
         };
         editor.replace_text(text);
         editor.set_caret(caret);
         editor.focused = true;
+        if let Self::Boat { thread, .. } = self {
+            crate::remote::draft_changed(l, thread);
+        }
     }
 }

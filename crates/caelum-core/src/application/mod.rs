@@ -30,10 +30,10 @@ pub use conversation::{
 };
 pub use export::ExportFormat;
 pub use feed::ActivityHistogram;
-pub use feed::FeedSession;
 pub use feed::OverviewActivity;
 pub use feed::SessionBucket;
 pub use feed::SessionScope;
+pub use feed::{FeedSession, StreamProgress};
 pub use inbox::{Inbox, InboxPrompt, SavedInboxPrompt};
 pub use notifications::Notification;
 pub use paste::PasteKind;

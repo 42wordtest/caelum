@@ -151,23 +151,23 @@ impl State {
 impl Live {
     // Either pane may be running a timed step, regardless of keyboard focus.
     pub(crate) fn visible_work(&self) -> bool {
-        self.catchup.shown.iter().flatten().any(|id| match id {
-            FeedSession::Local(i) => self.app.sessions.get(*i).is_some_and(|s| s.working()),
-            FeedSession::Vm(_) => self.working(),
-        })
+        self.catchup
+            .shown
+            .iter()
+            .flatten()
+            .any(|id| id.working(&self.app))
     }
 
-    fn visible_transcripts(&self) -> [Option<FeedSession>; 2] {
+    pub(super) fn visible_transcripts(&self) -> [Option<FeedSession>; 2] {
         if self.app.window_background || self.base_obscured() {
             return [None, None];
         }
         match self.panels.screen {
             Screen::Conversation => [
-                self.app.selected.map(FeedSession::Local),
+                self.app.selected_feed_session(),
                 self.secondary_session().map(FeedSession::Local),
             ],
             Screen::Overview => [None, self.secondary_session().map(FeedSession::Local)],
-            Screen::Remote => [self.app.selected_feed_session(), None],
             _ => [None, None],
         }
     }

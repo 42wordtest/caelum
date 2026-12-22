@@ -2,62 +2,123 @@ use caelum_core::application::{
     ExternalSession,
     presentation::{ActivityKind, activity},
 };
-use rune::{El, TextStyle, col, row, text_input};
+use rune::{El, col, row};
 use rune_kit::{ButtonVariant, Kit};
 
-use crate::composer::chrome;
+use crate::composer::chrome::{self, Draft};
 use crate::context::EditMenu;
 use crate::ui::Button;
-use crate::{SEND, STOP, Workspace, on_key, ui};
+use crate::{
+    Workspace,
+    composer::turn::{self, Stop, Submit},
+    ui,
+};
 
 use super::{live, live_mut};
 
 pub fn composer(s: &Workspace, k: &Kit, padding: f32, wide: bool, layers: &mut Vec<El>) -> El {
-    let Some(index) = crate::split::composer_target(live(s)) else {
+    let l = live(s);
+    let Some(owner) = Draft::current(l) else {
         return col();
     };
-    let external = external_bar(s, index, k);
-    if let Some(prompt) = crate::questions::active(live(s), index) {
-        return crate::questions::view(s, k, index, prompt, padding, external);
+    let index = match &owner {
+        Draft::Session(index) => Some(*index),
+        Draft::Boat(..) => None,
+        Draft::Home(_) => return col(),
+    };
+    let external = index.and_then(|i| external_bar(s, i, k));
+    if let Some(index) = index {
+        if let Some(prompt) = crate::questions::active(l, index) {
+            return crate::questions::view(s, k, index, prompt, padding, external);
+        }
+        if l.commands.side_editors.contains_key(&index) {
+            return crate::commands::side_view(s, k, index, padding);
+        }
+    } else if let Some(setup) = crate::remote::setup_dock(s, k, padding) {
+        return setup;
     }
-    if live(s).commands.side_editors.contains_key(&index) {
-        return crate::commands::side_view(s, k, index, padding);
-    }
-    crate::completion::overlay(s, k, layers);
-    let live = live(s);
-    if index >= live.app.sessions.len() || index >= live.drafts.len() {
+    let Some(draft) = owner.text(l) else {
         return col();
-    }
-    let session = &live.app.sessions[index];
-    let draft = &live.drafts[index];
-    let queued = live.app.will_queue(index);
-    let input = text_input(draft, TextStyle::new(14.0, 400.0).lh(23.0))
-        .label("Message")
-        .placeholder(
-            if queued {
-                "Queue a follow-up…"
-            } else {
-                "Ask anything…"
-            },
-            k.c.text_muted,
-        )
-        .description(
-            if session.scope.provider == caelum_core::application::Provider::OpenCode {
-                "Use / for commands, @ for files, # for PRs, $ for skills."
-            } else {
-                "Use / for commands, @ for files, # for PRs."
-            },
-        )
-        .color(k.c.text_base)
-        .selection_color(k.selection())
+    };
+    let Some(scroll) = owner.scroll_state(l) else {
+        return col();
+    };
+    crate::completion::overlay(s, k, layers);
+    let queued = index.is_some_and(|i| l.app.will_queue(i));
+    let (key, context_key) = match &owner {
+        Draft::Session(i) => (format!("live-draft-{i}"), format!("composer-context-{i}")),
+        Draft::Boat(_, thread) => (
+            format!("remote-draft-{thread}"),
+            format!("composer-context-remote-{thread}"),
+        ),
+        Draft::Home(_) => unreachable!(),
+    };
+    let edit_owner = owner.clone();
+    let mut input = crate::composer::message(
+        k,
+        draft,
+        if queued {
+            "Queue a follow-up…"
+        } else {
+            "Ask anything…"
+        },
+        if index.is_none() {
+            "Enter to send · Shift+Enter for a new line"
+        } else if owner.provider(l) == caelum_core::application::Provider::OpenCode {
+            "Use / for commands, @ for files, # for PRs, $ for skills."
+        } else {
+            "Use / for commands, @ for files, # for PRs."
+        },
+    )
+    .edit_menu_changed(
+        key,
+        move |s| edit_owner.text_mut(live_mut(s)),
+        crate::completion::changed,
+    );
+    let strip_gap = 4.0;
+    let strip = index.and_then(|i| crate::subagents::composer_strip(s, k, i));
+    let strip_space = strip
+        .as_ref()
+        .and_then(|_| rune::memo::window_layout("subagents-composer-strip"))
+        .map_or(0.0, |r| r[3] + strip_gap);
+    let context = col()
+        .key(context_key.clone())
         .w_full()
-        .edit_menu_changed(
-            format!("live-draft-{index}"),
-            move |s| live_mut(s).drafts.get_mut(index),
-            crate::completion::changed,
-        )
-        .on_input_key(on_key)
-        .on_submit(Workspace::send)
+        .max_h((280.0 - strip_space).clamp(0.0, 180.0))
+        .gap(6.0)
+        .children(crate::split::composer_target_bar(s, k))
+        .children(external);
+    let (context, actions, usage) = if let Some(index) = index {
+        input = attachments(input, index);
+        session_context(s, k, index, wide, context, strip.is_some())
+    } else {
+        let Some((context, actions)) = crate::remote::turn_context(s, k, context) else {
+            return col();
+        };
+        (context, actions, None)
+    };
+    let card = ui::composer_card(
+        col()
+            .w_full()
+            .gap(strip_gap)
+            .children(strip)
+            .child(crate::composer::editor(
+                s,
+                &context_key,
+                input,
+                strip_space,
+                scroll,
+                l.composer.selected.as_ref() == Some(&owner),
+            )),
+        chrome::toolbar(s, k, actions, usage),
+        context,
+        k,
+    );
+    chrome::dock(s, k, card, Some(padding), layers)
+}
+
+fn attachments(input: El, index: usize) -> El {
+    input
         .on_input_paste(move |s: &mut Workspace, content, _| {
             if let Some(image) = content.image() {
                 live_mut(s).app.attach_image(
@@ -92,69 +153,47 @@ pub fn composer(s: &Workspace, k: &Kit, padding: f32, wide: bool, layers: &mut V
                     ),
                 }
             }
-        });
-    let submit = Button::new(if queued { "Queue" } else { "Send" })
-        .icon(if queued { &ui::QUEUE } else { &SEND })
-        .variant(ButtonVariant::Contrast)
-        .disabled(
-            !crate::remote::native::ready(live)
-                || crate::composer::voice::busy(live)
-                || !session.can_submit()
-                || (!queued && !session.can_send())
-                || (draft.text.trim().is_empty() && session.attachments.is_empty()),
-        )
-        .on_press_tx(Workspace::send)
-        .build_composer_action(k)
-        .key("send")
-        .label(if queued {
-            "Queue message"
-        } else {
-            "Send message"
         })
-        .help(if queued {
-            "Queue message · Enter\nRuns after earlier work · Shift+Enter for a new line"
-        } else {
-            "Send message · Enter\nShift+Enter for a new line"
-        });
-    let actions = row()
-        .key("composer-actions")
-        .center_y()
-        .justify_end()
-        .gap(6.0)
-        .children(
-            (session.interactive() && (session.working() || session.stopping())).then(|| {
-                Button::new(if session.stopping() {
-                    "Stopping…"
-                } else {
-                    "Stop"
-                })
-                .icon(&STOP)
-                .variant(ButtonVariant::GhostMuted)
-                .disabled(session.stopping())
-                .on_press(move |s: &mut Workspace| {
-                    let live = live_mut(s);
-                    live.schedule();
-                    live.app.cancel(index);
-                })
-                .build_composer_action(k)
-                .key("stop")
-                .label(if session.external().is_some() {
-                    "Cancel turn"
-                } else {
-                    "Stop generation"
-                })
-                .help("Cancel turn and pause the queue · Escape")
-            }),
-        )
-        .child(submit);
+}
+
+fn session_context(
+    s: &Workspace,
+    k: &Kit,
+    index: usize,
+    wide: bool,
+    context: El,
+    has_strip: bool,
+) -> (El, El, Option<El>) {
+    let live = live(s);
+    let session = &live.app.sessions[index];
+    let draft = &live.drafts[index];
+    let queued = live.app.will_queue(index);
+    let actions = turn::controls(
+        k,
+        "",
+        Some(if queued { Submit::Queue } else { Submit::Send }),
+        crate::remote::native::ready(live)
+            && !crate::composer::voice::busy(live)
+            && session.can_submit()
+            && (queued || session.can_send())
+            && (!draft.text.trim().is_empty() || !session.attachments.is_empty()),
+        (session.interactive() && (session.working() || session.stopping())).then(|| Stop {
+            stopping: session.stopping(),
+            finishing: false,
+            label: if session.external().is_some() {
+                "Cancel turn"
+            } else {
+                "Stop generation"
+            },
+        }),
+    );
     let shells = crate::shells::view(s, k, index);
-    let strip = crate::subagents::composer_strip(s, k, index);
     let has_queue = !session.queue.is_empty() || !session.inbox.items.is_empty();
     let activity = activity(session, live.app.needs_input(session))
         .filter(|a| {
             // Task counts already describe the generic working state. The
             // queue has its own header; preserve its progress and any foreground work.
-            let redundant = strip.is_some()
+            let redundant = has_strip
                 && !has_queue
                 && !session.submitting()
                 && a.kind == ActivityKind::Working
@@ -169,23 +208,12 @@ pub fn composer(s: &Workspace, k: &Kit, padding: f32, wide: bool, layers: &mut V
     } else {
         activity.map(El::w_full)
     };
-    let strip_gap = 4.0;
-    let strip_space = strip
-        .as_ref()
-        .and_then(|_| rune::memo::window_layout("subagents-composer-strip"))
-        .map_or(0.0, |r| r[3] + strip_gap);
-    let context = col()
-        .key(format!("composer-context-{index}"))
-        .w_full()
-        .max_h((280.0 - strip_space).clamp(0.0, 180.0))
+    let context = context
         .scroll_margin(if has_queue || session.shells.len() > 1 {
             28.
         } else {
             0.
         })
-        .gap(6.0)
-        .children(crate::split::composer_target_bar(s, k))
-        .children(external)
         .children(crate::worktree::setup_banner(s, k, &session.scope.project))
         .children(crate::composer::overlap::warning(live, index, k))
         .children(status)
@@ -199,17 +227,7 @@ pub fn composer(s: &Workspace, k: &Kit, padding: f32, wide: bool, layers: &mut V
     });
     let usage = (pinned.is_some() || meter.is_some())
         .then(|| row().center_y().gap(5.).children(pinned).children(meter));
-    let card = ui::composer_card(
-        col()
-            .w_full()
-            .gap(strip_gap)
-            .children(strip)
-            .child(crate::composer::editor(s, index, input, strip_space)),
-        chrome::toolbar(s, k, actions, usage),
-        context,
-        k,
-    );
-    chrome::dock(s, k, card, Some(padding), layers)
+    (context, actions, usage)
 }
 
 fn external_bar(s: &Workspace, index: usize, k: &Kit) -> Option<El> {
@@ -217,21 +235,19 @@ fn external_bar(s: &Workspace, index: usize, k: &Kit) -> Option<El> {
     let mode = session.external()?;
     let key = session.key()?;
     let detached = mode == ExternalSession::Detached;
-    let (label, tone) = match mode {
-        ExternalSession::Connecting => ("Connecting…", k.c.text_muted),
-        _ if session.disconnected => ("Disconnected", k.c.danger.fg),
-        ExternalSession::Interactive => ("Live · Interactive", k.c.success.fg),
-        ExternalSession::Observing => ("Live · View only", k.c.success.fg),
-        ExternalSession::Detached if !session.loaded() => ("Detached", k.c.text_muted),
-        ExternalSession::Detached => ("History only", k.c.text_muted),
+    let label = match mode {
+        ExternalSession::Connecting => "Connecting…",
+        _ if session.disconnected => "Disconnected",
+        ExternalSession::Interactive => "Live · Interactive",
+        ExternalSession::Observing => "Live · View only",
+        ExternalSession::Detached if !session.loaded() => "Detached",
+        ExternalSession::Detached => "History only",
     };
     Some(
         row()
             .w_full()
             .center_y()
-            .px(6.)
             .gap(6.)
-            .child(ui::status_dot(tone).a11y_hidden())
             .child(
                 ui::caption(label, k)
                     .min_w(0.)
@@ -256,8 +272,6 @@ fn external_bar(s: &Workspace, index: usize, k: &Kit) -> Option<El> {
                         l.schedule();
                     })
                     .build(k)
-                    .h(24.)
-                    .px(8.)
                     .key("external-session-action"),
             ),
     )

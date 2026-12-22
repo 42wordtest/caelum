@@ -272,7 +272,11 @@ pub fn changed(s: &mut Workspace, _: &mut Tx) {
     if matches!(l.completion.phase, Phase::Dismissed(_)) {
         l.completion.phase = Phase::Available;
     }
-    if let Some(index) = crate::split::composer_target(l) {
+    if let Some(crate::composer::chrome::Draft::Boat(_, owner)) =
+        crate::composer::chrome::Draft::current(l)
+    {
+        crate::remote::draft_changed(l, &owner);
+    } else if let Some(index) = crate::split::composer_target(l) {
         l.app.sessions[index].completion_generation += 1;
         if let Some(editor) = l.commands.side_editors.get(&index) {
             l.app.sessions[index].side_draft.clone_from(&editor.text);
@@ -332,11 +336,7 @@ fn choose(s: &mut Workspace, choice: Choice, token: Completion, execute: bool, t
         owner.replace(l, text, caret);
         dismiss(s);
         if execute && token.kind == CompletionKind::Command {
-            if let EditorOwner::Boat { thread, .. } = owner {
-                crate::remote::send_draft(s, tx, &thread);
-            } else {
-                s.send(tx);
-            }
+            s.send(tx);
         }
     } else {
         let Some(index) = owner.index() else { return };

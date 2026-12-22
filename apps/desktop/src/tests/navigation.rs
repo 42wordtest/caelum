@@ -418,7 +418,7 @@ fn palette_reopens_the_exact_managed_thread_with_its_draft() {
     );
     key(&mut rt, Key::Enter, Mods::default());
     advance(&mut rt, 0.2);
-    assert_eq!(live(&rt.state).panels.screen, crate::panels::Screen::Remote);
+    assert!(live(&rt.state).managed_thread());
     assert!(rt.find("split-bottom-pane").is_none());
     assert!(live(&rt.state).split.is_open());
     assert_eq!(
