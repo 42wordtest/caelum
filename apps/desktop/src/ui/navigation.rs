@@ -61,28 +61,40 @@ fn button(
             .min_w(0.)
             .truncate()
     };
-    let face = row().h(30.).center().radius(6.).fill(bg).hover_group();
+    let face = row()
+        .h(30.)
+        .center()
+        .radius(k.radius.md)
+        .fill(bg)
+        .hover_group();
     let face = match style {
-        Style::Icon(size) => face.w(30.).child(glyph(size)),
+        Style::Icon(size) => face
+            .w(30.)
+            .child(glyph(size))
+            .children(dot.map(|c| ui::status_dot(c).pin(None, Some(4.0), Some(4.0), None))),
         Style::Labelled => face
             .w_full()
             .px(8.)
             .gap(7.)
-            .child(glyph(15.))
-            .child(name(k.ty.ui_medium).grow(1.)),
-        Style::Text => face.w_full().px(4.).child(name(k.ty.small_medium).shrink()),
+            .child(glyph(14.))
+            .child(name(k.ty.ui_medium).grow(1.))
+            .children(dot.map(ui::status_dot)),
+        Style::Text => face
+            .w_full()
+            .px(4.)
+            .gap(4.)
+            .child(name(k.ty.small_medium).shrink())
+            .children(dot.map(ui::status_dot)),
     };
-    k.interactive(
-        face.children(dot.map(|c| ui::status_dot(c).pin(None, Some(4.0), Some(4.0), None))),
-    )
-    .role("button")
-    .label(label.clone())
-    .help(label)
-    .hover_motion(k.motion.control, k.motion.control)
-    .focusable(true)
-    .focus_selected(active)
-    .focus_ring(1.5, 0.0, k.c.border_focus)
-    .on_press(on_press)
+    k.interactive(face)
+        .role("button")
+        .label(label.clone())
+        .help(label)
+        .hover_motion(k.motion.control, k.motion.control)
+        .focusable(true)
+        .focus_selected(active)
+        .focus_ring(1.5, 0.0, k.c.border_focus)
+        .on_press(on_press)
 }
 
 fn provider_status(
@@ -270,13 +282,12 @@ pub(crate) fn sidebar(l: &crate::live::Live, k: &Kit) -> El {
                     glyph,
                     name,
                     conversation && chats == is_chat,
-                    None,
+                    (waiting > 0 && chats != is_chat).then_some(k.c.warning.fg),
                     style,
                     k,
                     move |s, tx| crate::live::open_section(s, is_chat, tx),
                 )
                 .key(key)
-                .children((waiting > 0 && chats != is_chat).then(|| ui::status_dot(k.c.warning.fg)))
             }),
         )
 }
