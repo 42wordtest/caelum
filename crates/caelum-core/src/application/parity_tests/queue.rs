@@ -206,6 +206,67 @@ fn provider_inbox_retries_keep_identity_and_late_snapshots_cannot_resurrect_deli
 }
 
 #[test]
+fn live_enqueue_during_refresh_cannot_hide_older_remote_prompts() {
+    let mut app = workspace();
+    app.refresh_inbox(0);
+    let snapshot = app.commands().pop().unwrap().0;
+    let first = json!({"id":"first","type":"user","payload":{"text":"First"}});
+    app.apply(opencode(
+        "session.inbox.enqueued",
+        json!({"sessionID":"session-0","inboxID":"second","item":{"type":"user","payload":{"text":"Second"}}}),
+    ));
+    assert!(app.send(0, "Third".into()));
+    app.apply(opencode(
+        "session.inbox.cancelled",
+        json!({"sessionID":"session-0","inboxID":"second"}),
+    ));
+    app.apply(Event::Completed(
+        snapshot,
+        Ok(Reply::Inbox(vec![first.clone()])),
+    ));
+    let commands = app.commands();
+    assert!(!commands
+        .iter()
+        .any(|(_, cmd)| matches!(cmd, Command::Send(..))));
+    let [(refresh, Command::Inbox(_))] = commands.as_slice() else {
+        panic!("expected a fresh inbox read");
+    };
+    app.apply(Event::Completed(*refresh, Ok(Reply::Inbox(vec![first]))));
+    assert_eq!(app.sessions[0].inbox.items[0].id, "first");
+    assert!(app.commands().is_empty());
+}
+
+#[test]
+fn remote_cancellation_releases_local_prompts_after_inbox_reconciliation() {
+    for refreshing in [false, true] {
+        let mut app = workspace();
+        app.apply(opencode(
+            "session.inbox.enqueued",
+            json!({"sessionID":"session-0","inboxID":"remote","item":{"type":"user","payload":{"text":"First"}}}),
+        ));
+        assert!(app.send(0, "Next".into()));
+        assert!(app.commands().is_empty());
+        let snapshot = refreshing.then(|| {
+            app.refresh_inbox(0);
+            app.commands().pop().unwrap().0
+        });
+        app.apply(opencode(
+            "session.inbox.cancelled",
+            json!({"sessionID":"session-0","inboxID":"remote"}),
+        ));
+        assert!(app.sessions[0].inbox.items.is_empty());
+        if let Some(request) = snapshot {
+            assert!(app.commands().is_empty());
+            app.apply(Event::Completed(request, Ok(Reply::Inbox(vec![]))));
+        }
+        assert!(matches!(
+            app.commands().as_slice(),
+            [(_, Command::Send(_, text, ..))] if text == "Next"
+        ));
+    }
+}
+
+#[test]
 fn local_prompts_wait_for_provider_inbox_reconciliation() {
     let mut app = workspace();
     app.refresh_inbox(0);

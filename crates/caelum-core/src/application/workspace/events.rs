@@ -301,6 +301,7 @@ impl Workspace {
                 && matches!(*state, "succeeded" | "failed" | "interrupted")
         });
         let mut completed = Vec::new();
+        let mut cleared_inboxes = Vec::new();
         let mut shells_completed = Vec::new();
         let mut focus_updates = Vec::new();
         let mut records = Vec::new();
@@ -381,12 +382,20 @@ impl Workspace {
             let was_working = session.working();
             let activity = session.conversation.activity;
             if method.starts_with("session.inbox.") {
+                let had_items = !session.inbox.items.is_empty();
                 if let Some(item) = session.inbox.event(method, data) {
                     session.conversation.history(
                         provider,
                         &[serde_json::json!({"id": item.id, "type":"user", "text":item.text})],
                         false,
                     );
+                }
+                if method == "session.inbox.cancelled"
+                    && had_items
+                    && session.inbox.items.is_empty()
+                    && !session.queue.is_empty()
+                {
+                    cleared_inboxes.push(index);
                 }
             }
             if method == "session.shell.started" {
@@ -574,6 +583,10 @@ impl Workspace {
                 session.title = title.into();
                 session.title_state.note_live_rename(self.next_request);
             }
+        }
+        // Remote cancellation has no local request completion to advance the queue.
+        for index in cleared_inboxes {
+            self.advance_queue(index);
         }
         // A parent can be open even if the child has never been selected.
         if let (Some(child), Some(outcome), Some(at)) = (id, outcome, data["_created"].as_u64()) {
