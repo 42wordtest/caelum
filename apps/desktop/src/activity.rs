@@ -9,7 +9,7 @@ use caelum_core::application::{
     presentation::{Outcome, Tool, now},
 };
 use rune::{El, col, icon, row, text};
-use rune_kit::{ButtonVariant, Kit, ScrollBar, glyphs};
+use rune_kit::{ButtonVariant, Kit, ScrollBar};
 
 mod background;
 mod detail;
@@ -185,7 +185,7 @@ pub fn tool(
         rune::el()
     } else {
         text(&presentation.summary)
-            .font(if presentation.name == "Run" {
+            .font(if matches!(presentation.name.as_str(), "Run" | "Code") {
                 k.ty.mono
             } else {
                 k.ty.small
@@ -194,33 +194,19 @@ pub fn tool(
             .help_when_truncated(&presentation.summary)
             .truncate()
     };
-    let glyph = match presentation.name.as_str() {
-        "Run" => &ui::TERMINAL,
-        "Read" => &ui::FILE,
-        "Search" => &glyphs::SEARCH,
-        "Patch" => &ui::EDIT,
-        "Thinking" | "Thought" => &ui::BRAIN,
-        _ => &ui::TOOL,
-    };
     let mut header = row()
         .w_full()
         .gap(7.0)
         .center_y()
         .child(
-            icon(glyph, 15.0)
+            icon(detail::glyph(&presentation.name), 15.0)
                 .color(k.c.icon_muted)
                 .group_color(k.c.icon_base)
                 .key(format!("tool-icon-{index}-{row_id}")),
         )
         .child(if running {
             ui::busy_text(
-                match presentation.name.as_str() {
-                    "Run" => "Running",
-                    "Read" => "Reading",
-                    "Search" => "Searching",
-                    "Patch" => "Editing",
-                    other => other,
-                },
+                detail::running_label(&presentation.name),
                 k.ty.small_medium,
                 k,
             )
@@ -300,7 +286,7 @@ pub fn tool(
     }
     if !expanded
         && presentation.outcome == Outcome::Running
-        && presentation.name == "Run"
+        && matches!(presentation.name.as_str(), "Run" | "Code")
         && !presentation.output.is_empty()
     {
         let recent = presentation
@@ -546,7 +532,7 @@ pub(crate) fn output_rail(body: El, color: rune::Color) -> El {
 }
 
 fn tool_output(s: &Workspace, k: &Kit, index: usize, entry: &Entry, tool: &Tool, part: Part) -> El {
-    let name = part.name();
+    let name = part.name(tool);
     let value = part.value(tool);
     let error = part == Part::Error;
     let row_id = live(s).app.sessions[index].transcript_id(entry);
@@ -560,10 +546,7 @@ fn tool_output(s: &Workspace, k: &Kit, index: usize, entry: &Entry, tool: &Tool,
     } else {
         value
     };
-    let language = (!error && tool.name == "Read" && tool.paths.len() == 1)
-        .then(|| std::path::Path::new(&tool.paths[0]).extension()?.to_str())
-        .flatten();
-    let spans = crate::live::rows_cache::highlight(k, language, displayed);
+    let spans = crate::live::rows_cache::highlight(k, part.language(tool), displayed);
     let entry_id = entry.id.clone();
     let copy_key = format!("{key}-copy");
     let feedback_key = copy_key.clone();

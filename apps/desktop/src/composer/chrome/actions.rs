@@ -196,6 +196,23 @@ pub(super) fn items(s: &Workspace, draft: &Draft, kind: Kind) -> Vec<Item> {
                     .enabled(editable && draft.project(l).is_some()),
                 );
             }
+            if super::projects::supported(l, draft) {
+                let working = matches!(draft, Draft::Session(i) if l.app.sessions[*i].working());
+                let count = super::projects::bindings(l, draft).len();
+                items.push(
+                    Item::new(
+                        "composer-add-projects",
+                        if count > 0 {
+                            "Session projects…"
+                        } else {
+                            "Add projects…"
+                        },
+                        "Add projects or choose a saved group",
+                        |s, _| open(s, Kind::Projects),
+                    )
+                    .enabled(editable && !working),
+                );
+            }
             items.push(
                 Item::new(
                     "composer-templates",

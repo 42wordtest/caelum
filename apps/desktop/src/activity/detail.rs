@@ -1,7 +1,30 @@
 use crate::ui;
 use caelum_core::application::presentation::{Outcome, Tool};
-use rune::{El, text};
-use rune_kit::Kit;
+use rune::{El, Icon, text};
+use rune_kit::{Kit, glyphs};
+
+pub(super) fn glyph(name: &str) -> &'static Icon {
+    match name {
+        "Run" => &ui::TERMINAL,
+        "Code" => &ui::CODE,
+        "Read" => &ui::FILE,
+        "Search" => &glyphs::SEARCH,
+        "Patch" => &ui::EDIT,
+        "Thinking" | "Thought" => &ui::BRAIN,
+        _ => &ui::TOOL,
+    }
+}
+
+pub(super) fn running_label(name: &str) -> &str {
+    match name {
+        "Run" => "Running",
+        "Code" => "Running code",
+        "Read" => "Reading",
+        "Search" => "Searching",
+        "Patch" => "Editing",
+        other => other,
+    }
+}
 
 pub(super) fn status(mut header: El, tool: &Tool, k: &Kit) -> El {
     let label = match tool.outcome {
@@ -42,11 +65,23 @@ pub(super) enum Part {
 }
 
 impl Part {
-    pub(super) fn name(self) -> &'static str {
+    pub(super) fn name(self, tool: &Tool) -> &'static str {
         match self {
+            Self::Command if tool.name == "Code" => "Code",
             Self::Command => "Command",
             Self::Error => "Error",
             Self::Output => "Output",
+        }
+    }
+
+    pub(super) fn language(self, tool: &Tool) -> Option<&str> {
+        match self {
+            Self::Error => None,
+            Self::Command if tool.name == "Code" => Some("js"),
+            _ if tool.name == "Read" && tool.paths.len() == 1 => {
+                std::path::Path::new(&tool.paths[0]).extension()?.to_str()
+            }
+            _ => None,
         }
     }
 

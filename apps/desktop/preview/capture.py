@@ -179,7 +179,7 @@ interactions = {
     "session-feed-preview": ("session-feed-details", [{"t": 0.2, "type": "move", "key": "session-title-3"}]),
     "session-projects": ("session-feed-details", [{"t": 0.2, "key": "live-session-3"}, {"t": 0.45, "key": "composer-projects"}]),
     "session-save-group": ("session-feed-details", [{"t": 0.2, "key": "live-session-3"}, {"t": 0.45, "key": "composer-projects"}, {"t": 0.7, "key": "name-project-group"}]),
-    "session-add-projects": ("composer-options", [{"t": 0.25, "key": "composer-projects"}]),
+    "session-add-projects": ("composer-options", [{"t": 0.25, "key": "composer-add"}, {"t": 0.5, "key": "composer-add-projects"}]),
     "session-feed-child-hover": ("session-feed-child", [{"t": 0.2, "type": "move", "key": "session-child-6"}]),
     "session-feed-search": ("session-feed", [
         {"t": 0.2, "key": "search-sessions"},
@@ -651,7 +651,7 @@ EXPECTATIONS = {
         texts=("2 queued", "Draft", "Keyboard focus stays in the editor when switching tabs.", "Checking mobile navigation", "Reading…"),
     ),
     "session-projects": Expect(texts=("rune +2", "website · read only", "Save as group…")),
-    "session-add-projects": Expect(texts=("Add projects", "Open another folder…")),
+    "session-add-projects": Expect(texts=("Session projects", "Open another folder…")),
     "session-save-group": Expect(texts=("Save group",)),
     "changes-projects": Expect(texts=("nova", "conflux", "Cargo.toml")),
     "session-feed-search": Expect(

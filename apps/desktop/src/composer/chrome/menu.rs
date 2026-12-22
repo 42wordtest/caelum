@@ -143,7 +143,13 @@ pub(super) fn popup(s: &Workspace, k: &Kit, draft: &Draft, layers: &mut Vec<El>)
     };
     let kind = menu.kind;
     let target = kind == Kind::Target;
-    let anchor = kind.anchor();
+    let anchor = if matches!(kind, Kind::Projects | Kind::SaveGroup)
+        && super::projects::bindings(live(s), draft).is_empty()
+    {
+        "composer-add"
+    } else {
+        kind.anchor()
+    };
     let window = rune::memo::window_layout("shell").unwrap_or([0., 0., 800., 620.]);
     let room = rune::memo::window_layout(anchor).map_or(300., |r| {
         (r[1] - window[1]).max(window[1] + window[3] - r[1] - r[3])
@@ -153,25 +159,47 @@ pub(super) fn popup(s: &Workspace, k: &Kit, draft: &Draft, layers: &mut Vec<El>)
     } else {
         (room - 62.).clamp(46., 276.)
     };
-    let (mut items, mut branches) = match kind {
-        Kind::Project => (targets::projects(s, draft), vec![]),
-        Kind::SaveGroup => (
+    let mut sections: Vec<(Option<&'static str>, Vec<Item>)> = match kind {
+        Kind::Project => vec![(None, targets::projects(s, draft))],
+        Kind::SaveGroup => vec![(
+            None,
             super::projects::save_group(s, draft, menu.query.text.trim()),
-            vec![],
-        ),
-        Kind::Projects => (
+        )],
+        Kind::Projects => vec![(
+            None,
             super::projects::items(s, draft, menu.query.text.trim()),
-            vec![],
-        ),
-        Kind::Branch => (targets::branches(s, draft), vec![]),
-        Kind::Target if draft.launching(live(s)) => (targets::machines(s, draft), vec![]),
-        Kind::Target => (targets::machines(s, draft), targets::branches(s, draft)),
-        _ => (actions::items(s, draft, kind), vec![]),
+        )],
+        Kind::Branch => {
+            let (worktrees, branches) = targets::worktrees_and_branches(s, draft);
+            let show_headers = !worktrees.is_empty() && !branches.is_empty();
+            vec![
+                (show_headers.then_some("Worktrees"), worktrees),
+                (show_headers.then_some("Branches"), branches),
+            ]
+        }
+        Kind::Target if draft.launching(live(s)) => {
+            vec![(Some("Machine"), targets::machines(s, draft))]
+        }
+        Kind::Target => {
+            let (mut combined, branches) = targets::worktrees_and_branches(s, draft);
+            combined.extend(branches);
+            vec![
+                (Some("Machine"), targets::machines(s, draft)),
+                (Some("Branches & worktrees"), combined),
+            ]
+        }
+        _ => vec![(None, actions::items(s, draft, kind))],
     };
+    sections.retain(|(_, items)| !items.is_empty());
     // Measure before filtering so neither the search field nor the pointer target moves.
-    let mut height = items.iter().chain(&branches).map(Item::height).sum::<f32>();
-    if target {
-        height += if branches.is_empty() { 26. } else { 57. };
+    let mut height: f32 = sections
+        .iter()
+        .map(|(heading, items)| {
+            items.iter().map(Item::height).sum::<f32>() + if heading.is_some() { 26. } else { 0. }
+        })
+        .sum();
+    if sections.len() > 1 {
+        height += (sections.len() - 1) as f32 * 5.;
     }
     let search = matches!(
         kind,
@@ -192,11 +220,18 @@ pub(super) fn popup(s: &Workspace, k: &Kit, draft: &Draft, layers: &mut Vec<El>)
             let text = format!("{} {}", item.name, item.detail).to_lowercase();
             query.split_whitespace().all(|word| text.contains(word))
         };
-        items.retain(matches);
-        branches.retain(matches);
+        for (_, items) in &mut sections {
+            items.retain(matches);
+        }
+        sections.retain(|(_, items)| !items.is_empty());
     }
-    let split = items.len();
-    items.extend(branches);
+    let mut items = Vec::new();
+    let mut ranges = Vec::new();
+    for (heading, group) in sections {
+        let start = items.len();
+        items.extend(group);
+        ranges.push((heading, start..items.len()));
+    }
     // Follow the key across late Git refreshes. Never activate a replacement at the old index.
     let active = match &menu.active {
         Some(key) => items
@@ -221,16 +256,11 @@ pub(super) fn popup(s: &Workspace, k: &Kit, draft: &Draft, layers: &mut Vec<El>)
             .child(ui::caption(label, k))
     };
     let mut rows = col().w_full();
-    if split > 0 {
+    for (index, (label, range)) in ranges.into_iter().enumerate() {
         rows = rows
-            .children(target.then(|| heading("Machine")))
-            .child(list.rows(0..split, k));
-    }
-    if count > split {
-        rows = rows
-            .children((split > 0).then(|| ui::divider(k).mt(4.)))
-            .child(heading("Branches & worktrees"))
-            .child(list.rows(split..count, k));
+            .children((index > 0).then(|| ui::divider(k).mt(4.)))
+            .children(label.map(heading))
+            .child(list.rows(range, k));
     }
     if count == 0 {
         rows = rows.child(ui::caption(empty(s, menu), k).role("status").padding(8.));

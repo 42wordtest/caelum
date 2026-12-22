@@ -4,6 +4,7 @@ use std::fmt::Write;
 
 pub struct Snapshot {
     pub owner: SessionKey,
+    pub unbound: bool,
     pub messages: Vec<Item>,
     pub tools: Vec<Item>,
     pub commits: Vec<Item>,
@@ -69,6 +70,7 @@ impl Snapshot {
         tools.reverse();
         Some(Self {
             owner,
+            unbound: session.unbound,
             messages,
             tools,
             changes: vec![],
@@ -102,10 +104,15 @@ impl Snapshot {
 
     pub fn markdown(&self, app: &Workspace) -> Result<String, String> {
         let project = &self.owner.scope.project;
-        let mut document = format!("# Project handoff\n\n## Worktree\n{project}\n");
-        if let Some(branch) = &self.branch {
-            writeln!(document, "Branch: {branch}").unwrap();
-        }
+        let mut document = if self.unbound {
+            "# Chat handoff\n".to_owned()
+        } else {
+            let mut header = format!("# Project handoff\n\n## Worktree\n{project}\n");
+            if let Some(branch) = &self.branch {
+                writeln!(header, "Branch: {branch}").unwrap();
+            }
+            header
+        };
         let mut goals = Vec::new();
         let mut decisions = Vec::new();
         let mut questions = Vec::new();
@@ -152,32 +159,35 @@ impl Snapshot {
                 writeln!(document, "- {line}").unwrap();
             }
         }
-        document.push_str("\n## Relevant changes\n");
-        for commit in self.commits.iter().filter(|c| c.selected) {
-            writeln!(document, "- {}", commit.text).unwrap();
-        }
-        for item in self.changes.iter().filter(|c| c.selected) {
-            let path = &item.text;
-            let task = super::Task::Diff {
-                project: project.clone(),
-                path: path.clone(),
-            };
-            if app.services.busy(&task) || app.services.error(&task).is_some() {
-                return Err(format!("Could not load {path}. Reselect it to retry."));
+        if !self.unbound {
+            document.push_str("\n## Relevant changes\n");
+            for commit in self.commits.iter().filter(|c| c.selected) {
+                writeln!(document, "- {}", commit.text).unwrap();
             }
-            let checkout = app.services.checkouts.get(project);
-            let diff = checkout
-                .and_then(|c| c.diffs.get(path))
-                .filter(|d| &d.path == path)
-                .ok_or_else(|| format!("No diff available for {path}"))?;
-            writeln!(document, "\n### {path}").unwrap();
-            for (label, patch) in [
-                ("Staged", &diff.staged),
-                ("Unstaged", &diff.unstaged),
-                ("Untracked", &diff.untracked),
-            ] {
-                if !patch.is_empty() {
-                    writeln!(document, "{label}\n```diff\n{}\n```", excerpt(patch, 4096)).unwrap();
+            for item in self.changes.iter().filter(|c| c.selected) {
+                let path = &item.text;
+                let task = super::Task::Diff {
+                    project: project.clone(),
+                    path: path.clone(),
+                };
+                if app.services.busy(&task) || app.services.error(&task).is_some() {
+                    return Err(format!("Could not load {path}. Reselect it to retry."));
+                }
+                let checkout = app.services.checkouts.get(project);
+                let diff = checkout
+                    .and_then(|c| c.diffs.get(path))
+                    .filter(|d| &d.path == path)
+                    .ok_or_else(|| format!("No diff available for {path}"))?;
+                writeln!(document, "\n### {path}").unwrap();
+                for (label, patch) in [
+                    ("Staged", &diff.staged),
+                    ("Unstaged", &diff.unstaged),
+                    ("Untracked", &diff.untracked),
+                ] {
+                    if !patch.is_empty() {
+                        writeln!(document, "{label}\n```diff\n{}\n```", excerpt(patch, 4096))
+                            .unwrap();
+                    }
                 }
             }
         }
@@ -195,19 +205,45 @@ impl Workspace {
         destination: Scope,
         reviewed: &str,
     ) -> Option<usize> {
+        let source = self
+            .sessions
+            .iter()
+            .find(|s| !s.forgotten() && s.key().as_ref() == Some(owner))?;
+        let allowed_project = if source.unbound {
+            self.checkout_available(&destination.project)
+        } else {
+            destination.project == owner.scope.project
+        };
         if reviewed.trim().is_empty()
+            || !allowed_project
             || !self
-                .sessions
-                .iter()
-                .any(|s| !s.forgotten() && s.key().as_ref() == Some(owner))
-            || !self
-                .composer_scopes(&owner.scope.project)
+                .composer_scopes(&destination.project)
                 .contains(&destination)
             || !destination.provider_available()
         {
             return None;
         }
         let index = self.new_session(destination);
+        self.sessions[index].draft = reviewed.to_owned();
+        Some(index)
+    }
+
+    pub fn start_general_handoff(
+        &mut self,
+        owner: &SessionKey,
+        provider: super::Provider,
+        reviewed: &str,
+    ) -> Option<usize> {
+        if reviewed.trim().is_empty()
+            || !self
+                .sessions
+                .iter()
+                .any(|s| !s.forgotten() && s.unbound && s.key().as_ref() == Some(owner))
+            || !self.selectable_providers(None).contains(&provider)
+        {
+            return None;
+        }
+        let index = self.new_general_session(provider);
         self.sessions[index].draft = reviewed.to_owned();
         Some(index)
     }

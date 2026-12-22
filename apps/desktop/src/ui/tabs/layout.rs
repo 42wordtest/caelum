@@ -8,7 +8,7 @@ pub(super) const SCROLL: &str = "thread-tabs-bar-scroll";
 const NEW_TAB: f32 = 20.;
 const SWITCHER: f32 = 24.;
 const MIN_WIDTH: f32 = 100.;
-const BADGE: f32 = 34.;
+const SCOPED_MIN_WIDTH: f32 = 124.;
 pub(super) const TITLE_START: f32 = 10.;
 pub(super) const TITLE_END: f32 = 26.;
 // Rune leaves room for the badge, then a shared close/status slot and
@@ -97,15 +97,7 @@ pub(super) fn measure(
     let room = viewport.unwrap_or(f32::INFINITY) - count as f32 * GAP;
     let fit = |trailing: f32| {
         // Keep widths by position, not identity, until Rune releases its close lock.
-        if tabs.drag.width_lock.is_some()
-            && count <= tabs.locked_widths.len()
-            && labels
-                .iter()
-                .zip(&tabs.locked_widths)
-                .all(|(label, &width)| {
-                    (label.slot.header && label.slot.expanded) == (width == BADGE)
-                })
-        {
+        if tabs.drag.width_lock.is_some() && count <= tabs.locked_widths.len() {
             tabs.locked_widths[..count].to_vec()
         } else {
             widths(
@@ -118,15 +110,16 @@ pub(super) fn measure(
     let mut widths = fit(NEW_TAB);
     // Check fit before adding the switcher. Count the close/status slot even
     // on idle tabs so a background update cannot move the strip.
-    let crowded = tabs.open.len() > 1
-        && (widths.iter().sum::<f32>() + NEW_TAB > room + 0.5
-            || labels.iter().enumerate().any(|(i, label)| {
-                if label.slot.expanded {
-                    return !label.slot.header && label.text_width + chrome(label) > widths[i];
-                }
-                let fade = if selected == Some(i) { FADE } else { 0. };
-                label.text_width + chrome(label) + fade > widths[i]
-            }));
+    let crowded = tabs.open.len() > count
+        || (count > 1
+            && (widths.iter().sum::<f32>() + NEW_TAB > room + 0.5
+                || labels.iter().enumerate().any(|(i, label)| {
+                    if label.slot.scoped {
+                        return label.text_width + chrome(label) > widths[i];
+                    }
+                    let fade = if selected == Some(i) { FADE } else { 0. };
+                    label.text_width + chrome(label) + fade > widths[i]
+                })));
     let trailing = if crowded {
         NEW_TAB + GAP + SWITCHER
     } else {
@@ -136,7 +129,6 @@ pub(super) fn measure(
         widths = fit(trailing);
     }
     let overflow = TabOverflow::ShrinkThenScroll {
-        // Rune uses this for the whole lane's close controls, not the badge.
         min_width: MIN_WIDTH,
         max_width: widths.iter().sum::<f32>() / count.max(1) as f32,
         pinned_width: 36.,
@@ -152,7 +144,7 @@ pub(super) fn measure(
 }
 
 fn chrome(label: &Label) -> f32 {
-    if label.slot.expanded {
+    if label.slot.scoped {
         TITLE_START + TITLE_END
     } else {
         WITH_SLOT
@@ -173,24 +165,18 @@ fn widths(labels: &[Label], selected: Option<usize>, viewport: f32) -> Vec<f32> 
             }
         }
     }
-    let header = labels.iter().position(|l| l.slot.header && l.slot.expanded);
-    if let Some(first) = labels
-        .iter()
-        .position(|l| l.slot.expanded && !l.slot.header)
-    {
-        let members = first..first + labels[first].slot.len;
-        let longest = widths[members.clone()].iter().copied().fold(132., f32::max);
-        widths[members].fill(longest.min(200.));
-    }
-    if let Some(header) = header {
-        widths[header] = BADGE;
-        room -= BADGE;
+    if let Some(first) = labels.iter().position(|l| l.slot.scoped) {
+        let end = labels
+            .iter()
+            .rposition(|l| l.slot.scoped)
+            .map_or(first + 1, |last| last + 1);
+        let longest = widths[first..end].iter().copied().fold(140., f32::max);
+        widths[first..end].fill(longest.min(200.));
     }
     if let Some(i) = selected {
-        if labels[i].slot.expanded {
-            // Size the active title before reserving space for siblings. Extra
-            // tabs can scroll without progressively squeezing the selection.
-            let cap = (viewport * 0.5).clamp(152., 520.);
+        if labels[i].slot.scoped {
+            // Prioritize the active tab without crushing sibling titles.
+            let cap = (viewport * 0.42).clamp(160., 280.);
             let title = labels[i].text_width + chrome(&labels[i]);
             widths[i] = title.max(widths[i]).min(cap);
         } else {
@@ -200,13 +186,16 @@ fn widths(labels: &[Label], selected: Option<usize>, viewport: f32) -> Vec<f32> 
         room -= widths[i];
     }
     // Fit short labels first and share the remaining space among longer ones.
-    let mut rest: Vec<_> = (0..labels.len())
-        .filter(|i| Some(*i) != selected && Some(*i) != header)
-        .collect();
+    let mut rest: Vec<_> = (0..labels.len()).filter(|i| Some(*i) != selected).collect();
     rest.sort_unstable_by(|&a, &b| widths[a].total_cmp(&widths[b]));
     for (n, &i) in rest.iter().enumerate() {
         let share = room / (rest.len() - n) as f32;
-        widths[i] = widths[i].min(share).clamp(MIN_WIDTH, 224.);
+        let min = if labels[i].slot.scoped {
+            SCOPED_MIN_WIDTH
+        } else {
+            MIN_WIDTH
+        };
+        widths[i] = widths[i].min(share).clamp(min, 210.);
         room -= widths[i];
     }
     widths

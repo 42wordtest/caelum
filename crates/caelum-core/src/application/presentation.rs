@@ -317,8 +317,8 @@ pub(super) fn tool_label(entry: &Entry) -> &str {
         }
         EntryKind::Compaction => "Context compaction",
         _ => match entry.name.as_str() {
-            "commandExecution" | "shell" | "bash" | "exec_command" | "execute"
-            | "Background shell" => "Run",
+            "commandExecution" | "shell" | "bash" | "exec_command" | "Background shell" => "Run",
+            "execute" => "Code",
             "fileChange" | "apply_patch" | "edit" | "patch" | "write" => "Patch",
             "read" | "read_file" => "Read",
             "grep" | "glob" | "search" | "webSearch" | "websearch" => "Search",
@@ -398,7 +398,7 @@ impl Tool {
         } else {
             String::new()
         };
-        if matches!(name.as_str(), "Read" | "Run" | "Patch") {
+        if matches!(name.as_str(), "Read" | "Run" | "Code" | "Patch") {
             if name == "Read" {
                 for (key, label) in [("offset", "From"), ("limit", "Limit")] {
                     if let Some(n) = input[key].as_u64() {
@@ -490,7 +490,7 @@ fn trim_tool_input(input: &mut Value, name: &str, patch: &str, summary: &str) {
                 }
                 !(matches!(key.as_str(), "command" | "cmd" | "code" | "description")
                     && value.as_str() == Some(summary)
-                    && (name == "Run" || summary.chars().count() <= 180))
+                    && (matches!(name, "Run" | "Code") || summary.chars().count() <= 180))
             });
             if fields.is_empty() {
                 *input = Value::Null;
@@ -507,7 +507,8 @@ fn trim_tool_input(input: &mut Value, name: &str, patch: &str, summary: &str) {
         }
         Value::String(value)
             if (name == "Patch" && !patch.is_empty())
-                || (value == summary && (name == "Run" || summary.chars().count() <= 180)) =>
+                || (value == summary
+                    && (matches!(name, "Run" | "Code") || summary.chars().count() <= 180)) =>
         {
             *input = Value::Null
         }

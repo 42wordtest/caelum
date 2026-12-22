@@ -437,14 +437,27 @@ impl Workspace {
 
     fn change_target(&mut self, index: usize, project: Option<&str>) -> Result<(), &'static str> {
         let s = &self.sessions[index];
-        if project.is_some_and(|p| !self.checkout_available(p))
-            || !self.can_switch_backend(index)
-            || (s.native_handoff.is_some() && !s.composer_draft())
+        let draft = s.composer_draft();
+        if project.is_some_and(|p| !self.checkout_available(p)) {
+            return Err(if draft {
+                "This worktree isn’t available right now."
+            } else {
+                "This session can’t switch machines right now."
+            });
+        }
+        if !self.can_switch_backend(index)
+            || (s.native_handoff.is_some() && !draft)
             || s.vm_link.is_some()
             || s.failed_prompt.is_some()
             || s.loading_pastes().next().is_some()
         {
-            return Err("This session can’t switch machines right now.");
+            return Err(if !draft {
+                "This session can’t switch machines right now."
+            } else if s.projects.as_ref().is_some_and(|p| !p.is_empty()) {
+                "Remove extra projects before switching worktrees."
+            } else {
+                "This draft can’t switch worktrees right now."
+            });
         }
         let change_provider = !self
             .selectable_providers(project)

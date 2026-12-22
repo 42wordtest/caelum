@@ -192,7 +192,8 @@ fn home_keeps_native_selection_undo_and_both_drafts_across_navigation() {
 fn adding_projects_from_home_keeps_the_unsent_prompt_and_attachments() {
     let mut rt = design_runtime("home-draft", (800., 620.));
     let text = live(&rt.state).home.editor.text.clone();
-    click(&mut rt, "composer-projects");
+    click(&mut rt, "composer-add");
+    click(&mut rt, "composer-add-projects");
     let l = live(&rt.state);
     let index = l.app.selected.unwrap();
     assert!(l.app.sessions[index].composer_draft());
