@@ -195,17 +195,24 @@ pub(super) fn diff_view(s: &Workspace, k: &Kit, review: bool) -> El {
                 if content.is_empty() {
                     return col();
                 }
+                let key = format!("patch-context-{path}");
+                let feedback = key.clone();
+                let copied = s.copy_feedback.is_active(&key, s.clock);
                 crate::context::file(
-                    Button::new(if selected.is_some() {
+                    Button::new(if copied {
+                        "Copied"
+                    } else if selected.is_some() {
                         "Copy selection"
                     } else {
                         "Copy patch"
                     })
                     .variant(ButtonVariant::GhostMuted)
-                    .on_press_tx(move |_: &mut Workspace, tx| tx.copy(copy.clone()))
+                    .on_press_tx(move |s: &mut Workspace, tx| {
+                        crate::copy_feedback::text(s, tx, feedback.clone(), copy.clone());
+                    })
                     .build(&action_kit)
                     .self_center()
-                    .key(format!("patch-context-{path}")),
+                    .key(key.clone()),
                     project.clone(),
                     path.clone(),
                     content,
@@ -215,7 +222,7 @@ pub(super) fn diff_view(s: &Workspace, k: &Kit, review: bool) -> El {
                             s.start.line.max(s.end.line) as usize,
                         )
                     }),
-                    format!("patch-context-{path}"),
+                    key,
                 )
             })
             .annotation(move |s, annotation| {
@@ -506,13 +513,14 @@ fn repository(s: &Workspace, k: &Kit, project: &str, multi: bool, writable: bool
                 }),
             );
         }
-        let height = (git.changes.len() as f32 * 28.0).clamp(28.0, 160.0);
-        content = content.child(if multi {
-            files
-        } else {
-            scroll(files).min_h(height).max_h(height)
-        });
-        if git.changes.is_empty() && !multi {
+        if !git.changes.is_empty() {
+            let height = (git.changes.len() as f32 * 30.0 - 2.0).clamp(28.0, 160.0);
+            content = content.child(if multi {
+                files
+            } else {
+                scroll(files).min_h(height).max_h(height)
+            });
+        } else if !multi {
             content = content.child(ui::empty(
                 "Working tree clean",
                 "Changes appear here as you and your agents edit.",

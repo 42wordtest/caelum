@@ -753,10 +753,10 @@ fn checkout_error(s: &Workspace) -> Option<&str> {
 pub fn view(s: &Workspace, k: &Kit, layers: &mut Vec<El>) -> El {
     let mut surface = col().w_full().grow(1.0).min_h(0.0).gap(10.0).padding(16.0);
     if let Some(error) = live(s).app.persistence_error() {
-        surface = surface.child(label(error, k));
+        surface = surface.child(label(error, k).color(k.c.danger.fg).role("alert"));
     }
     if let Some(error) = checkout_error(s) {
-        surface = surface.child(label(error, k));
+        surface = surface.child(label(error, k).color(k.c.danger.fg).role("alert"));
     }
     surface.child(review(s, k, layers))
 }

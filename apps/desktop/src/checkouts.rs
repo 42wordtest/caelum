@@ -516,6 +516,14 @@ pub(crate) fn section(
     });
     let idle_days = app.worktree_idle_days();
     let eligible = lifecycle::eligible_count(app.worktree_lifecycle(project));
+    let pruning = app.services.busy(&Task::PruneMerged {
+        project: project.into(),
+        managed: Default::default(),
+        targets: Vec::new(),
+        automatic: false,
+        generation: 0,
+        guard: None,
+    });
     let preview_open = live(s)
         .checkouts
         .prune
@@ -590,9 +598,13 @@ pub(crate) fn section(
                     .key(key("manager-refresh-worktrees")),
             )
             .child(
-                ui::Button::new("Prune merged")
+                ui::Button::new(if pruning {
+                    "Pruning…"
+                } else {
+                    "Prune merged"
+                })
                 .variant(ButtonVariant::GhostMuted)
-                .disabled(eligible == 0 || preview_open)
+                .disabled(eligible == 0 || preview_open || pruning)
                 .on_press({
                     let project = project.to_owned();
                     move |s: &mut Workspace| {

@@ -303,8 +303,11 @@ fn review_actions(
     let project = project.to_owned();
     let url = url.to_owned();
     let compact = compact();
+    let clear_project = project.clone();
+    let clear_url = url.clone();
     row()
         .w_full()
+        .flex_wrap()
         .gap(8.0)
         .padding(12.0)
         .radius(10.0)
@@ -320,8 +323,28 @@ fn review_actions(
                         .truncate()
                         .help_when_truncated(destination),
                 )
-                .children(blocker.map(|reason| ui::caption(reason, k).truncate())),
+                .children(blocker.map(|reason| {
+                    ui::caption(reason, k)
+                        .truncate()
+                        .help_when_truncated(reason)
+                })),
         )
+        .children((!review.selected_comments.is_empty()).then(|| {
+            Button::new("Clear")
+                .variant(ButtonVariant::GhostMuted)
+                .on_press(move |s: &mut Workspace| {
+                    if let Some(review) = live_mut(s)
+                        .app
+                        .services
+                        .reviews
+                        .get_mut(&(clear_project.clone(), clear_url.clone()))
+                    {
+                        review.selected_comments.clear();
+                    }
+                })
+                .build(k)
+                .key("clear-selected-comments")
+        }))
         .child(
             Button::new(if compact {
                 format!(
