@@ -51,7 +51,7 @@ impl State {
 
 pub fn active_project(s: &Workspace) -> Option<String> {
     let l = live(s);
-    if l.panels.screen == Screen::Remote {
+    if l.managed_thread() {
         return None;
     }
     crate::split::composer_target(l)

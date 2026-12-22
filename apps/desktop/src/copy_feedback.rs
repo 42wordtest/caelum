@@ -46,6 +46,16 @@ impl Feedback {
 }
 
 /// A copy control that briefly becomes a check mark after a successful copy.
+pub(crate) fn response(s: &Workspace, k: &Kit, key: String, body: String) -> El {
+    let feedback_key = key.clone();
+    button(s, &key, "Copy response")
+        .on_press(move |s: &mut Workspace, tx: &mut Tx| {
+            text(s, tx, feedback_key.clone(), body.clone());
+        })
+        .build(k)
+        .key(key)
+}
+
 pub(crate) fn button(s: &Workspace, key: &str, label: &str) -> IconButton {
     button_with_icon(s, key, label, &glyphs::COPY)
 }

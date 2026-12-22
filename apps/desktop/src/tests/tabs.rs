@@ -857,7 +857,7 @@ fn native_wait_keeps_the_displayed_provider_through_restore() {
     click(&mut rt, "thread-tabs-new");
     assert_eq!(
         live(&rt.state).panels.screen,
-        crate::panels::Screen::Remote,
+        crate::panels::Screen::Conversation,
         "an unready native open waits on the same remote thread"
     );
 

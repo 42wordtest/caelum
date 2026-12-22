@@ -77,6 +77,8 @@ pub struct Thread {
     stop_deadline: Option<std::time::Instant>,
     pub lines: Vec<Line>,
     pub draft: String,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub attachments: Vec<crate::application::Attachment>,
 }
 
 impl Default for Thread {
@@ -92,6 +94,7 @@ impl Default for Thread {
             stop_deadline: None,
             lines: Vec::new(),
             draft: String::new(),
+            attachments: Vec::new(),
         }
     }
 }
@@ -191,6 +194,8 @@ pub enum ToolState {
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Line {
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub attachments: Vec<crate::application::Attachment>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub key: Option<String>,
     /// A checkout-relative file or executable name, never the command arguments or result body.
@@ -212,6 +217,7 @@ impl Line {
     pub fn new(speaker: Speaker, text: impl Into<String>) -> Self {
         Self {
             key: None,
+            attachments: Vec::new(),
             tool_detail: None,
             tool_source: None,
             started_at: None,
@@ -265,7 +271,11 @@ impl Thread {
     }
 
     pub fn is_blank(&self) -> bool {
-        self.is_unsent() && self.model.is_none() && self.effort.is_none() && self.draft.is_empty()
+        self.is_unsent()
+            && self.model.is_none()
+            && self.effort.is_none()
+            && self.draft.is_empty()
+            && self.attachments.is_empty()
     }
 
     /// A handoff replaces the checkout's initial empty editor without parking a phantom row.

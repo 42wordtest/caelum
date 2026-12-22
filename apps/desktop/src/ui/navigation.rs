@@ -103,7 +103,7 @@ fn provider_status(
 ) -> (Provider, Option<Scope>, &'static str, Color) {
     let (project, provider) = match l.panels.screen {
         Screen::Home => (l.app.home.draft.project.clone(), l.app.home_provider()),
-        Screen::Remote => {
+        Screen::Conversation if l.managed_thread() => {
             let project = l
                 .app
                 .remote
@@ -207,7 +207,7 @@ fn paired_key(_: &mut Workspace, ev: &KeyEvent, tx: &mut Tx) -> bool {
 
 pub(crate) fn sidebar(l: &crate::live::Live, k: &Kit) -> El {
     let chats = l.showing_chats();
-    let conversation = matches!(l.panels.screen, Screen::Conversation | Screen::Remote)
+    let conversation = l.panels.screen == Screen::Conversation
         && !crate::overview::active(l)
         && !l.review_visible();
     let (chat_requests, project_requests) = l.app.waiting_by_section();

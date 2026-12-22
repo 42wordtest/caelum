@@ -301,11 +301,8 @@ impl State {
 }
 
 fn activate(s: &mut Workspace, tab: &Open) {
-    let target = tab.target(&live(s).app);
-    match target {
-        Some(FeedSession::Local(index)) => crate::live::select_session(s, index),
-        Some(FeedSession::Vm(link)) => crate::remote::open_session_row(s, &link),
-        None => {}
+    if let Some(target) = tab.target(&live(s).app) {
+        crate::live::select_feed(s, &target);
     }
 }
 

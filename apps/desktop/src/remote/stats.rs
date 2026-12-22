@@ -92,7 +92,7 @@ pub(super) fn sync(l: &mut Live, tx: &mut Tx, now: Instant) {
         None
     } else if inspected.is_some() {
         inspected
-    } else if l.panels.screen == Screen::Remote && l.panels.overlay().is_none() {
+    } else if l.managed_thread() && l.panels.overlay().is_none() {
         l.app.remote.saved.selected.as_deref()
     } else if l.panels.screen == Screen::Conversation && l.panels.overlay().is_none() {
         super::native::selected(l)
@@ -442,7 +442,7 @@ pub(super) fn details(s: &Workspace, k: &Kit, id: &str, c: &Checkout) -> El {
                 .key("remote-pin-stats"),
             )
             .child(rune::el().grow(1.0))
-            .children((live(s).panels.screen == Screen::Remote).then(|| {
+            .children(live(s).managed_thread().then(|| {
                 ui::Button::new("Changes")
                     .variant(ButtonVariant::GhostMuted)
                     .on_press(|s: &mut Workspace| {

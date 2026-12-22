@@ -251,7 +251,7 @@ impl Connections {
         }
         if !self.lanes.contains_key(id)
             && app.can_open_vm_session(checkout)
-            && super::unavailable(app, checkout).is_none()
+            && app.checkout_blocker(checkout).is_none()
             && let Some(wake) = wake
         {
             self.ensure(app, id, wake);
@@ -333,7 +333,7 @@ impl Connections {
         let mut batch = std::mem::take(&mut self.retired);
         self.lanes.retain(|id, lane| {
             if let Some(reason) = lane.stale(app).or_else(|| {
-                super::unavailable(app, id.split('/').next().unwrap_or_default())
+                app.checkout_blocker(id.split('/').next().unwrap_or_default())
                     .map(|block| block.reason())
             }) {
                 lane.retire(id, reason, &mut batch);

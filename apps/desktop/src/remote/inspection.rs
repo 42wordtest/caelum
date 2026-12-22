@@ -50,8 +50,7 @@ pub(super) fn owner(l: &Live) -> Option<&str> {
         Inspection::Remote {
             checkout: id,
             machine,
-        } if (l.panels.screen == Screen::Remote
-            && l.app.remote.saved.selected.as_ref() == Some(id))
+        } if (l.managed_thread() && l.app.remote.saved.selected.as_ref() == Some(id))
             || crate::checkouts::focused_project(l)
                 .and_then(caelum_core::remote::native::checkout_id)
                 == Some(id) =>

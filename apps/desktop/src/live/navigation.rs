@@ -1,12 +1,42 @@
 use super::Live;
 use crate::panels::Screen;
 use crate::split::ActivePane;
-use caelum_core::application::{Provider, Scope};
+use caelum_core::application::{FeedSession, Provider, Scope};
+
+pub(crate) fn select_feed(s: &mut crate::Workspace, entry: &FeedSession) {
+    match entry {
+        FeedSession::Local(index) => super::select_session(s, *index),
+        FeedSession::Vm(link) => {
+            crate::remote::open_session_row(s, link);
+            s.finish_sidebar_navigation();
+        }
+    }
+}
 
 impl Live {
+    pub(crate) fn focused_session(&self) -> Option<FeedSession> {
+        crate::split::composer_target(self)
+            .map(FeedSession::Local)
+            .or_else(|| {
+                (self.panels.screen == Screen::Conversation)
+                    .then(|| self.app.selected_feed_session())
+                    .flatten()
+            })
+    }
+
+    pub(crate) fn managed_thread(&self) -> bool {
+        self.managed_primary() && crate::split::composer_target(self).is_none()
+    }
+
+    pub(crate) fn managed_primary(&self) -> bool {
+        self.panels.screen == Screen::Conversation
+            && self.app.selected.is_none()
+            && self.app.remote.saved.selected.is_some()
+    }
+
     pub(crate) fn sync_tabs(&mut self) {
         let active = self.app.selected_tab();
-        let allow = matches!(self.panels.screen, Screen::Conversation | Screen::Remote);
+        let allow = self.panels.screen == Screen::Conversation;
         self.tabs.sync(&mut self.app, active.as_ref(), allow);
         self.panels
             .history

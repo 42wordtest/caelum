@@ -23,7 +23,7 @@ pub(crate) fn heading(s: &Workspace, k: &Kit) -> El {
         .live
         .as_ref()
         .and_then(|l| match l.panels.screen {
-            Screen::Remote => l
+            Screen::Conversation if l.managed_primary() => l
                 .app
                 .remote
                 .saved
