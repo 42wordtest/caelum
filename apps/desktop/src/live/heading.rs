@@ -23,7 +23,7 @@ pub(crate) fn heading(s: &Workspace, k: &Kit) -> El {
         .live
         .as_ref()
         .and_then(|l| match l.panels.screen {
-            Screen::Remote => l
+            Screen::Conversation if l.managed_primary() => l
                 .app
                 .remote
                 .saved
@@ -199,7 +199,7 @@ pub(crate) fn session_badges(s: &Workspace, k: &Kit, index: usize, split: bool) 
             .focus_ring(1.5, 0.0, k.c.border_focus)
             .on_press(crate::composer::chrome::open_permissions)
     });
-    let attach_btn = (!split && session.unbound).then(|| {
+    let attach_btn = (!split && session.unbound && !session.composer_draft()).then(|| {
         let enabled = l.app.can_attach_to_project(index);
         crate::quiet_button(&ui::FOLDER, "Attach to project")
             .disabled(!enabled)

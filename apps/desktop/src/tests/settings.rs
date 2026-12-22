@@ -65,7 +65,7 @@ fn settings_provider_refresh_retries_the_selected_local_or_remote_scope() {
             rt.update(|s, _| crate::remote::scene(s, scene));
             advance(&mut rt, 0.2);
             let l = crate::live::live(&rt.state);
-            assert_eq!(l.panels.screen, crate::panels::Screen::Remote);
+            assert!(l.managed_thread());
             assert!(l.app.active_project.is_none());
         }
         choose_workspace_action(&mut rt, "Settings…");
@@ -160,26 +160,46 @@ fn vercel_theme_is_keyboard_selectable_and_retains_mode_and_accent_on_restore() 
         assert_eq!(restored.preferences.theme_family, "vercel");
         assert_eq!(restored.preferences.accent_color, "teal");
     }
-    let luminance = |c: rune::Color| {
-        let linear = |v: f32| {
-            if v <= 0.04045 {
-                v / 12.92
-            } else {
-                ((v + 0.055) / 1.055).powf(2.4)
-            }
-        };
-        0.2126 * linear(c.r) + 0.7152 * linear(c.g) + 0.0722 * linear(c.b)
+    // rune::Color channels are already linear RGB.
+    let luminance = |c: rune::Color| 0.2126 * c.r + 0.7152 * c.g + 0.0722 * c.b;
+    let ratio = |a: rune::Color, b: rune::Color| {
+        let (la, lb) = (luminance(a), luminance(b));
+        (la.max(lb) + 0.05) / (la.min(lb) + 0.05)
     };
     for dark in [false, true] {
-        for family in ["caelum", "vercel"] {
+        for (family, _) in crate::theme::FAMILIES {
+            let k = crate::theme::appearance(dark, family, "theme");
+            assert!(
+                ratio(k.c.text_base, k.c.bg_base) >= 7.0,
+                "unreadable {family} text: {dark}"
+            );
+            assert!(
+                ratio(k.c.text_muted, k.c.bg_base) >= 4.5,
+                "unreadable {family} muted text: {dark}"
+            );
+            assert!(
+                ratio(k.c.text_faint, k.c.bg_base) >= 3.5,
+                "unreadable {family} faint text: {dark}"
+            );
+            assert!(
+                ratio(k.c.success.fg, k.c.bg_base) >= 4.5
+                    && ratio(k.c.danger.fg, k.c.bg_base) >= 4.5
+                    && ratio(k.c.warning.fg, k.c.bg_base) >= 4.5,
+                "unreadable {family} semantic text: {dark}"
+            );
+            assert!(
+                ratio(k.c.border_weak, k.c.layer_02) >= 1.09,
+                "invisible {family} divider on layer_02: {dark}"
+            );
             for accent in crate::theme::ACCENTS {
                 let k = crate::theme::appearance(dark, family, accent);
-                let foreground = luminance(k.c.submit_fg);
-                let background = luminance(k.c.bg_icon_button_contrast);
                 assert!(
-                    (foreground.max(background) + 0.05) / (foreground.min(background) + 0.05)
-                        >= 4.5,
+                    ratio(k.c.submit_fg, k.c.bg_icon_button_contrast) >= 4.5,
                     "unreadable {family} submit control: {dark}, {accent}"
+                );
+                assert!(
+                    ratio(k.c.text_contrast, k.c.bg_contrast) >= 4.5,
+                    "unreadable {family} contrast control: {dark}, {accent}"
                 );
             }
         }

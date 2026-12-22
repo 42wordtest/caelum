@@ -6,14 +6,15 @@ use crate::{
 };
 use caelum_core::{application::Provider, remote::VmProvider};
 use rune::El;
-use rune_kit::{ButtonVariant, Kit};
+use rune_kit::Kit;
 
 pub(super) fn button(id: &str, k: &Kit) -> El {
     let id = id.to_owned();
-    ui::Button::new("Conversations")
-        .variant(ButtonVariant::GhostMuted)
-        .on_press_tx(move |s, tx| crate::commands::sessions::open_machine(s, id.clone(), tx))
+    crate::quiet_button(&ui::CLOCK, "Conversations")
         .build(k)
+        .on_press(move |s: &mut Workspace, tx: &mut rune::Tx| {
+            crate::commands::sessions::open_machine(s, id.clone(), tx)
+        })
         .key("vm-threads")
 }
 
@@ -24,7 +25,7 @@ pub(crate) fn start(s: &mut Workspace, id: &str) {
     }
     let current_vm = match l.panels.screen {
         Screen::Home => None,
-        Screen::Remote => l.app.remote.saved.selected.as_deref(),
+        Screen::Conversation if l.managed_thread() => l.app.remote.saved.selected.as_deref(),
         _ => super::native::selected(l),
     };
     if crate::palette::destinations::shown(l)
@@ -68,7 +69,7 @@ pub(crate) fn start_displayed(s: &mut Workspace, id: &str) {
         _ => NewThread::Picker,
     };
     match action {
-        NewThread::KeepDraft => super::conversation::focus(live_mut(s)),
+        NewThread::KeepDraft => live_mut(s).focus(),
         NewThread::Native(provider) => super::checkout::session_for(
             s,
             id,

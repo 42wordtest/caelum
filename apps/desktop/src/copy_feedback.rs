@@ -46,6 +46,16 @@ impl Feedback {
 }
 
 /// A copy control that briefly becomes a check mark after a successful copy.
+pub(crate) fn response(s: &Workspace, k: &Kit, key: String, body: String) -> El {
+    let feedback_key = key.clone();
+    button(s, &key, "Copy response")
+        .on_press(move |s: &mut Workspace, tx: &mut Tx| {
+            text(s, tx, feedback_key.clone(), body.clone());
+        })
+        .build(k)
+        .key(key)
+}
+
 pub(crate) fn button(s: &Workspace, key: &str, label: &str) -> IconButton {
     button_with_icon(s, key, label, &glyphs::COPY)
 }
@@ -124,6 +134,30 @@ impl CodeCopy {
                         s.copy_feedback.mark(key, tx, result.is_err());
                     }
                 });
+            })
+            .build(k)
+            .key(key)
+            .size(24., 24.)
+    }
+
+    pub(crate) fn image_button(
+        &self,
+        k: &Kit,
+        index: usize,
+        picture: rune::Image,
+        label: &str,
+    ) -> El {
+        let key = format!("copy-code-{:x}-image-{index}", self.owner);
+        let button = match self.status.as_ref().filter(|(active, _)| active == &key) {
+            Some((_, true)) => crate::quiet_button(&glyphs::WARNING, "Copy failed")
+                .help("Could not copy image to the clipboard. Click to retry."),
+            Some((_, false)) => crate::quiet_button(&glyphs::CHECK, "Copied"),
+            None => crate::quiet_button(&glyphs::FILE_IMAGE, label).help("Copy image to clipboard"),
+        };
+        let feedback = key.clone();
+        button
+            .on_press(move |_: &mut Workspace, tx: &mut Tx| {
+                image(tx, feedback.clone(), &picture);
             })
             .build(k)
             .key(key)

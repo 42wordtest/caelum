@@ -72,6 +72,10 @@ fn heading(value: &str, k: &Kit) -> El {
         .wrap_anywhere()
 }
 
+fn subheading(value: &str, k: &Kit) -> El {
+    text(value).font(k.ty.small_medium).color(k.c.text_muted)
+}
+
 fn detail(value: impl Into<String>, k: &Kit) -> El {
     ui::caption(value, k).wrap_anywhere()
 }
@@ -88,7 +92,33 @@ pub(super) fn view(s: &Workspace, k: &Kit) -> Option<El> {
         Target::PullRequest { project, url } => ("Pull request", review(l, project, url, k)?),
         Target::Worktree { project, .. } => ("Worktree", worktree(l, project, k)?),
     };
+    let unread_index = match target {
+        Target::Session(FeedSession::Local(index))
+            if l.app.sessions.get(*index).is_some_and(|s| s.unread) =>
+        {
+            Some(*index)
+        }
+        _ => None,
+    };
     let target = target.clone();
+    let mark_read = unread_index.map(|index| {
+        ui::inline_action(
+            text("Mark read")
+                .font(k.ty.small_medium)
+                .color(k.c.text_muted)
+                .group_color(k.c.text_base)
+                .px(8.)
+                .py(5.),
+            k,
+        )
+        .key("overview-preview-mark-read")
+        .label("Mark session read")
+        .on_press(move |s: &mut Workspace| {
+            if let Some(session) = crate::live::live_mut(s).app.sessions.get_mut(index) {
+                session.unread = false;
+            }
+        })
+    });
     let open = ui::inline_action(
         text("Open")
             .font(k.ty.small_medium)
@@ -100,6 +130,10 @@ pub(super) fn view(s: &Workspace, k: &Kit) -> Option<El> {
     .key("overview-preview-open")
     .label(format!("Open {}", label.to_lowercase()))
     .on_press(move |s: &mut Workspace, tx: &mut rune::Tx| target.clone().open(s, false, tx));
+    let dismiss = crate::quiet_button(&rune_kit::glyphs::CLOSE, "Close preview")
+        .on_press(|s: &mut Workspace| crate::live::live_mut(s).overview.cursor = None)
+        .build(k)
+        .key("overview-preview-close");
     Some(
         col()
             .key("overview-preview")
@@ -109,8 +143,11 @@ pub(super) fn view(s: &Workspace, k: &Kit) -> Option<El> {
                 row()
                     .w_full()
                     .center_y()
+                    .gap(2.)
                     .child(ui::caption(label, k).grow(1.))
-                    .child(open),
+                    .children(mark_read)
+                    .child(open)
+                    .child(dismiss),
             )
             .child(ui::divider(k))
             .child(body),
@@ -219,9 +256,11 @@ fn review(l: &Live, project: &str, url: &str, k: &Kit) -> Option<El> {
         ));
     if let Some(d) = details {
         if !d.body.trim().is_empty() {
-            body = body.child(
-                detail(d.body.trim().chars().take(1200).collect::<String>(), k).max_lines(12),
-            );
+            let clean: String = ui::markdown::plain_text(d.body.trim(), None)
+                .chars()
+                .take(1200)
+                .collect();
+            body = body.child(detail(clean, k).max_lines(12));
         }
         body = body.child(detail(
             format!(
@@ -250,18 +289,60 @@ fn review(l: &Live, project: &str, url: &str, k: &Kit) -> Option<El> {
         .or_else(|| pr.summary.as_ref()?.status_check_rollup.as_deref())
         .filter(|c| !c.is_empty())
     {
-        body = body.child(ui::divider(k)).child(heading("Checks", k));
-        for check in checks {
-            let check = Check::new(check, l.feed.displayed_at());
-            body = body.child(detail(format!("{} · {}", check.name, check.label), k));
+        body = body.child(ui::divider(k)).child(subheading("Checks", k));
+        let mut passed = 0usize;
+        for raw in checks {
+            use caelum_core::application::presentation::Outcome;
+            let check = Check::new(raw, l.feed.displayed_at());
+            let tone = match check.outcome {
+                Outcome::Failure => k.c.danger.fg,
+                Outcome::Running => k.c.warning.fg,
+                Outcome::Success => {
+                    if checks.len() >= 3 {
+                        passed += 1;
+                        continue;
+                    }
+                    k.c.success.fg
+                }
+                _ => k.c.text_muted,
+            };
+            body = body.child(
+                row()
+                    .w_full()
+                    .center_y()
+                    .gap(6.)
+                    .child(ui::status_dot(tone).a11y_hidden())
+                    .child(detail(format!("{} · {}", check.name, check.label), k).grow(1.)),
+            );
+        }
+        if passed > 0 {
+            body = body.child(
+                row()
+                    .w_full()
+                    .center_y()
+                    .gap(6.)
+                    .child(ui::status_dot(k.c.success.fg).a11y_hidden())
+                    .child(detail(
+                        if passed == 1 {
+                            "1 check passed".into()
+                        } else {
+                            format!("{passed} checks passed")
+                        },
+                        k,
+                    )),
+            );
         }
     }
     if let Some(r) = review.filter(|r| !r.files().is_empty()) {
+        let total = r.files().len();
         body = body
             .child(ui::divider(k))
-            .child(heading("Changed files", k));
+            .child(subheading("Changed files", k));
         for file in r.files().iter().take(12) {
-            body = body.child(detail(&file.path, k));
+            body = body.child(ui::metadata(&file.path, k).wrap_anywhere());
+        }
+        if total > 12 {
+            body = body.child(detail(format!("+{} more", total - 12), k));
         }
     }
     Some(body)

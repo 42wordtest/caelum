@@ -104,7 +104,12 @@ pub(super) fn providers(s: &Workspace, k: &Kit, layers: &mut Vec<El>) -> El {
         );
     }
     if remote {
-        heading = heading.fill(k.c.surface_base).sticky_top(0.);
+        let fill = if k.c.bg_base.a == 0.0 {
+            k.alpha(k.c.surface_weak, if k.dark { 0.92 } else { 0.94 })
+        } else {
+            k.c.surface_base
+        };
+        heading = heading.fill(fill).sticky_top(0.);
     }
     let mut body = col().w_full().child(heading.pb(16.));
     let mut tabs = ui::segmented_track().label("Provider settings");
@@ -371,7 +376,7 @@ fn field(title: &str, control: El, action: Option<El>, k: &Kit) -> El {
 }
 
 fn narrow_columns() -> bool {
-    rune::memo::window_layout("settings-page").is_some_and(|r| r[2] < 800.)
+    rune::memo::window_layout("settings-page").is_some_and(|r| r[2] <= 800.)
 }
 
 fn model_control(control: El) -> El {
@@ -469,7 +474,6 @@ fn subagents(
     let enabled = orchestrator.is_some();
     let target = scope.clone();
     let toggle = Switch::new(enabled)
-        .flat()
         .label("Orchestrator subagent")
         .hide_label()
         .on_toggle(move |s: &mut Workspace| {

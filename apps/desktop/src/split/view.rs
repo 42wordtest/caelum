@@ -59,7 +59,7 @@ fn pane_actions(s: &Workspace, k: &Kit, can_swap: bool) -> El {
                 .build(k)
                 .key("review-expand")
         }))
-        .children((conversation && can_swap).then(|| {
+        .children((conversation && can_swap && !l.managed_primary()).then(|| {
             quiet_button(&SWAP, "Swap split panes")
                 .on_press(swap)
                 .build(k)
@@ -201,60 +201,75 @@ pub fn toolbar_heading(
 pub fn composer_target_bar(s: &Workspace, k: &Kit) -> Option<El> {
     let l = s.live.as_ref()?;
     if l.panels.screen != crate::panels::Screen::Conversation
-        || !l.split.is_visible(l.window_width.get())
+        || !l.shows_split(l.window_width.get())
     {
         return None;
     }
     let Some(SecondaryPane::Session(sec)) = l.split.visible_secondary().cloned() else {
         return None;
     };
-    let prim = l.app.selected?;
-    if prim == sec || prim >= l.app.sessions.len() || sec >= l.app.sessions.len() {
+    let prim = l.app.selected;
+    if prim == Some(sec)
+        || prim.is_some_and(|i| i >= l.app.sessions.len())
+        || sec >= l.app.sessions.len()
+    {
         return None;
     }
     let active = l.split.active;
-    let title = |index: usize| ui::tabs::title_line(l.app.sessions[index].display_title());
-    let same_title = title(prim) == title(sec);
+    let primary_title =
+        ui::tabs::title_line(prim.map_or_else(|| s.title(), |i| l.app.sessions[i].display_title()));
+    let same_title = primary_title == ui::tabs::title_line(l.app.sessions[sec].display_title());
     let target = |key: String,
                   aria_prefix: &'static str,
-                  index: usize,
+                  index: Option<usize>,
                   selected: bool,
                   on_click: Box<dyn Fn(&mut Workspace)>| {
-        let session = &l.app.sessions[index];
-        let title = title(index);
+        let session = index.map(|i| &l.app.sessions[i]);
+        let title = session.map_or(primary_title, |session| {
+            ui::tabs::title_line(session.display_title())
+        });
         let position = match (l.split.orientation, index == prim) {
             (SplitOrientation::Vertical, true) => "Left",
             (SplitOrientation::Vertical, false) => "Right",
             (SplitOrientation::Horizontal, true) => "Top",
             (SplitOrientation::Horizontal, false) => "Bottom",
         };
-        let label = if same_title && (index == prim || index == sec) {
+        let label = if same_title && (index == prim || index == Some(sec)) {
             format!("{position} · {title}")
         } else {
             title.to_owned()
         };
-        let location = crate::checkouts::session_context(l, session);
+        let location = session.map_or_else(
+            || s.title().to_owned(),
+            |session| crate::checkouts::session_context(l, session),
+        );
+        let working = session.map_or_else(
+            || {
+                l.app
+                    .selected_feed_session()
+                    .is_some_and(|o| o.working(&l.app))
+            },
+            |session| session.working(),
+        );
         ui::inline_choice(&label, selected, k.ty.small, k)
             .h(24.0)
             .gap(6.0)
+            .min_w(0.0)
             .max_w(200.0)
             .shrink()
-            .children(
-                session
-                    .working()
-                    .then(|| ui::busy_icon(&ui::CLOCK, 11.0, k)),
-            )
+            .children(working.then(|| ui::busy_icon(&ui::CLOCK, 11.0, k)))
             .key(key)
             .label(format!("{aria_prefix}: {label}"))
             .description(&location)
-            .help(format!(
-                "{label}\n{location} · {}",
-                session.scope.provider.name()
+            .help(session.map_or_else(
+                || location.clone(),
+                |session| format!("{label}\n{location} · {}", session.scope.provider.name()),
             ))
             .on_press(move |s: &mut Workspace| on_click(s))
     };
 
     let mut track = ui::segmented_track()
+        .min_w(0.0)
         .shrink()
         .label("Send target")
         .child(target(
@@ -267,7 +282,7 @@ pub fn composer_target_bar(s: &Workspace, k: &Kit) -> Option<El> {
         .child(target(
             "split-target-secondary".into(),
             "Send to secondary pane",
-            sec,
+            Some(sec),
             active == ActivePane::Secondary,
             Box::new(|s| focus_pane(s, ActivePane::Secondary)),
         ));
@@ -292,7 +307,7 @@ pub fn composer_target_bar(s: &Workspace, k: &Kit) -> Option<El> {
             .child(target(
                 format!("split-target-offscreen-{idx}"),
                 "Rotate off-screen pane into view",
-                idx,
+                Some(idx),
                 false,
                 Box::new(move |s| bring_to_view(s, idx)),
             ));
@@ -318,11 +333,11 @@ pub fn composer_target_bar(s: &Workspace, k: &Kit) -> Option<El> {
             .child(track)
             .children((first.is_some() && inline.is_none()).then(|| switcher(s, k)))
             .child(rune::el().grow(1.0))
-            .child(
+            .children((l.window_width.get() >= 640.0).then(|| {
                 text(ui::shortcut(hint))
                     .font(k.ty.small)
-                    .color(k.c.text_muted),
-            ),
+                    .color(k.c.text_muted)
+            })),
     )
 }
 
@@ -658,16 +673,16 @@ fn secondary_pane(
         .w_full()
         .h_full()
         .min_h(0.0)
-        .opacity(if secondary_active || !dim_inactive {
-            1.0
-        } else {
-            0.72
-        })
         .on_press(|s: &mut Workspace| {
             if live(s).split.active != ActivePane::Secondary {
                 focus_pane(s, ActivePane::Secondary);
             }
         });
+    let content_opacity = if secondary_active || !dim_inactive {
+        1.0
+    } else {
+        0.72
+    };
     match orientation {
         SplitOrientation::Vertical => {
             pane = pane.child(rune::el().w_full().h(1.0).fill(pane_border).a11y_hidden());
@@ -694,5 +709,5 @@ fn secondary_pane(
                 .child(rune::el().w_full().h(1.0).fill(pane_border).a11y_hidden());
         }
     }
-    pane.child(content.grow(1.0).min_h(0.0))
+    pane.child(content.grow(1.0).min_h(0.0).opacity(content_opacity))
 }

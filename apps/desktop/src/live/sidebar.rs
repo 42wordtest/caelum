@@ -13,6 +13,7 @@ pub(super) use session::preview;
 
 use std::rc::Rc;
 
+use super::select_feed;
 use caelum_core::application::{FeedSession, Workspace as Application};
 use rune::{El, Key, KeyEvent, ScrollSpec, TextEdit, Tx, col, icon, row, text};
 use rune_kit::{Kit, ScrollBar, ScrollBarStyle, glyphs};
@@ -518,9 +519,7 @@ fn action_bar(s: &Workspace, k: &Kit, project: Option<&str>, feed: &Feed) -> El 
                     })
                     .children((!compact).then(|| {
                         if all {
-                            icon(&ui::navigation::OVERVIEW_ICON, 16.)
-                                .color(k.c.icon_muted)
-                                .a11y_hidden()
+                            icon(&ui::FOLDER, 14.).color(k.c.icon_muted).a11y_hidden()
                         } else {
                             l.feed.project_badge(&l.app, project, k)
                         }
@@ -657,10 +656,7 @@ fn search_key(s: &mut Workspace, ev: &KeyEvent, tx: &mut Tx) -> bool {
         return true;
     };
     if ev.key == Key::Enter {
-        match &rows[i] {
-            FeedSession::Local(i) => select(s, *i),
-            FeedSession::Vm(link) => crate::remote::open_session_row(s, link),
-        }
+        select_feed(s, &rows[i]);
         close_search(s, tx);
     } else {
         tx.scroll_center_in_instant("sidebar-scroll", row::key(&rows[i]));

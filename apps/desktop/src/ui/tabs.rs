@@ -297,11 +297,8 @@ impl State {
 }
 
 fn activate(s: &mut Workspace, tab: &Open) {
-    let target = tab.target(&live(s).app);
-    match target {
-        Some(FeedSession::Local(index)) => crate::live::select_session(s, index),
-        Some(FeedSession::Vm(link)) => crate::remote::open_session_row(s, &link),
-        None => {}
+    if let Some(target) = tab.target(&live(s).app) {
+        crate::live::select_feed(s, &target);
     }
 }
 
@@ -536,7 +533,7 @@ fn item<'a>(
             slot = crate::context::project_tab(slot, path, format!("t-{}", label.tab.id()));
         }
         if label.slot.scoped {
-            slot = slot.label(label.title);
+            slot = slot.hover_group().label(label.title);
             // Rune reserves a leading avatar even when empty. Let the label use
             // that space and keep the native close/status target at the end.
             if !editing {
@@ -558,6 +555,7 @@ fn item<'a>(
                                 } else {
                                     k.c.text_muted
                                 })
+                                .group_color(k.c.text_base)
                                 .truncate()
                                 .min_w(0.)
                                 .shrink()
@@ -592,7 +590,7 @@ pub(super) fn plus(k: &Kit) -> El {
         .label("New thread")
         .help("New thread in this worktree and provider")
         .on_press(new_thread)
-        .build(k)
+        .build(group_kit.as_ref().unwrap_or(k))
         .key("thread-tabs-new")
 }
 
@@ -621,6 +619,7 @@ fn threads(s: &Workspace, k: &Kit, viewport: Option<f32>) -> El {
     let labels = labels(l, selected, sizing.title, k);
     let slots: Vec<_> = labels.iter().map(|label| label.slot).collect();
     let scoped = slots.iter().any(|slot| slot.scoped);
+    let group_kit = (k.c.bg_deep.a < 1.0).then(|| groups::strip_kit(k));
     let selected = selected.and_then(|i| slots.iter().position(|slot| slot.represents(i)));
     let titled = sizing
         .title
@@ -734,7 +733,7 @@ fn threads(s: &Workspace, k: &Kit, viewport: Option<f32>) -> El {
                 l.schedule();
             },
         )
-        .build(k)
+        .build(group_kit.as_ref().unwrap_or(k))
         .children(preview::view(s, k));
     row()
         .w_full()

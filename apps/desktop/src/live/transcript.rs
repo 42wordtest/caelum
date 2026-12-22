@@ -4,7 +4,7 @@ use std::{
     ops::Range,
 };
 
-use caelum_core::application::EntryKind;
+use caelum_core::application::{EntryKind, FeedSession};
 use rune::{El, ScrollSpec, TextEdit, col, icon, row, text};
 use rune_kit::{ButtonVariant, Kit};
 
@@ -24,6 +24,9 @@ pub fn transcript(s: &Workspace, k: &Kit, reduced: bool, padding: f32, layers: &
         return crate::panels::view(s, k, layers);
     }
     let live = live(s);
+    if let Some(owner) = live.app.selected_feed_session() {
+        return render(s, k, owner, reduced, padding, false);
+    }
     let mut content = col()
         .w_full()
         .max_w(theme::READING_WIDTH)
@@ -42,22 +45,19 @@ pub fn transcript(s: &Workspace, k: &Kit, reduced: bool, padding: f32, layers: &
                 .selectable(true),
         );
     }
-    let Some(index) = live.app.selected else {
-        return content
-            .self_center()
-            .justify_center()
-            .child(ui::empty("No project open", "", k).py(0.))
-            .child(
-                Button::new("Open project")
-                    .variant(ButtonVariant::Contrast)
-                    .on_press_tx(open_project)
-                    .build(k)
-                    .self_center()
-                    .key("welcome-open"),
-            )
-            .grow(1.0);
-    };
-    transcript_for(s, k, index, reduced, padding, false)
+    content
+        .self_center()
+        .justify_center()
+        .child(ui::empty("No project open", "", k).py(0.))
+        .child(
+            Button::new("Open project")
+                .variant(ButtonVariant::Contrast)
+                .on_press_tx(open_project)
+                .build(k)
+                .self_center()
+                .key("welcome-open"),
+        )
+        .grow(1.0)
 }
 
 pub fn transcript_for(
@@ -67,6 +67,82 @@ pub fn transcript_for(
     reduced: bool,
     padding: f32,
     split: bool,
+) -> El {
+    render(s, k, FeedSession::Local(index), reduced, padding, split)
+}
+
+fn render(
+    s: &Workspace,
+    k: &Kit,
+    owner: FeedSession,
+    reduced: bool,
+    padding: f32,
+    split: bool,
+) -> El {
+    let l = live(s);
+    let working = owner.working(&l.app);
+    let (prefix, key, place) = match &owner {
+        FeedSession::Local(index) => (
+            if split { "split" } else { "live" },
+            index.to_string(),
+            l.reading.get(*index),
+        ),
+        FeedSession::Vm(link) => (
+            "remote",
+            link.thread.clone(),
+            l.remote.reading_place(&link.thread),
+        ),
+    };
+    let mut viewport = viewport(format!("{prefix}-transcript-{key}"), split);
+    if let Some(place) = place {
+        let position = place.position.clone();
+        let target = owner.clone();
+        viewport = viewport
+            .on_scroll_offset(move |p| position.set(p))
+            .on_far_from_bottom_if(160., None, move |s: &mut Workspace, far| {
+                let l = live_mut(s);
+                let place = match &target {
+                    FeedSession::Local(i) => l.reading.get_mut(*i),
+                    FeedSession::Vm(link) => l.remote.reading_place_mut(&link.thread),
+                };
+                place.is_some_and(|p| std::mem::replace(&mut p.far_from_bottom, far) != far)
+            });
+    }
+    let frame = place.and_then(|p| super::reading::ScrollFrame::new(owner.clone(), p.current()));
+    l.scroll_frames[usize::from(split)].replace(frame.clone());
+    if let Some(frame) = &frame {
+        viewport = viewport.drawn_rect_into(&frame.viewport);
+    }
+    let rows = match &owner {
+        FeedSession::Local(i) => session_rows(s, k, *i, reduced, padding, split, frame),
+        FeedSession::Vm(link) => crate::remote::thread_rows(s, k, link, padding, reduced, frame),
+    };
+    let mut body = viewport.child(rows);
+    if let FeedSession::Local(i) = &owner
+        && let Some(rail) = crate::panels::task_rail(s, k, *i, padding, split)
+    {
+        body = col().w_full().grow(1.).min_h(0.).child(rail).child(body);
+    }
+    super::reading::wrap_with_jump(
+        body,
+        l,
+        prefix,
+        owner,
+        place.is_some_and(|p| p.far_from_bottom),
+        working,
+        (transcript_clearance(l) + 12.).max(16.),
+        k,
+    )
+}
+
+fn session_rows(
+    s: &Workspace,
+    k: &Kit,
+    index: usize,
+    reduced: bool,
+    padding: f32,
+    split: bool,
+    frame: Option<std::rc::Rc<super::reading::ScrollFrame>>,
 ) -> El {
     let live = live(s);
     live.capture_density_anchor();
@@ -104,13 +180,128 @@ pub fn transcript_for(
     let count = visible.len();
     let keys = visible.clone();
     let rows = visible.clone();
-    let reading = live.reading[index].position.clone();
     let kit = k.clone();
-    let transcript_key = format!("{prefix}-transcript-{index}");
-    let far_from_bottom = live.reading[index].far_from_bottom;
     let working = session.working();
-    let container = col()
-        .key(transcript_key)
+    row_window(
+        format!("{prefix}-rows-{index}"),
+        version.finish(),
+        count + 2,
+        density.estimated_row_height,
+        move |s: &Workspace, row| {
+            if row == 0 {
+                return format!("{prefix}-header-{index}").into();
+            }
+            let session = &crate::live::live(s).app.sessions[index];
+            match keys.get(row - 1) {
+                Some(FoldedRow::FoldedWork { group, .. }) => {
+                    format!("{prefix}-fold-row-{index}-{}", group.key).into()
+                }
+                Some(FoldedRow::Entry(range) | FoldedRow::Step(range)) => {
+                    match session.conversation.entries.get(range.start) {
+                        Some(entry) => {
+                            format!("{prefix}-entry-{index}-{}", session.transcript_id(entry))
+                                .into()
+                        }
+                        None => format!("{prefix}-tail-{index}").into(),
+                    }
+                }
+                None => format!("{prefix}-tail-{index}").into(),
+            }
+        },
+        move |s: &Workspace, row| {
+            let item = row.checked_sub(1).and_then(|i| rows.get(i));
+            let entries = match item {
+                Some(FoldedRow::FoldedWork { group, .. }) => {
+                    let app = &crate::live::live(s).app;
+                    let session = &app.sessions[index];
+                    let running = group
+                        .counts
+                        .running
+                        .filter(|_| working)
+                        .and_then(|i| session.conversation.entries.get(i))
+                        .map(|entry| crate::activity::group::Running {
+                            label: caelum_core::application::presentation::running_step(
+                                entry,
+                                &app.checkout_directory(&session.scope.project),
+                            ),
+                            started_at: entry.started_at,
+                        });
+                    return group.view(
+                        &kit,
+                        padding,
+                        density,
+                        running,
+                        format!("{prefix}-{}", group.key),
+                        move |s, group| work_fold::toggle(s, index, group),
+                    );
+                }
+                Some(FoldedRow::Entry(range) | FoldedRow::Step(range)) => Some(range.clone()),
+                None => (row != 0).then_some(usize::MAX..usize::MAX),
+            };
+            let body = timeline_row(s, &kit, reduced, padding, prefix, index, density, entries);
+            let body = if matches!(item, Some(FoldedRow::Step(_))) {
+                crate::activity::group::nested(body, padding, density, &kit)
+            } else {
+                body
+            };
+            let session = &crate::live::live(s).app.sessions[index];
+            if let Some(frame) = &frame
+                && let Some(entry) =
+                    item.and_then(|row| session.conversation.entries.get(row.start()))
+            {
+                return frame.row(session.transcript_id(entry).into_owned(), body);
+            }
+            body
+        },
+    )
+    .on_visible_rows(move |s: &mut Workspace, range| {
+        let mut mounted = range
+            .filter_map(|row| visible.get(row.checked_sub(1)?))
+            .peekable();
+        let first = mounted.peek().map(|row| row.start());
+        // A disclosure locates the current prompt but has no media or patch of its own.
+        let positions: Vec<_> = mounted
+            .filter(|row| !matches!(row, FoldedRow::FoldedWork { .. }))
+            .map(FoldedRow::start)
+            .collect();
+        let l = s.live.as_mut().unwrap();
+        let entries = &l.app.sessions[index].conversation.entries;
+        let current = first
+            .and_then(|i| entries.get(..=i))
+            .and_then(|loaded| {
+                loaded.iter().rev().find(|e| {
+                    e.kind() == EntryKind::User
+                        && caelum_core::application::presentation::entry_visible(e)
+                })
+            })
+            .map(|e| l.app.sessions[index].transcript_id(e).into_owned());
+        let next: HashSet<_> = positions
+            .iter()
+            .filter_map(|i| {
+                entries
+                    .get(*i)
+                    .map(|e| (index, l.app.sessions[index].transcript_id(e).into_owned()))
+            })
+            .collect();
+        if split {
+            l.secondary_prompt = current.map(|id| (index, id));
+            l.secondary_visible_entries = next;
+        } else {
+            l.visible_entries = next;
+            l.current_prompt = current;
+        }
+
+        let requested = crate::media::request(s, index, &positions);
+        if requested {
+            s.live.as_mut().unwrap().schedule();
+        }
+        requested
+    })
+}
+
+fn viewport(key: String, split: bool) -> El {
+    col()
+        .key(key)
         .role("region")
         .label(if split {
             "Split conversation"
@@ -123,171 +314,87 @@ pub fn transcript_for(
         .items_center()
         .scroll(ScrollSpec { stick_bottom: true })
         .scroll_edge_fade(20.0)
-        .on_far_from_bottom_if(160.0, None, move |s, far| {
-            super::reading::set_far_from_bottom(s, index, far)
-        })
-        .on_scroll_offset(move |position| reading.set(position));
-    let frame = super::reading::ScrollFrame::new(index, live.reading_position(index));
-    live.scroll_frames[usize::from(split)].replace(frame.clone());
-    let container = if let Some(frame) = &frame {
-        container.drawn_rect_into(&frame.viewport)
-    } else {
-        container
-    };
-    let container = container.child(
-        col()
-            .key(format!("{prefix}-rows-{index}"))
-            .w_full()
-            .max_w(theme::READING_WIDTH)
-            .growth(rune::GrowthSpec::default())
-            .virtual_rows(
-                count + 2,
-                density.estimated_row_height,
-                move |s: &Workspace, row| {
-                    if row == 0 {
-                        return format!("{prefix}-header-{index}").into();
-                    }
-                    let session = &crate::live::live(s).app.sessions[index];
-                    match keys.get(row - 1) {
-                        Some(FoldedRow::FoldedWork { group, .. }) => {
-                            format!("{prefix}-fold-row-{index}-{}", group.key).into()
-                        }
-                        Some(FoldedRow::Entry(range) | FoldedRow::Step(range)) => {
-                            match session.conversation.entries.get(range.start) {
-                                Some(entry) => format!(
-                                    "{prefix}-entry-{index}-{}",
-                                    session.transcript_id(entry)
-                                )
-                                .into(),
-                                None => format!("{prefix}-tail-{index}").into(),
-                            }
-                        }
-                        None => format!("{prefix}-tail-{index}").into(),
-                    }
-                },
-                move |s: &Workspace, row| {
-                    let item = row.checked_sub(1).and_then(|i| rows.get(i));
-                    let entries = match item {
-                        Some(FoldedRow::FoldedWork { group, .. }) => {
-                            let app = &crate::live::live(s).app;
-                            let session = &app.sessions[index];
-                            let running = group
-                                .counts
-                                .running
-                                .filter(|_| working)
-                                .and_then(|i| session.conversation.entries.get(i))
-                                .map(|entry| crate::activity::group::Running {
-                                    label: caelum_core::application::presentation::running_step(
-                                        entry,
-                                        &app.checkout_directory(&session.scope.project),
-                                    ),
-                                    started_at: entry.started_at,
-                                });
-                            return group.view(
-                                &kit,
-                                padding,
-                                density,
-                                running,
-                                format!("{prefix}-{}", group.key),
-                                move |s, group| work_fold::toggle(s, index, group),
-                            );
-                        }
-                        Some(FoldedRow::Entry(range) | FoldedRow::Step(range)) => {
-                            Some(range.clone())
-                        }
-                        None => (row != 0).then_some(usize::MAX..usize::MAX),
-                    };
-                    let body =
-                        timeline_row(s, &kit, reduced, padding, prefix, index, density, entries);
-                    let body = if matches!(item, Some(FoldedRow::Step(_))) {
-                        crate::activity::group::nested(body, padding, density, &kit)
-                    } else {
-                        body
-                    };
-                    let session = &crate::live::live(s).app.sessions[index];
-                    if let Some(frame) = &frame
-                        && let Some(entry) =
-                            item.and_then(|row| session.conversation.entries.get(row.start()))
-                    {
-                        return frame.row(session.transcript_id(entry).into_owned(), body);
-                    }
-                    body
-                },
-            )
-            // Keep the half-screen buffer used for reading restoration, but
-            // use more of it before committing a new window during a scroll.
-            .virtual_overscan(0.5, 0.1)
-            // Measure the whole window before restoring a bookmark; filling
-            // it over later frames can move the anchor after restoration.
-            .virtual_fill(rune::VirtualFill::Eager)
-            .virtual_rows_version(version.finish())
-            .on_visible_rows(move |s: &mut Workspace, range| {
-                let mut mounted = range
-                    .filter_map(|row| visible.get(row.checked_sub(1)?))
-                    .peekable();
-                let first = mounted.peek().map(|row| row.start());
-                // A disclosure locates the current prompt but has no media or patch of its own.
-                let positions: Vec<_> = mounted
-                    .filter(|row| !matches!(row, FoldedRow::FoldedWork { .. }))
-                    .map(FoldedRow::start)
-                    .collect();
-                let l = s.live.as_mut().unwrap();
-                let entries = &l.app.sessions[index].conversation.entries;
-                let current = first
-                    .and_then(|i| entries.get(..=i))
-                    .and_then(|loaded| {
-                        loaded.iter().rev().find(|e| {
-                            e.kind() == EntryKind::User
-                                && caelum_core::application::presentation::entry_visible(e)
-                        })
-                    })
-                    .map(|e| l.app.sessions[index].transcript_id(e).into_owned());
-                let next: HashSet<_> = positions
-                    .iter()
-                    .filter_map(|i| {
-                        entries
-                            .get(*i)
-                            .map(|e| (index, l.app.sessions[index].transcript_id(e).into_owned()))
-                    })
-                    .collect();
-                if split {
-                    l.secondary_prompt = current.map(|id| (index, id));
-                    l.secondary_visible_entries = next;
-                } else {
-                    l.visible_entries = next;
-                    l.current_prompt = current;
-                }
-
-                let requested = crate::media::request(s, index, &positions);
-                if requested {
-                    s.live.as_mut().unwrap().schedule();
-                }
-                requested
-            }),
-    );
-    let body = if let Some(rail) = crate::panels::task_rail(s, k, index, padding, split) {
-        col()
-            .w_full()
-            .grow(1.0)
-            .min_h(0.0)
-            .child(rail)
-            .child(container)
-    } else {
-        container
-    };
-    super::reading::wrap_with_jump(
-        body,
-        live,
-        prefix,
-        caelum_core::application::FeedSession::Local(index),
-        far_from_bottom,
-        working,
-        (transcript_clearance(live) + 12.0).max(16.0),
-        k,
-    )
 }
 
-pub(super) fn transcript_clearance(l: &super::Live) -> f32 {
+pub(crate) struct Response<'a> {
+    pub key: String,
+    pub owner: &'a FeedSession,
+    pub message: &'a str,
+    pub provider: Option<&'a str>,
+    pub complete: bool,
+    pub streaming: bool,
+    pub reduced: bool,
+}
+
+impl Response<'_> {
+    pub(crate) fn render(
+        self,
+        s: &Workspace,
+        k: &Kit,
+        item: El,
+        markdown: impl FnOnce() -> rune_kit::Markdown,
+    ) -> El {
+        let style = theme::markdown(k);
+        let render = || {
+            crate::diagrams::linked(markdown(), self.owner.clone())
+                .selectable(true)
+                .streaming(self.streaming)
+                .reveal(if self.reduced { 0. } else { 0.12 })
+                .render(&style)
+        };
+        // Diagrams can change independently when a worker finishes.
+        let response = if self.complete && !crate::diagrams::may_contain(self.message) {
+            let version = (
+                self.owner,
+                self.message,
+                &style,
+                self.reduced,
+                s.copy_feedback.code_status(s.clock),
+            );
+            rune::memo(self.key, version, render)
+        } else {
+            render().key(self.key)
+        };
+        let label = if self.complete {
+            self.provider
+        } else {
+            Some("Responding…")
+        };
+        item.hover_group()
+            .children(label.map(|label| {
+                row()
+                    .w_full()
+                    .center_y()
+                    .gap(7.)
+                    .child(icon(&ui::MATRIX, 12.).color(k.c.icon_muted).a11y_hidden())
+                    .child(ui::caption(label, k))
+            }))
+            .child(response)
+    }
+}
+
+pub(crate) fn row_window(
+    key: String,
+    version: u64,
+    count: usize,
+    estimated_height: f32,
+    identity: impl for<'a> Fn(&'a Workspace, usize) -> std::borrow::Cow<'a, str> + 'static,
+    build: impl Fn(&Workspace, usize) -> El + 'static,
+) -> El {
+    col()
+        .key(key)
+        .w_full()
+        .max_w(theme::READING_WIDTH)
+        .growth(rune::GrowthSpec::default())
+        .virtual_rows(count, estimated_height, identity, build)
+        // Measure the whole window before restoring a bookmark. Filling the
+        // buffer over later frames can move the anchor after restoration.
+        .virtual_overscan(0.5, 0.1)
+        .virtual_fill(rune::VirtualFill::Eager)
+        .virtual_rows_version(version)
+}
+
+pub(crate) fn transcript_clearance(l: &super::Live) -> f32 {
     if crate::split::stacked_composer(l) {
         0.
     } else {

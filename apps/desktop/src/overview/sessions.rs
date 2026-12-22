@@ -90,7 +90,9 @@ impl Groups {
         self,
         state: &super::State,
     ) -> impl Iterator<Item = (Section, Vec<FeedSession>, bool)> {
-        let active = self.count(Section::Waiting) > 0 || self.count(Section::Running) > 0;
+        let active = self.count(Section::Waiting) > 0
+            || self.count(Section::Unread) > 0
+            || self.count(Section::Running) > 0;
         Section::ALL
             .into_iter()
             .zip(self.0)
@@ -144,6 +146,7 @@ pub(super) fn view(s: &Workspace, groups: Groups, width: f32, k: &Kit) -> El {
         }
     }
     if flat.is_empty() {
+        let shortcut_hint = ui::shortcut("Start a conversation from Home or press ⌘N.");
         let (title, detail) = if !l.overview.search.text.trim().is_empty() {
             ("No matching sessions", "")
         } else if let Some(section) = l.overview.filter {
@@ -161,10 +164,7 @@ pub(super) fn view(s: &Workspace, groups: Groups, width: f32, k: &Kit) -> El {
                 "Open a project to see sessions, pull requests, and worktrees here.",
             )
         } else {
-            (
-                "No sessions yet",
-                "Start a conversation from Home or press ⌘N.",
-            )
+            ("No sessions yet", shortcut_hint.as_ref())
         };
         return ui::empty(title, detail, k);
     }

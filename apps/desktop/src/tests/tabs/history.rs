@@ -312,7 +312,7 @@ fn titlebar_tabs_cross_native_conversation_and_pi_remote_history() {
             VmProvider::Pi,
             "{size:?}"
         );
-        assert_eq!(l.panels.screen, crate::panels::Screen::Remote, "{size:?}");
+        assert!(l.managed_thread(), "{size:?}");
         assert_eq!(
             l.app.selected_feed_session(),
             Some(FeedSession::Vm(caelum_core::remote::VmLink {
@@ -339,7 +339,7 @@ fn titlebar_tabs_cross_native_conversation_and_pi_remote_history() {
         click(&mut rt, &format!("t-vm-16-checkout-example-{boat}"));
         assert_eq!(
             live(&rt.state).panels.screen,
-            crate::panels::Screen::Remote,
+            crate::panels::Screen::Conversation,
             "{size:?}"
         );
         assert_eq!(live(&rt.state).app.selected, None, "{size:?}");
@@ -356,7 +356,7 @@ fn titlebar_tabs_cross_native_conversation_and_pi_remote_history() {
         assert_eq!(l.drafts[native].text, "Native draft", "{size:?}");
         click(&mut rt, "rail-forward");
         let l = live(&rt.state);
-        assert_eq!(l.panels.screen, crate::panels::Screen::Remote, "{size:?}");
+        assert!(l.managed_thread(), "{size:?}");
         assert_eq!(
             l.app.remote.saved.checkouts["checkout-example"]
                 .thread

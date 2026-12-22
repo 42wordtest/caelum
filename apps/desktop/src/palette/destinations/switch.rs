@@ -506,7 +506,7 @@ mod tests {
 
         vm(&mut s, "checkout-example");
         let l = live(&s);
-        assert_eq!(l.panels.screen, Screen::Remote);
+        assert!(l.managed_thread());
         assert_eq!(
             l.app.remote.saved.selected.as_deref(),
             Some("checkout-example")
@@ -671,7 +671,7 @@ mod tests {
 
         vm(&mut s, id);
         let l = live(&s);
-        assert_eq!(l.panels.screen, Screen::Remote);
+        assert!(l.managed_thread());
         assert_eq!(l.app.remote.saved.selected.as_deref(), Some(id));
         assert_eq!(
             l.app.remote.saved.checkouts[id].thread, thread,

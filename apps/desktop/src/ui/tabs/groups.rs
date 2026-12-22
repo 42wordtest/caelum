@@ -9,6 +9,16 @@ use std::collections::HashMap;
 
 const MIN_GROUP: usize = 2;
 
+pub(super) fn strip_kit(k: &rune_kit::Kit) -> rune_kit::Kit {
+    // Rune paints the strip background under every close/status mark. Let
+    // the individual tab surfaces show through when window chrome is translucent.
+    let mut strip = k.clone();
+    let ground = k.c.surface_weak;
+    strip.c.bg_deep = rune::Color::TRANSPARENT;
+    strip.c.hover = rune_kit::over(k.c.hover, ground);
+    strip.c.pressed = rune_kit::over(k.c.pressed, ground);
+    strip
+}
 #[derive(Default)]
 pub(super) struct Groups {
     projects: HashMap<String, Project>,

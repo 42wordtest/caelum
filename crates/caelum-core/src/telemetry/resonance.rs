@@ -1,5 +1,5 @@
 //! Optional, bounded delivery of newly recorded usage. Never send a Record
-//! directly: the only outbound representation is the v1 attribute allowlist.
+//! directly: only allowlisted attributes and execution timings leave the process.
 use super::Record;
 use opentelemetry_proto::tonic::{
     collector::trace::v1::ExportTraceServiceRequest,
@@ -10,27 +10,84 @@ use opentelemetry_proto::tonic::{
 use prost::Message;
 use reqwest::{header::HeaderValue, Client};
 use sha2::{Digest, Sha256};
-use std::{collections::BTreeMap, path::Path, sync::mpsc, time::Duration};
+use std::{
+    collections::BTreeMap,
+    path::Path,
+    sync::{Arc, OnceLock},
+    time::{Duration, Instant},
+};
+use tokio::sync::mpsc;
 use zeroize::Zeroizing;
 
+pub(super) mod execution;
+mod health;
+use health::{Observations, Window};
 const SERVICE: &str = "ingest.caelurium.dev";
 const ENDPOINT: &str = "https://ingest.caelurium.dev/v1/traces";
 const MIME: &str = "application/x-protobuf";
 
 type Projects = BTreeMap<String, String>;
 
-pub(super) struct Exporter(mpsc::SyncSender<Record>);
+// Loaded once on the usage writer. The foreground can consult the snapshot
+// without waiting for initialization, reading files or resolving Git paths.
+static CONFIG: OnceLock<Option<Config>> = OnceLock::new();
+
+struct Config {
+    projects: Projects,
+    execution_project: Option<String>,
+}
+
+impl Config {
+    fn parse(bytes: &[u8]) -> Option<Self> {
+        let mut map: serde_json::Map<String, serde_json::Value> =
+            serde_json::from_slice(bytes).ok()?;
+        let pilot = map.remove("execution_project");
+        let projects: Projects = serde_json::from_value(map.into()).ok()?;
+        let execution_project = pilot
+            .as_ref()
+            .and_then(|value| value.as_str())
+            .filter(|name| valid_alias(name) && projects.values().any(|v| v == *name))
+            .map(str::to_owned);
+        (!projects.is_empty()).then_some(Self {
+            projects,
+            execution_project,
+        })
+    }
+
+    fn collect(&self, path: &str, root: Option<&str>) -> bool {
+        self.execution_project.as_ref().is_some_and(|pilot| {
+            self.projects.get(path).or_else(|| self.projects.get(root?)) == Some(pilot)
+        })
+    }
+}
+
+pub(crate) fn execution_enabled(path: &str, root: Option<&str>) -> bool {
+    CONFIG
+        .get()
+        .and_then(Option::as_ref)
+        .is_some_and(|config| config.collect(path, root))
+}
+
+pub(super) struct Exporter {
+    tx: mpsc::Sender<Record>,
+    projects: Arc<Projects>,
+    observations: Arc<Observations>,
+}
 
 impl Exporter {
     pub(super) fn configured() -> Option<Self> {
         // Never trust a workspace, provider, or checked-in project setting to
         // enable export, choose a destination or supply a credential.
-        let path = std::env::home_dir()?.join(".caelum/resonance.json");
-        let projects: Projects = serde_json::from_slice(&std::fs::read(path).ok()?).ok()?;
-        if projects.is_empty() {
-            return None;
-        }
-        let (tx, rx) = mpsc::sync_channel::<Record>(64);
+        let config = CONFIG
+            .get_or_init(|| {
+                let path = std::env::home_dir()?.join(".caelum/resonance.json");
+                Config::parse(&std::fs::read(path).ok()?)
+            })
+            .as_ref()?;
+        let (exporter, mut rx) = Self::queue(config.projects.clone());
+        let projects = exporter.projects.clone();
+        let observations = exporter.observations.clone();
+        let mut window = Window::new();
         std::thread::Builder::new()
             .name("caelum-resonance".into())
             .spawn(move || {
@@ -47,7 +104,7 @@ impl Exporter {
                 else {
                     return;
                 };
-                for mut row in rx {
+                while let Some(mut row) = rx.blocking_recv() {
                     let Some(project) = alias(&projects, &row.project) else {
                         continue;
                     };
@@ -63,30 +120,64 @@ impl Exporter {
                             );
                         }
                     }
-                    let Some(body) = encode(&row, project) else {
+                    let Some(body) = encode(&row, project, config.execution_project.as_deref())
+                    else {
                         continue;
                     };
                     runtime.block_on(async {
                         let Ok(Some(secret)) =
                             tokio::time::timeout(Duration::from_secs(10), credential()).await
                         else {
+                            window.failed(true);
                             return;
                         };
-                        if !upload(&client, ENDPOINT, &secret, &body).await {
-                            tokio::time::sleep(Duration::from_secs(2)).await;
-                            let _ = upload(&client, ENDPOINT, &secret, &body).await;
+                        for retry in [false, true] {
+                            window.collect(&observations, &projects);
+                            let header = window.header(rx.len(), body.len());
+                            if upload(&client, ENDPOINT, &secret, &body, &header).await {
+                                window.acknowledged();
+                                break;
+                            }
+                            window.failed(retry);
+                            if !retry {
+                                tokio::time::sleep(Duration::from_secs(2)).await;
+                            }
                         }
                     });
                 }
             })
             .ok()?;
-        Some(Self(tx))
+        Some(exporter)
+    }
+
+    fn queue(projects: Projects) -> (Self, mpsc::Receiver<Record>) {
+        let (tx, rx) = mpsc::channel(64);
+        (
+            Self {
+                tx,
+                projects: Arc::new(projects),
+                observations: Arc::default(),
+            },
+            rx,
+        )
     }
 
     pub(super) fn submit(&self, row: Record) {
-        if !row.estimated && row.outcome.is_some() {
-            let _ = self.0.try_send(row);
+        if row.estimated || row.outcome.is_none() {
+            return;
         }
+        let start = Instant::now();
+        let exact = self.projects.get(&row.project);
+        if exact.is_some_and(|name| !valid_alias(name))
+            || (exact.is_none() && !Path::new(&row.project).is_absolute())
+        {
+            return;
+        }
+        if let Err(err) = self.tx.try_send(row) {
+            self.observations
+                .rejected(err.into_inner().project, exact.is_some());
+        }
+        self.observations.observe(start.elapsed());
     }
 }
 
@@ -102,11 +193,14 @@ fn alias<'a>(projects: &'a Projects, project: &str) -> Option<&'a str> {
         }
         projects.get(common.parent()?.to_str()?)
     })?;
+    valid_alias(value).then_some(value)
+}
+
+fn valid_alias(value: &str) -> bool {
     let valid = |b: u8| b.is_ascii_lowercase() || b.is_ascii_digit();
-    (value.len() <= 64
-        && valid(*value.as_bytes().first()?)
-        && value.bytes().all(|b| valid(b) || matches!(b, b'_' | b'-')))
-    .then_some(value)
+    value.len() <= 64
+        && value.bytes().next().is_some_and(valid)
+        && value.bytes().all(|b| valid(b) || matches!(b, b'_' | b'-'))
 }
 
 #[cfg(target_os = "macos")]
@@ -138,7 +232,7 @@ async fn credential() -> Option<Zeroizing<Vec<u8>>> {
     None
 }
 
-async fn upload(client: &Client, url: &str, secret: &[u8], body: &[u8]) -> bool {
+async fn upload(client: &Client, url: &str, secret: &[u8], body: &[u8], health: &str) -> bool {
     let Some((id, key)) = std::str::from_utf8(secret)
         .ok()
         .and_then(|s| s.trim().split_once(':'))
@@ -158,6 +252,7 @@ async fn upload(client: &Client, url: &str, secret: &[u8], body: &[u8]) -> bool 
         .header("CF-Access-Client-Id", id)
         .header("CF-Access-Client-Secret", key)
         .header("Content-Type", MIME)
+        .header("X-Resonance-Health", health)
         .body(body.to_vec())
         .send()
         .await
@@ -188,7 +283,7 @@ fn hex(bytes: &[u8]) -> String {
     out
 }
 
-fn encode(row: &Record, project: &str) -> Option<Vec<u8>> {
+fn encode(row: &Record, project: &str, execution_project: Option<&str>) -> Option<Vec<u8>> {
     use Value::{IntValue, StringValue};
     if row.estimated {
         return None;
@@ -235,7 +330,7 @@ fn encode(row: &Record, project: &str) -> Option<Vec<u8>> {
             attributes.push(attr("resonance.cost_usd_micros", IntValue(micros as i64)));
         }
     }
-    let model = Span {
+    let mut model = Span {
         trace_id: key[..16].to_vec(),
         span_id: span[..8].to_vec(),
         name: "model".into(),
@@ -244,10 +339,16 @@ fn encode(row: &Record, project: &str) -> Option<Vec<u8>> {
         attributes,
         ..Default::default()
     };
+    // The worker's resolved alias is authoritative, even if the workspace
+    // cached a different root at turn start.
+    let pilot = execution_project == Some(project);
+    if pilot {
+        execution::append(row, &mut model);
+    }
     let resource = Resource {
         attributes: vec![
             attr("service.name", StringValue("caelum".into())),
-            attr("resonance.version", IntValue(1)),
+            attr("resonance.version", IntValue(if pilot { 3 } else { 1 })),
         ],
         ..Default::default()
     };

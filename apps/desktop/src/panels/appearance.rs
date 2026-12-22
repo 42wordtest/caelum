@@ -99,7 +99,7 @@ fn family_row(s: &Workspace, dark: bool, k: &Kit, layers: &mut Vec<El>) -> El {
                 return;
             };
             let p = &mut live_mut(s).app.preferences;
-            if id == "vercel" && p.theme_family_for(dark) != id {
+            if matches!(id, "vercel" | "translucent") && p.theme_family_for(dark) != id {
                 p.accent_color = "theme".into();
             }
             p.set_theme_family_for(dark, id);
@@ -107,6 +107,18 @@ fn family_row(s: &Workspace, dark: bool, k: &Kit, layers: &mut Vec<El>) -> El {
     );
     let palette = theme::active(preferences, dark);
     let c = &palette.c;
+    let is_translucent = preferences.theme_family_for(dark) == "translucent";
+    let preview_bg = if is_translucent {
+        c.bg_base.mix(c.border_base, if dark { 0.45 } else { 0.25 })
+    } else {
+        c.bg_base
+    };
+    let preview_sidebar = if is_translucent {
+        c.bg_deep
+            .mix(c.border_strong, if dark { 0.35 } else { 0.2 })
+    } else {
+        c.bg_deep
+    };
     let preview = row()
         .key(if dark {
             "theme-preview-dark"
@@ -116,14 +128,14 @@ fn family_row(s: &Workspace, dark: bool, k: &Kit, layers: &mut Vec<El>) -> El {
         .size(76.0, 44.0)
         .radius(k.radius.md)
         .clip_rounded(k.radius.md)
-        .fill(c.bg_base)
+        .fill(preview_bg)
         .border(1.0, k.c.border_base)
         .a11y_hidden()
         .child(
             col()
                 .w(20.)
                 .h_full()
-                .fill(c.bg_deep)
+                .fill(preview_sidebar)
                 .px(3.)
                 .pt(6.)
                 .gap(4.)
@@ -198,11 +210,25 @@ fn font_fields(s: &Workspace, preferences: &Preferences, k: &Kit) -> El {
         .key("apply-fonts");
     row()
         .w_full()
-        .gap(6.0)
-        .center_y()
-        .child(ui_font.grow(1.0).min_w(0.0))
-        .child(code_font.grow(1.0).min_w(0.0))
-        .child(apply)
+        .gap(8.0)
+        .items_end()
+        .child(
+            col()
+                .grow(1.0)
+                .min_w(0.0)
+                .gap(4.0)
+                .child(ui::caption("Interface", k))
+                .child(ui_font),
+        )
+        .child(
+            col()
+                .grow(1.0)
+                .min_w(0.0)
+                .gap(4.0)
+                .child(ui::caption("Code", k))
+                .child(code_font),
+        )
+        .child(apply.self_end())
 }
 
 fn import_appearance(s: &mut Workspace, tx: &mut rune::Tx) {
@@ -418,6 +444,16 @@ pub(crate) fn appearance_settings(s: &Workspace, k: &Kit, layers: &mut Vec<El>) 
                 }),
         );
     }
+    let glass = preferences.theme_family_for(k.dark) == "translucent";
+    let translucent_switch = Switch::new(glass || preferences.translucent_sidebar)
+        .disabled(glass)
+        .label("Translucent sidebar")
+        .on_toggle(|s: &mut Workspace| {
+            let p = &mut live_mut(s).app.preferences;
+            p.translucent_sidebar = !p.translucent_sidebar;
+        })
+        .build(k)
+        .key("translucent-sidebar-switch");
     content = content
         .child(ui::divider(k))
         .child(crate::settings::setting_row("Density", "", densities, k))
@@ -431,12 +467,10 @@ pub(crate) fn appearance_settings(s: &Workspace, k: &Kit, layers: &mut Vec<El>) 
             k,
         ))
         .child(ui::divider(k))
-        .child(switch_row(
+        .child(crate::settings::setting_row(
             "Translucent sidebar",
             "",
-            "translucent-sidebar-switch",
-            preferences.translucent_sidebar,
-            |p| p.translucent_sidebar = !p.translucent_sidebar,
+            row().justify_end().child(translucent_switch),
             k,
         ));
     let mut scopes = ui::segmented_track().label("Sidebar sessions");
@@ -540,7 +574,7 @@ pub(crate) fn appearance_settings(s: &Workspace, k: &Kit, layers: &mut Vec<El>) 
         .child(ui::divider(k))
         .child(switch_row(
             "Peaceful mode",
-            "Hide tool calls and reasoning in conversations.",
+            "",
             "peaceful-mode-switch",
             preferences.peaceful_mode,
             |p| p.peaceful_mode = !p.peaceful_mode,
@@ -549,7 +583,7 @@ pub(crate) fn appearance_settings(s: &Workspace, k: &Kit, layers: &mut Vec<El>) 
         .child(ui::divider(k))
         .child(switch_row(
             "Dim inactive split pane",
-            "Fade the unfocused pane while working in split view.",
+            "",
             "dim-inactive-split-switch",
             preferences.dim_inactive_split,
             |p| p.dim_inactive_split = !p.dim_inactive_split,

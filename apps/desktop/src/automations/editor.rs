@@ -126,8 +126,8 @@ pub(super) fn view(
             k,
         ))
         .child(field("Prompt", prompt(editor, k), k));
-    let trigger = trigger(s, k, layers, editor);
-    let execution = execution(s, k, layers, editor);
+    let trigger = trigger(s, k, layers, editor, compact);
+    let execution = execution(s, k, layers, editor, compact);
     let body = task.child(trigger).child(ui::divider(k)).child(execution);
     page.child(super::view::scroll(
         "automations-scroll",
@@ -202,7 +202,8 @@ fn prompt(editor: &Editor, k: &Kit) -> El {
     )
 }
 
-fn trigger(s: &Workspace, k: &Kit, layers: &mut Vec<El>, editor: &Editor) -> El {
+fn trigger(s: &Workspace, k: &Kit, layers: &mut Vec<El>, editor: &Editor, compact: bool) -> El {
+    let gap = if compact { 8. } else { 12. };
     let values = TriggerKind::ALL.map(TriggerKind::label);
     let select = choices::select(s, Menu::Trigger, &values, Some(editor.trigger.label()))
         .on_choose(|s: &mut Workspace, value, _| {
@@ -215,7 +216,7 @@ fn trigger(s: &Workspace, k: &Kit, layers: &mut Vec<El>, editor: &Editor) -> El 
     let controls = row()
         .key("automation-trigger-row")
         .w_full()
-        .gap(12.)
+        .gap(gap)
         .child(field("Trigger", select, k));
     match editor.trigger {
         TriggerKind::Cron => {
@@ -275,7 +276,8 @@ fn trigger(s: &Workspace, k: &Kit, layers: &mut Vec<El>, editor: &Editor) -> El 
     }
 }
 
-fn execution(s: &Workspace, k: &Kit, layers: &mut Vec<El>, editor: &Editor) -> El {
+fn execution(s: &Workspace, k: &Kit, layers: &mut Vec<El>, editor: &Editor, compact: bool) -> El {
+    let gap = if compact { 8. } else { 12. };
     let providers = provider_choices().map(provider_label);
     let provider = choices::select(
         s,
@@ -288,7 +290,12 @@ fn execution(s: &Workspace, k: &Kit, layers: &mut Vec<El>, editor: &Editor) -> E
             .into_iter()
             .find(|p| provider_label(*p) == value)
         {
-            choose(s).provider = provider;
+            let e = choose(s);
+            if e.provider != provider {
+                e.provider = provider;
+                e.model.clear();
+                e.effort.clear();
+            }
         }
     })
     .build(k, layers);
@@ -320,13 +327,14 @@ fn execution(s: &Workspace, k: &Kit, layers: &mut Vec<El>, editor: &Editor) -> E
     })
     .build(k, layers)
     .help(editor.policy.detail());
+    let (model_control, effort_control) = model_and_effort(s, k, layers, editor);
     col()
         .w_full()
         .gap(12.)
         .child(
             row()
                 .w_full()
-                .gap(12.)
+                .gap(gap)
                 .child(field("Provider", provider, k))
                 .child(field("Target", target, k))
                 .child(field("Permission", policy, k)),
@@ -334,25 +342,130 @@ fn execution(s: &Workspace, k: &Kit, layers: &mut Vec<El>, editor: &Editor) -> E
         .child(
             row()
                 .w_full()
-                .gap(12.)
-                .child(field(
-                    "Model",
-                    ui::field(&editor.model, "Model", "Provider default", k).edit_menu_changed(
-                        "automation-model",
-                        |s| Some(&mut editor_mut(s).model),
-                        changed,
-                    ),
-                    k,
-                ))
-                .child(field(
-                    "Reasoning effort",
-                    ui::field(&editor.effort, "Reasoning effort", "Provider default", k)
-                        .edit_menu_changed(
-                            "automation-effort",
-                            |s| Some(&mut editor_mut(s).effort),
-                            changed,
-                        ),
-                    k,
-                )),
+                .gap(gap)
+                .child(field("Model", model_control, k))
+                .child(field("Reasoning effort", effort_control, k)),
         )
+}
+
+fn model_and_effort(s: &Workspace, k: &Kit, layers: &mut Vec<El>, editor: &Editor) -> (El, El) {
+    const DEFAULT: &str = "Provider default";
+    let l = live(s);
+    let provider = super::application_provider(editor.provider);
+    let scope = l
+        .automations
+        .project
+        .as_ref()
+        .map(|project| caelum_core::application::Scope {
+            provider,
+            project: project.clone(),
+        });
+    let catalog = scope
+        .as_ref()
+        .and_then(|scope| l.app.choices.get(scope))
+        .or_else(|| {
+            l.app
+                .choices
+                .iter()
+                .find(|(s, c)| s.provider == provider && !c.models.is_empty())
+                .map(|(_, c)| c)
+        });
+    let Some(catalog) = catalog.filter(|c| !c.models.is_empty()) else {
+        let model = ui::field(&editor.model, "Model", DEFAULT, k).edit_menu_changed(
+            "automation-model",
+            |s| Some(&mut editor_mut(s).model),
+            changed,
+        );
+        let effort = ui::field(&editor.effort, "Reasoning effort", DEFAULT, k).edit_menu_changed(
+            "automation-effort",
+            |s| Some(&mut editor_mut(s).effort),
+            changed,
+        );
+        return (model, effort);
+    };
+    let saved_model = editor.model.text.trim();
+    let mut models: Vec<(String, String)> = vec![(DEFAULT.into(), String::new())];
+    for m in &catalog.models {
+        models.push((m.name.clone(), m.id.clone()));
+    }
+    if !saved_model.is_empty() && !models.iter().any(|(_, id)| id == saved_model) {
+        models.push((saved_model.to_owned(), saved_model.to_owned()));
+    }
+    let model_labels: Vec<String> = models.iter().map(|(label, _)| label.clone()).collect();
+    let current_model_label = models
+        .iter()
+        .find(|(_, id)| id == saved_model)
+        .map(|(label, _)| label.as_str())
+        .unwrap_or(DEFAULT);
+    let model_pairs = models.clone();
+    let catalog_models = catalog.models.clone();
+    let model_control = choices::select(s, Menu::Model, &model_labels, Some(current_model_label))
+        .on_choose(move |s: &mut Workspace, value, _| {
+            let e = choose(s);
+            let id = model_pairs
+                .iter()
+                .find(|(label, _)| label == value)
+                .map(|(_, id)| id.as_str())
+                .unwrap_or_default();
+            e.model.replace_text(id.to_owned());
+            let allowed = catalog_models
+                .iter()
+                .find(|m| m.id == id)
+                .map(|m| &m.efforts);
+            let effort = e.effort.text.trim();
+            if id.is_empty()
+                || (!effort.is_empty()
+                    && allowed.is_some_and(|list| !list.iter().any(|x| x.id == effort)))
+            {
+                e.effort.clear();
+            }
+        })
+        .build(k, layers);
+    let selected_model = if saved_model.is_empty() {
+        catalog
+            .default_model
+            .as_deref()
+            .and_then(|id| catalog.models.iter().find(|m| m.id == id))
+    } else {
+        catalog.models.iter().find(|m| m.id == saved_model)
+    };
+    let saved_effort = editor.effort.text.trim();
+    let effort_control =
+        if let Some(efforts) = selected_model.map(|m| &m.efforts).filter(|e| !e.is_empty()) {
+            let mut items: Vec<(String, String)> = vec![(DEFAULT.into(), String::new())];
+            for e in efforts {
+                let label = if e.name.trim().is_empty() {
+                    e.id.clone()
+                } else {
+                    e.name.clone()
+                };
+                items.push((label, e.id.clone()));
+            }
+            if !saved_effort.is_empty() && !items.iter().any(|(_, id)| id == saved_effort) {
+                items.push((saved_effort.to_owned(), saved_effort.to_owned()));
+            }
+            let labels: Vec<String> = items.iter().map(|(label, _)| label.clone()).collect();
+            let current = items
+                .iter()
+                .find(|(_, id)| id == saved_effort)
+                .map(|(label, _)| label.as_str())
+                .unwrap_or(DEFAULT);
+            choices::select(s, Menu::Effort, &labels, Some(current))
+                .on_choose(move |s: &mut Workspace, value, _| {
+                    let id = items
+                        .iter()
+                        .find(|(label, _)| label == value)
+                        .map(|(_, id)| id.as_str())
+                        .unwrap_or_default();
+                    choose(s).effort.replace_text(id.to_owned());
+                })
+                .build(k, layers)
+        } else {
+            ui::field(&editor.effort, "Reasoning effort", DEFAULT, k).edit_menu_changed(
+                "automation-effort",
+                |s| Some(&mut editor_mut(s).effort),
+                changed,
+            )
+        };
+    (model_control, effort_control)
 }

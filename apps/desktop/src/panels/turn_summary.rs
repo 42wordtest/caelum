@@ -119,7 +119,6 @@ fn actions(
 ) -> Option<El> {
     let session = live(s).app.sessions.get(index)?;
     let copy_key = format!("copy-response-{index}-{row_id}");
-    let feedback_key = copy_key.clone();
     let bookmarked = session.is_bookmarked(&entry.id);
     let reveal = bookmarked
         || s.copy_feedback.is_active(&copy_key, s.clock)
@@ -144,14 +143,7 @@ fn actions(
         .group_opacity(if reveal { 1.0 } else { 0.0 }, 1.0)
         .group_motion(k.motion.control, k.motion.control)
         .key(format!("response-actions-{index}-{row_id}"))
-        .child(
-            crate::copy_feedback::button(s, &copy_key, "Copy response")
-                .on_press(move |s: &mut Workspace, tx: &mut rune::Tx| {
-                    crate::copy_feedback::text(s, tx, feedback_key.clone(), body.clone());
-                })
-                .build(k)
-                .key(copy_key),
-        );
+        .child(crate::copy_feedback::response(s, k, copy_key, body));
     if let Some(target) = fork_target(session, position) {
         let blocker = live(s).app.history_blocker(index);
         let mut fork = quiet_button(&ui::FORK, "Fork conversation")
@@ -315,7 +307,7 @@ fn summary(s: &Workspace, k: &Kit, index: usize, position: usize, row_id: &str) 
             .child(
                 row()
                     .w_full()
-                    .center_y()
+                    .items_start()
                     .gap(6.0)
                     .child(file_list(s, k, index, row_id, &summary).grow(1.).min_w(0.))
                     .children(recorded),

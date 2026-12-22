@@ -172,25 +172,20 @@ pub(crate) fn finish_removals(s: &mut Workspace) -> bool {
                 .any(|t| t.editor_key(id) == owner)
         })
     });
+    l.composer
+        .threads
+        .retain(|key, _| l.remote.editors.contains_key(key));
     if l.panels
         .removal()
         .is_some_and(|removal| removed.contains(&removal.checkout))
     {
         l.panels.set_overlay(None);
     }
-    if (l.panels.screen == Screen::Remote && l.app.remote.saved.selected.is_none())
-        || (l.panels.screen == Screen::Conversation
-            && l.app.selected.is_none()
-            && l.app.active_project.is_none())
+    if l.panels.screen == Screen::Conversation
+        && l.app.selected_feed_session().is_none()
+        && l.app.active_project.is_none()
     {
-        if l.app.selected.is_some() {
-            l.panels.screen = Screen::Conversation;
-            l.sync_editors();
-            l.focus();
-            s.inspector.set_open(false);
-        } else {
-            crate::home::open(s);
-        }
+        crate::home::open(s);
     }
     true
 }

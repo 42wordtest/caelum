@@ -654,6 +654,73 @@ replies and estimated usage are never sent to Resonance.
 The background worker retries once. Pending exports are best-effort and may
 be lost on shutdown or when the 64-turn queue fills. History is not backfilled.
 
+Each opted-in trace POST carries one `X-Resonance-Health` header (compact
+ASCII JSON, at most 512 bytes). It reports exporter-wide numbers only, with
+no identifiers or content. There are no separate health requests. `v` is 1;
+`at_ms` and `since_ms` are Unix milliseconds at reporting and at the start
+of the window. The window starts at exporter startup or the report time
+of the last acknowledged request. Failures carry forward through retries;
+activity during delivery goes into the next snapshot.
+
+- `depth` counts waiting records, excluding the current upload. `bytes` is
+  the current protobuf body length.
+- `errors` counts failed attempts, including credential failures. `dropped`
+  counts records discarded on credential lookup failure, retry exhaustion
+  or queue rejection. Excluded projects do not count. The worker resolves
+  rejected worktree paths locally; if the bounded list (64 distinct paths)
+  fills and another path arrives, or contention prevents tracking it, the
+  report omits `dropped` for that window.
+- `samples` and `p95_us` give the count and nearest-rank 95th percentile
+  of up to 256 recent enqueue timings in whole microseconds, including
+  rejections. These measure local submission on the usage writer, before
+  worktree discovery and delivery. Sampling skips contention; both fields
+  are absent when no timing was captured.
+
+#### Single-project execution pilot
+
+With a v3-capable collector, add `execution_project` to the same
+`~/.caelum/resonance.json` and restart Caelum:
+
+```json
+{
+  "/Users/example/Projects/demo": "demo",
+  "/Users/example/Projects/another": "another",
+  "execution_project": "demo"
+}
+```
+
+This optional setting selects **one already registered alias**. Remove it
+and restart to return to v1. Missing, invalid or unmapped selectors leave
+the pilot off. Exact worktree exclusions still win. Only the selected alias
+gets v3 on the existing authenticated trace POST. The health header, turn
+IDs, billing totals and retry policy are unchanged.
+
+- The same `model` span can include fresh input, cache reads and cache writes,
+  and separately text output and reasoning. Each group sums to its original
+  total. A group is omitted if any contributing usage report lacks a required
+  bucket or the split is inconsistent. Explicit zeroes are preserved.
+- For live OpenCode turns, `requests`, `tool_calls` and `compactions` count
+  observed step starts, tool calls and compaction starts, even beyond the
+  timing cap. Missing counts mean no start was observed, not a measured zero.
+  A request measures a provider step, not individual HTTP attempts. Its
+  first-token delay requires a matching first-token event. Tool time runs
+  from call to success or failure, not from argument generation. A background
+  launch measures the call, not the subsequent child lifetime. Only the tool
+  category, call outcome and explicit background/foreground flag are eligible;
+  no tool names, arguments, results, message IDs or child IDs are sent.
+- Up to 256 matched intervals share the span as `request` and `tool` events.
+  Provider timestamps have millisecond resolution. Missing, reversed or
+  out-of-turn intervals are omitted. Overlap is possible. Each pending map
+  holds at most 256 IDs of at most 256 bytes. Missing start-time configuration
+  or cached worktree roots, incomplete streams and disconnects can leave gaps.
+  The worker verifies the alias independently before export.
+
+Timing evidence is in memory only. There is no polling, history read, extra
+request, durable replay or reconstruction of missed events. Other providers
+can contribute reported token splits but no execution intervals. The pilot
+does not infer request outcomes, timeouts, cancellations, mode from elapsed
+time, child completion, repeated operations or edit-to-check relationships.
+
 ## Files, changes, Terminal and worktrees
 
 Press **Control + backtick** or choose **… → Open Terminal** to focus a shell in

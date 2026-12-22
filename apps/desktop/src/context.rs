@@ -7,7 +7,7 @@ mod session;
 mod workspace;
 mod worktree;
 
-pub(crate) use files::path;
+pub(crate) use files::{link, path};
 pub(crate) use project::{project, project_group, project_tab, remote_checkout};
 pub(crate) use session::{actions as session, button as session_button};
 pub(crate) use workspace::{button as workspace_button, workspace};
@@ -241,7 +241,7 @@ impl Menu {
         use crate::split::SplitOrientation::{Horizontal, Vertical};
 
         let width = l.window_width.get();
-        if l.app.selected.is_none() || !Horizontal.fits(width) {
+        if !l.can_pair_session() || !Horizontal.fits(width) {
             return self;
         }
         if Vertical.fits(width) {
@@ -635,22 +635,6 @@ pub fn file(
             _ => {}
         });
     })
-}
-
-pub fn link(s: &mut Workspace, index: usize, url: &str, at: PointerPress, _: &mut Tx) {
-    let url = url.to_owned();
-    let origin = live(s)
-        .focus_key
-        .clone()
-        .unwrap_or_else(|| format!("live-draft-{index}"));
-    let menu = Menu::new()
-        .item(Item::new("open", "Open link").icon(&ui::EXTERNAL))
-        .item(Item::new("copy", "Copy link address").icon(&glyphs::COPY));
-    show(s, at, origin, menu, move |s, pick, tx| match pick {
-        "open" => panels::open_link(s, index, &url, tx),
-        "copy" => tx.copy(url),
-        _ => {}
-    });
 }
 
 pub fn pull_request(el: El, project: String, url: String) -> El {

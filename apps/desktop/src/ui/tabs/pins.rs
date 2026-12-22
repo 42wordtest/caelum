@@ -51,10 +51,10 @@ pub(super) fn rail(s: &Workspace, k: &Kit, viewport: Option<f32>) -> Option<(El,
             .filter(|slot| !slot.active)
             .and_then(|slot| groups::summary(l, slot));
         let activity = status.map(|status| match status {
-            TabItemStatus::Attention => ("Needs attention", k.c.warning.fg),
-            TabItemStatus::Failed => ("Failed", k.c.danger.fg),
-            TabItemStatus::Busy => ("Working", k.c.icon_muted),
-            _ => ("Unread", k.c.text_accent),
+            TabItemStatus::Attention => ("Needs attention", ui::status_dot(k.c.warning.fg)),
+            TabItemStatus::Failed => ("Failed", ui::status_dot(k.c.danger.fg)),
+            TabItemStatus::Busy => ("Working", super::switching::ring(k)),
+            _ => ("Unread", ui::status_dot(k.c.text_accent)),
         });
         let target = path.clone();
         let label = if pinned && count == 0 {
@@ -74,26 +74,29 @@ pub(super) fn rail(s: &Workspace, k: &Kit, viewport: Option<f32>) -> Option<(El,
             .hover(k.c.hover)
             .on_press(move |s: &mut Workspace, _: &mut Tx| open(s, &target))
             .child(l.feed.project_badge(&l.app, Some(path), k).size(16., 16.));
-        if let Some((description, color)) = activity {
-            button = button
-                .description(description)
-                .child(ui::status_dot(color).pin(None, Some(2.), Some(2.), None));
+        if let Some((description, mark)) = activity {
+            button =
+                button
+                    .description(description)
+                    .child(mark.pin(None, Some(2.), Some(2.), None));
         }
         if active {
             button = button.fill(k.c.layer_02).border(1., k.c.border_weak);
         }
         badges = badges.child(crate::context::project_tab(button, path, id));
     }
+    let mut rail = col()
+        .key("project-pins")
+        .size(rail_width, SIZE)
+        .scroll_x()
+        .child(badges);
+    if projects.len() as f32 > capacity {
+        rail = rail.scroll_fade(rune::ScrollFade::strength(10.));
+    }
     let strip = row()
         .center_y()
         .gap(layout::GAP)
-        .child(
-            col()
-                .key("project-pins")
-                .size(rail_width, SIZE)
-                .scroll_x()
-                .child(badges),
-        )
+        .child(rail)
         .child(el().w(1.).h(16.).fill(k.c.border_weak).a11y_hidden());
     Some((strip, rail_width + DIVIDER_SPACE))
 }

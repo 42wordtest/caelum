@@ -88,9 +88,9 @@ fn blur(l: &mut Live, owner: &Owner) {
     }
     l.home.editor.focused = false;
     if let Owner::Boat { thread, .. } = owner
-        && let Some(editor) = crate::remote::draft_editor_mut(l, thread)
+        && let Some(editor) = l.composer.threads.get_mut(thread)
     {
-        editor.focused = false;
+        editor.text.focused = false;
     }
 }
 
