@@ -5,6 +5,26 @@ use std::collections::HashMap;
 
 const MIN_GROUP: usize = 2;
 
+pub(super) fn surface(slot: rune::El, member: Slot, k: &rune_kit::Kit) -> rune::El {
+    let left = if member.header || member.first() && member.pinned {
+        k.radius.md
+    } else {
+        0.
+    };
+    let right = if member.last() { k.radius.md } else { 0. };
+    let fill = k.c.layer_02;
+    slot.fill(fill)
+        .corners([left, right, right, left])
+        .hover_radius(k.radius.md)
+        .children((!member.last()).then(|| {
+            rune::el()
+                .pin(None, Some(0.), Some(-super::layout::GAP), Some(0.))
+                .w(super::layout::GAP)
+                .fill(fill)
+                .a11y_hidden()
+        }))
+}
+
 pub(super) fn strip_kit(k: &rune_kit::Kit, expanded: bool) -> rune_kit::Kit {
     // Rune paints the strip background under every close/status mark. Let
     // the individual tab surfaces show through when a group is expanded or

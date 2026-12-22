@@ -1,4 +1,4 @@
-use super::{Meter, Record};
+use super::{resonance::execution, Meter, Record};
 use crate::{
     application::{Conversation, EntryKind, Provider, Scope},
     remote::{native, Speaker, Thread},
@@ -7,7 +7,11 @@ use caelum_protocol::StatsProvider;
 use serde_json::Value;
 
 #[derive(Default)]
-pub(crate) struct Tracking(Option<Active>, Option<TurnUsage>);
+pub(crate) struct Tracking {
+    active: Option<Active>,
+    latest: Option<TurnUsage>,
+    pub(crate) execution_enabled: bool,
+}
 
 /// Numeric snapshot of the current or most recently metered turn in this process.
 #[derive(Clone, Copy)]
@@ -34,18 +38,19 @@ struct Active {
     meter: Option<Meter>,
     last_total: Option<u64>,
     steps: u64,
+    execution: Option<Box<execution::Tracker>>,
 }
 
 impl Tracking {
     pub(crate) fn active_model(&self) -> Option<&str> {
-        self.0
+        self.active
             .as_ref()
             .map(|t| t.model.as_str())
             .filter(|id| *id != "Provider default")
     }
 
     pub(crate) fn snapshot(&self, now: u64) -> Option<TurnUsage> {
-        self.0
+        self.active
             .as_ref()
             .map(|active| {
                 TurnUsage::new(
@@ -54,7 +59,7 @@ impl Tracking {
                     &active.model,
                 )
             })
-            .or(self.1)
+            .or(self.latest)
     }
 
     pub(crate) fn event(
@@ -77,11 +82,11 @@ impl Tracking {
                     .map(str::to_owned)
                     .unwrap_or_else(|| at.to_string());
                 if self
-                    .0
+                    .active
                     .as_ref()
                     .is_none_or(|a| a.started <= at && a.id != id)
                 {
-                    self.0 = Some(Active {
+                    self.active = Some(Active {
                         id,
                         started: at,
                         model: v["model"]
@@ -96,10 +101,20 @@ impl Tracking {
                         meter: None,
                         last_total: None,
                         steps: 0,
+                        execution: (self.execution_enabled
+                            && method == "session.execution.started")
+                            .then(Box::default),
                     });
                 }
                 return None;
             }
+            "session.step.first-token"
+            | "session.tool.input.started"
+            | "session.tool.called"
+            | "session.tool.success"
+            | "session.tool.failed"
+            | "session.compaction.started"
+                if self.execution_enabled => {}
             "session.step.started"
             | "session.step.ended"
             | "thread/tokenUsage/updated"
@@ -111,7 +126,7 @@ impl Tracking {
             | "antigravity/turnCompleted" => {}
             _ => return None,
         }
-        let active = self.0.as_mut()?;
+        let active = self.active.as_mut()?;
         if v["turnId"]
             .as_str()
             .or(v["turn"]["id"].as_str())
@@ -120,6 +135,9 @@ impl Tracking {
             || v["_created"].as_u64().is_some_and(|at| at < active.started)
         {
             return None;
+        }
+        if let Some(tracker) = &mut active.execution {
+            tracker.observe(method, v);
         }
         match method {
             "thread/tokenUsage/updated" => {
@@ -140,8 +158,12 @@ impl Tracking {
                     active.add(Meter::step(v));
                 }
             }
-            _ => {
-                let active = self.0.take()?;
+            "session.execution.succeeded"
+            | "session.execution.failed"
+            | "session.execution.interrupted"
+            | "turn/completed"
+            | "antigravity/turnCompleted" => {
+                let active = self.active.take()?;
                 let timestamp = at(v);
                 let estimated = active.meter.is_none();
                 let meter = active.meter.unwrap_or_else(|| {
@@ -157,7 +179,7 @@ impl Tracking {
                 let duration = v["turn"]["durationMs"]
                     .as_u64()
                     .unwrap_or_else(|| timestamp.saturating_sub(active.started));
-                self.1 = Some(TurnUsage::new(
+                self.latest = Some(TurnUsage::new(
                     duration,
                     (!estimated).then_some(&meter),
                     &active.model,
@@ -165,6 +187,7 @@ impl Tracking {
                 return Some(Record {
                     pr: None,
                     pr_branch: None,
+                    execution: active.execution.map(|tracker| tracker.finish()),
                     outcome: match method {
                         "session.execution.succeeded" => Some("success"),
                         "session.execution.failed" => Some("failure"),
@@ -196,6 +219,7 @@ impl Tracking {
                     estimated,
                 });
             }
+            _ => {}
         }
         None
     }
@@ -263,6 +287,7 @@ pub(crate) fn boat(
     Some(Record {
         pr: None,
         pr_branch: None,
+        execution: None,
         project: native::project_key(checkout),
         provider: StatsProvider::Boat,
         session: format!("managed:{}:{}", run.provider.as_str(), run.conversation),
