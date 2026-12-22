@@ -730,7 +730,7 @@ fn code_mode_calls_render_as_code_rows_with_code_details() {
     let header = element(&rt, "tool-0-opencode-tool-run");
     assert_eq!(
         header.label.as_deref(),
-        Some("Code const hits = search({namespace: \"caelum\"}); …")
+        Some("Code const hits = search({namespace: …")
     );
     click(&mut rt, "tool-0-opencode-tool-run");
     advance(&mut rt, 0.3);
