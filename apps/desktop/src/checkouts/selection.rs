@@ -65,13 +65,16 @@ pub(super) fn toolbar(s: &Workspace, k: &Kit, project: &str, trees: &[&GitWorktr
                     .build(k)
                     .key("worktrees-clear"),
             )
-            .child(
-                ui::Button::new("Copy paths")
+            .child({
+                let copied = s.copy_feedback.is_active("worktrees-copy", s.clock);
+                ui::Button::new(if copied { "Copied" } else { "Copy paths" })
                     .variant(ButtonVariant::GhostMuted)
-                    .on_press_tx(move |_: &mut Workspace, tx: &mut rune::Tx| tx.copy(copy.clone()))
+                    .on_press_tx(move |s: &mut Workspace, tx: &mut rune::Tx| {
+                        crate::copy_feedback::text(s, tx, "worktrees-copy", copy.clone());
+                    })
                     .build(k)
-                    .key("worktrees-copy"),
-            )
+                    .key("worktrees-copy")
+            })
             .child(
                 ui::Button::new(if confirming {
                     "Confirm delete"
