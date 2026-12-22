@@ -32,7 +32,7 @@ impl EditorOwner {
                     thread: c.thread.editor_key(id).into(),
                 })
             }
-            Screen::Conversation => {
+            Screen::Conversation | Screen::Overview => {
                 let i = crate::split::composer_target(l)?;
                 if !l.app.sessions[i].scope.provider_available() {
                     return None;

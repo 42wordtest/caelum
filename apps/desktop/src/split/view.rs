@@ -237,6 +237,7 @@ pub fn composer_target_bar(s: &Workspace, k: &Kit) -> Option<El> {
         ui::inline_choice(&label, selected, k.ty.small, k)
             .h(24.0)
             .gap(6.0)
+            .min_w(0.0)
             .max_w(200.0)
             .shrink()
             .children(
@@ -255,6 +256,7 @@ pub fn composer_target_bar(s: &Workspace, k: &Kit) -> Option<El> {
     };
 
     let mut track = ui::segmented_track()
+        .min_w(0.0)
         .shrink()
         .label("Send target")
         .child(target(
@@ -318,11 +320,11 @@ pub fn composer_target_bar(s: &Workspace, k: &Kit) -> Option<El> {
             .child(track)
             .children((first.is_some() && inline.is_none()).then(|| switcher(s, k)))
             .child(rune::el().grow(1.0))
-            .child(
+            .children((l.window_width.get() >= 640.0).then(|| {
                 text(ui::shortcut(hint))
                     .font(k.ty.small)
-                    .color(k.c.text_muted),
-            ),
+                    .color(k.c.text_muted)
+            })),
     )
 }
 
@@ -658,16 +660,16 @@ fn secondary_pane(
         .w_full()
         .h_full()
         .min_h(0.0)
-        .opacity(if secondary_active || !dim_inactive {
-            1.0
-        } else {
-            0.72
-        })
         .on_press(|s: &mut Workspace| {
             if live(s).split.active != ActivePane::Secondary {
                 focus_pane(s, ActivePane::Secondary);
             }
         });
+    let content_opacity = if secondary_active || !dim_inactive {
+        1.0
+    } else {
+        0.72
+    };
     match orientation {
         SplitOrientation::Vertical => {
             pane = pane.child(rune::el().w_full().h(1.0).fill(pane_border).a11y_hidden());
@@ -694,5 +696,5 @@ fn secondary_pane(
                 .child(rune::el().w_full().h(1.0).fill(pane_border).a11y_hidden());
         }
     }
-    pane.child(content.grow(1.0).min_h(0.0))
+    pane.child(content.grow(1.0).min_h(0.0).opacity(content_opacity))
 }

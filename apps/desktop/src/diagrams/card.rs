@@ -1,7 +1,7 @@
 use super::{Block, render::Rendered};
 use crate::{Workspace, live::live_mut, quiet_button, ui};
-use rune::{El, SurfaceFit, col, el, icon, row, text};
-use rune_kit::{ButtonVariant, Kit, glyphs};
+use rune::{El, ScrollSpec, SurfaceFit, col, el, icon, row, text};
+use rune_kit::{ButtonVariant, Kit, ScrollBar};
 use std::rc::Rc;
 
 pub(super) fn view(
@@ -10,7 +10,7 @@ pub(super) fn view(
     source: &str,
     rendered: Rendered,
     show_source: bool,
-    raw: El,
+    _raw: El,
     copy: &crate::copy_feedback::CodeCopy,
 ) -> El {
     let Rendered { image, scale } = rendered;
@@ -28,7 +28,22 @@ pub(super) fn view(
         .size()
         .expect("diagram cache publishes decoded images");
     let preview = if show_source {
-        raw
+        col()
+            .w_full()
+            .max_h(360.0)
+            .px(12.0)
+            .py(10.0)
+            .scroll(ScrollSpec {
+                stick_bottom: false,
+            })
+            .child(
+                text(source.as_ref())
+                    .font(k.ty.mono)
+                    .color(k.c.text_base)
+                    .wrap()
+                    .selectable(true),
+            )
+            .scroll_bar(k)
     } else {
         col()
             .w_full()
@@ -90,15 +105,9 @@ pub(super) fn view(
                 }),
         )
         .child(copy.button(k, "block", block.1, &source, "Copy diagram source"))
+        .child(copy.image_button(k, block.1, image, "Copy diagram image"))
         .child(
-            quiet_button(&glyphs::FILE_IMAGE, "Copy diagram image")
-                .help("Copy image to clipboard")
-                .on_press(move |_: &mut Workspace, tx: &mut rune::Tx| tx.copy_image(&image))
-                .build(k)
-                .size(24.0, 24.0),
-        )
-        .child(
-            quiet_button(&ui::EXTERNAL, "Expand diagram")
+            quiet_button(&ui::EXPAND, "Expand diagram")
                 .help("Expand to zoom and pan")
                 .on_press(move |s: &mut Workspace| {
                     picture.expand(s, format!("mermaid-expand-{:x}-{}", block.0, block.1))
@@ -118,5 +127,6 @@ pub(super) fn view(
         .role("figure")
         .label("Mermaid")
         .child(toolbar)
+        .child(ui::divider(k))
         .child(preview)
 }
