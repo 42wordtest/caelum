@@ -376,7 +376,7 @@ fn field(title: &str, control: El, action: Option<El>, k: &Kit) -> El {
 }
 
 fn narrow_columns() -> bool {
-    rune::memo::window_layout("settings-page").is_some_and(|r| r[2] < 800.)
+    rune::memo::window_layout("settings-page").is_some_and(|r| r[2] <= 800.)
 }
 
 fn model_control(control: El) -> El {
@@ -474,7 +474,6 @@ fn subagents(
     let enabled = orchestrator.is_some();
     let target = scope.clone();
     let toggle = Switch::new(enabled)
-        .flat()
         .label("Orchestrator subagent")
         .hide_label()
         .on_toggle(move |s: &mut Workspace| {

@@ -82,30 +82,35 @@ pub(super) fn view(l: &Live, k: &Kit, prefs: &MonitorPreferences) -> El {
                     _ => "Partial",
                 };
                 let (dir, name) = path.rsplit_once('/').unwrap_or(("", &path));
-                files = files.child(
-                    ui::inline_action(
-                        row()
-                            .w_full()
-                            .gap(6.)
-                            .items_center()
-                            .child(ui::metadata(code, k).w(15.).color(ink))
-                            .child(value(name, k))
-                            .children(
-                                (l.window_width.get() >= 1050.).then(|| {
+                let wide = l.window_width.get() >= 1050.;
+                let name_el = if wide {
+                    value(name, k).min_w(0.)
+                } else {
+                    value(name, k).min_w(0.).grow(1.)
+                };
+                files =
+                    files.child(
+                        ui::inline_action(
+                            row()
+                                .w_full()
+                                .gap(6.)
+                                .items_center()
+                                .child(ui::metadata(code, k).w(15.).color(ink))
+                                .child(name_el)
+                                .children(wide.then(|| {
                                     detail(dir, k).w(0.).grow(1.).group_color(k.c.text_base)
-                                }),
-                            )
-                            .children((l.window_width.get() >= 1050.).then(|| detail(stage, k))),
-                        k,
-                    )
-                    .help(format!("{path} · {stage}"))
-                    .label(format!("Open diff for {path}"))
-                    .key(format!("monitor-file-{i}"))
-                    .on_press(move |s: &mut Workspace| {
-                        panels::show(s, panels::Screen::Changes);
-                        panels::select_change(s, project.clone(), path.clone());
-                    }),
-                );
+                                }))
+                                .children(wide.then(|| detail(stage, k))),
+                            k,
+                        )
+                        .help(format!("{path} · {stage}"))
+                        .label(format!("Open diff for {path}"))
+                        .key(format!("monitor-file-{i}"))
+                        .on_press(move |s: &mut Workspace| {
+                            panels::show(s, panels::Screen::Changes);
+                            panels::select_change(s, project.clone(), path.clone());
+                        }),
+                    );
             }
             files
         }));

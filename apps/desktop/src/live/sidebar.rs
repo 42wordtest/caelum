@@ -519,9 +519,7 @@ fn action_bar(s: &Workspace, k: &Kit, project: Option<&str>, feed: &Feed) -> El 
                     })
                     .children((!compact).then(|| {
                         if all {
-                            icon(&ui::navigation::OVERVIEW_ICON, 16.)
-                                .color(k.c.icon_muted)
-                                .a11y_hidden()
+                            icon(&ui::FOLDER, 14.).color(k.c.icon_muted).a11y_hidden()
                         } else {
                             l.feed.project_badge(&l.app, project, k)
                         }

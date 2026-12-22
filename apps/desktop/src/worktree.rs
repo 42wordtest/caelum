@@ -707,16 +707,18 @@ pub(crate) fn setup_banner(s: &Workspace, k: &Kit, project: &str) -> Option<El> 
     let worktree_dismiss = pending.worktree.clone();
     let commands = pending.commands.join(" && ");
     Some(
-        ui::card(k)
+        col()
+            .w_full()
             .key("worktree-setup-banner")
+            .px(6.0)
+            .pb(6.0)
             .gap(6.0)
-            .padding(10.0)
-            .radius(8.0)
             .child(
                 row()
                     .w_full()
                     .center_y()
                     .justify_between()
+                    .flex_wrap()
                     .gap(8.0)
                     .child(
                         text("Run worktree setup commands from .caelum/config.toml?")
@@ -729,6 +731,7 @@ pub(crate) fn setup_banner(s: &Workspace, k: &Kit, project: &str) -> Option<El> 
                     .child(
                         row()
                             .center_y()
+                            .flex_wrap()
                             .gap(6.0)
                             .child(
                                 ui::Button::new("Trust & Run")
@@ -742,6 +745,8 @@ pub(crate) fn setup_banner(s: &Workspace, k: &Kit, project: &str) -> Option<El> 
                                         }
                                     })
                                     .build(k)
+                                    .h(24.0)
+                                    .px(8.0)
                                     .key("worktree-setup-trust-run"),
                             )
                             .child(
@@ -756,6 +761,8 @@ pub(crate) fn setup_banner(s: &Workspace, k: &Kit, project: &str) -> Option<El> 
                                         }
                                     })
                                     .build(k)
+                                    .h(24.0)
+                                    .px(8.0)
                                     .key("worktree-setup-run-once"),
                             )
                             .child(
@@ -767,6 +774,8 @@ pub(crate) fn setup_banner(s: &Workspace, k: &Kit, project: &str) -> Option<El> 
                                             .dismiss_pending_worktree_setup(&worktree_dismiss);
                                     })
                                     .build(k)
+                                    .h(24.0)
+                                    .px(8.0)
                                     .key("worktree-setup-dismiss"),
                             ),
                     ),
@@ -777,6 +786,7 @@ pub(crate) fn setup_banner(s: &Workspace, k: &Kit, project: &str) -> Option<El> 
                     .color(k.c.text_muted)
                     .truncate()
                     .w_full(),
-            ),
+            )
+            .child(ui::divider(k).opacity(0.5)),
     )
 }

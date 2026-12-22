@@ -93,6 +93,8 @@ pub enum Menu {
     Provider,
     Target,
     Policy,
+    Model,
+    Effort,
 }
 
 pub struct Editor {
@@ -196,7 +198,7 @@ pub struct Barrier {
 }
 
 pub fn barrier(l: &Live, project: &str, editor: &Editor) -> Option<Barrier> {
-    validation(editor).or_else(|| availability(l, project, editor))
+    availability(l, project, editor).or_else(|| validation(editor))
 }
 
 fn validation(editor: &Editor) -> Option<Barrier> {

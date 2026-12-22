@@ -390,7 +390,12 @@ fn target_chip(l: &Live, draft: &Draft, k: &Kit) -> Option<El> {
     if draft.launching(l) {
         let branch = draft.project(l).map(|_| {
             let name = targets::branch(l, draft).unwrap_or("Branch");
-            target_button(Kind::Branch, &ui::BRANCH, name, k)
+            target_button(Kind::Branch, &ui::BRANCH, name, k).expanded(
+                l.composer
+                    .menu
+                    .as_ref()
+                    .is_some_and(|m| m.kind == Kind::Branch),
+            )
         });
         return Some(
             row()
@@ -398,9 +403,14 @@ fn target_chip(l: &Live, draft: &Draft, k: &Kit) -> Option<El> {
                 .min_w(0.)
                 .gap(4.)
                 .center_y()
-                .children(
-                    (count == 0).then(|| target_button(Kind::Project, &ui::FOLDER, project(), k)),
-                )
+                .children((count == 0).then(|| {
+                    target_button(Kind::Project, &ui::FOLDER, project(), k).expanded(
+                        l.composer
+                            .menu
+                            .as_ref()
+                            .is_some_and(|m| m.kind == Kind::Project),
+                    )
+                }))
                 .children((count > 0 || projects::supported(l, draft)).then(projects))
                 .child(target)
                 .children(branch),
