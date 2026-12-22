@@ -106,7 +106,7 @@ fn result(run: &RunView, expanded: bool, compact: bool, k: &Kit) -> El {
                     .truncate(),
             ),
         )
-        .child(actions(run, k).w(74.).justify_end());
+        .child(actions(run, k).min_w(82.).justify_end());
     let mut result = col()
         .key(format!("automation-row-{}", run.id))
         .w_full()

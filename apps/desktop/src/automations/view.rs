@@ -74,6 +74,8 @@ pub fn view(s: &Workspace, k: &Kit, layers: &mut Vec<El>) -> El {
             tools = tools.child(choices::filters(s, k, layers));
         }
         content = content.child(tools).child(ui::divider(k));
+    } else {
+        content = content.child(ui::divider(k).mt(8.));
     }
     if let Some(error) = &a.error {
         content = content.child(
@@ -316,6 +318,11 @@ fn definition(s: &Workspace, k: &Kit, d: &AutomationView, compact: bool) -> El {
             controls::action(
                 Button::new("Run")
                     .icon(&PLAY)
+                    .disabled(
+                        a.runs
+                            .iter()
+                            .any(|r| r.definition_id == d.id && !r.terminal),
+                    )
                     .on_press(move |s: &mut Workspace| super::run_now(s, &run_id)),
                 k,
             )
@@ -427,11 +434,11 @@ fn history(a: &State, d: &AutomationView, due: Option<&str>, k: &Kit) -> El {
     .press_on_return()
     .label(format!("Run history for {}", d.spec.name))
     .description(format!("{status} · {second}"))
-    .help(format!(
-        "Run history · {}\n{}",
-        d.spec.name,
-        super::definition_due_help(d).unwrap_or(activity)
-    ))
+    .help(if activity.is_empty() {
+        format!("Run history · {}", d.spec.name)
+    } else {
+        format!("Run history · {}\n{status} · {activity}", d.spec.name)
+    })
     .on_press(move |s: &mut Workspace, tx: &mut rune::Tx| {
         let a = &mut live_mut(s).automations;
         a.inbox = true;

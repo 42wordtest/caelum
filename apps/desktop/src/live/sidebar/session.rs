@@ -440,6 +440,13 @@ pub(super) fn view(
 
 pub(in crate::live) fn preview(s: &Workspace, k: &Kit) -> Option<El> {
     let l = live(s);
+    if l.base_obscured()
+        || crate::context::is_open(s)
+        || l.feed.project_drag.is_some()
+        || !s.sidebar_visible()
+    {
+        return None;
+    }
     let index = l.feed.navigation.preview?;
     let session = l.app.sessions.get(index)?;
     let title = ui::tabs::title_line(&session.title);
