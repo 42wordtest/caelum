@@ -16,7 +16,7 @@ pub(super) enum Dock {
 
 impl Dock {
     pub(super) fn for_checkout(l: &Live, id: &str, c: &Checkout) -> Self {
-        if c.is_personal(id) || c.shows_runner_setup() {
+        if !c.has_conversation_editor(id) {
             return Self::Setup;
         }
         if l.remote
@@ -26,14 +26,7 @@ impl Dock {
         {
             return Self::Setup;
         }
-        match &c.phase {
-            Phase::Ready { .. } => Self::Draft,
-            Phase::Prepare {
-                machine,
-                new_branch: None,
-            } if matches!(machine.state.as_str(), "archived" | "stopped") => Self::Draft,
-            _ => Self::Setup,
-        }
+        Self::Draft
     }
 }
 

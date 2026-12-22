@@ -212,6 +212,8 @@ fn store_persists_deduplicates_filters_and_merges_opencode_history() {
     let day1 = 1_760_000_000_000_u64;
     let day2 = day1 + 86_400_000;
     let codex_row = Record {
+        pr: None,
+        pr_branch: None,
         project: "/repo/caelum".into(),
         provider: StatsProvider::Codex,
         session: "s1".into(),
@@ -236,6 +238,8 @@ fn store_persists_deduplicates_filters_and_merges_opencode_history() {
     // Duplicate primary key must be ignored.
     store.record(codex_row);
     store.record(Record {
+        pr: None,
+        pr_branch: None,
         project: "/repo/caelum".into(),
         provider: StatsProvider::OpenCode,
         session: "oc1".into(),
@@ -258,6 +262,8 @@ fn store_persists_deduplicates_filters_and_merges_opencode_history() {
     });
     // Invalid record increments dropped count.
     store.record(Record {
+        pr: None,
+        pr_branch: None,
         project: String::new(),
         provider: StatsProvider::Codex,
         session: "s2".into(),
@@ -378,6 +384,8 @@ fn session_spend_is_scoped_deduplicated_and_restored_across_models() {
             .unwrap()
     };
     let mut row = Record {
+        pr: None,
+        pr_branch: None,
         project: key.scope.project.clone(),
         provider: StatsProvider::Codex,
         session: key.id.clone(),
@@ -447,6 +455,8 @@ fn spend_migration_never_labels_legacy_estimates_as_reported() {
         id: "thread".into(),
     };
     Record {
+        pr: None,
+        pr_branch: None,
         project: key.scope.project.clone(),
         provider: StatsProvider::Codex,
         session: key.id.clone(),

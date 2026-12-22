@@ -14,6 +14,37 @@ pub(super) struct PendingCiFix {
 }
 
 impl Workspace {
+    /// A turn belongs to the session's recorded branch, not whichever PR
+    /// happens to be open in the checkout or on a previous branch.
+    pub(super) fn turn_pull_request(&self, session: &Session) -> (Option<u64>, Option<String>) {
+        let project = &session.scope.project;
+        if let Some(SessionOrigin::PullRequestCheck {
+            project: source,
+            pr_number,
+            ..
+        }) = &session.origin
+        {
+            return (
+                (self.group_path(source) == self.group_path(project)).then_some(*pr_number),
+                None,
+            );
+        }
+        let Some(details) = &session.details else {
+            return (None, None);
+        };
+        let Some(branch) = details
+            .branch
+            .as_deref()
+            .filter(|b| !details.branch_is_current && !b.is_empty())
+        else {
+            return (None, None);
+        };
+        match self.services.branch_pull_request(project, branch) {
+            Some(pr) => (Some(pr.number), None),
+            None => (None, Some(branch.to_owned())),
+        }
+    }
+
     /// Surface feedback only on branches attributed to this session.
     pub fn requested_changes(&self, session: &Session) -> Option<&GitHubPullRequest> {
         let details = session.details.as_ref()?;

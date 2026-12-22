@@ -401,13 +401,8 @@ pub(super) fn on_key(
             let Some(next) = next else { return true };
             tx.scroll_into_view(key(next, false));
             tx.focus_when_shown(key(next, false), true);
-            match next {
-                Item::Thread(FeedSession::Local(index)) => super::select(s, *index),
-                Item::Thread(FeedSession::Vm(link)) => {
-                    crate::remote::open_session_row(s, link);
-                    s.finish_sidebar_navigation();
-                }
-                Item::Header { .. } => {}
+            if let Item::Thread(entry) = next {
+                super::select_feed(s, entry);
             }
         }
         _ => return false,
