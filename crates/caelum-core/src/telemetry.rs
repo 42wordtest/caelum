@@ -19,6 +19,7 @@ mod tests;
 mod turns;
 
 use meter::Meter;
+pub(crate) use resonance::execution_enabled;
 pub use session::SessionSpend;
 pub(crate) use turns::boat;
 pub(crate) use turns::Tracking;
@@ -31,6 +32,7 @@ pub struct Record {
     // Export-only context. Branches never enter usage storage or the wire format.
     pub(crate) pr: Option<u64>,
     pub(crate) pr_branch: Option<String>,
+    execution: Option<Box<resonance::execution::Evidence>>,
     project: String,
     provider: StatsProvider,
     session: String,
