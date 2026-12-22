@@ -6,7 +6,7 @@ use crate::{
     live::{live, live_mut},
     on_key, ui,
 };
-use rune::{Color, El, Shape, SurfaceFit, TextStyle, canvas, col, el, icon, row, text, text_input};
+use rune::{El, Shape, SurfaceFit, TextStyle, canvas, col, el, icon, row, text, text_input};
 use rune_kit::{ButtonVariant, Kit, ScrollBar, glyphs};
 
 pub(crate) fn wordmark(k: &Kit, scale: f32) -> El {
@@ -42,7 +42,7 @@ pub fn view(
     let background = el()
         .key("home-background")
         .pin(Some(0.0), Some(0.0), Some(0.0), Some(0.0))
-        .fill(k.c.bg_base)
+        .fill(k.c.surface_base)
         .a11y_hidden();
     let id = super::backgrounds::normalized(&l.app.preferences.home_background);
     let is_default = id == super::backgrounds::DEFAULT;
@@ -102,11 +102,25 @@ pub fn view(
                 .map(|error| ui::notice("Workspace error", error, k).role("alert")),
         );
     let (top, bottom) = if is_default && k.dark {
-        (Color::BLACK.alpha(0.18), Color::BLACK.alpha(0.65))
+        (
+            k.alpha(k.c.surface_base, 0.18),
+            k.alpha(k.c.surface_base, 0.65),
+        )
     } else if k.dark {
-        (Color::BLACK.alpha(0.28), Color::BLACK.alpha(0.62))
+        (
+            k.alpha(k.c.surface_base, 0.28),
+            k.alpha(k.c.surface_base, 0.62),
+        )
+    } else if is_default {
+        (
+            k.alpha(k.c.surface_base, 0.36),
+            k.alpha(k.c.surface_base, 0.62),
+        )
     } else {
-        (k.alpha(k.c.bg_base, 0.36), k.alpha(k.c.bg_base, 0.62))
+        (
+            k.alpha(k.c.surface_base, 0.58),
+            k.alpha(k.c.surface_base, 0.76),
+        )
     };
     let canvas = col()
         .key("home-canvas")
