@@ -166,6 +166,19 @@ impl Checkout {
         self.root.as_deref()?.rsplit('/').next()
     }
 
+    pub fn has_conversation_editor(&self, id: &str) -> bool {
+        !self.is_personal(id)
+            && !self.shows_runner_setup()
+            && match &self.phase {
+                Phase::Ready { .. } => true,
+                Phase::Prepare {
+                    machine,
+                    new_branch: None,
+                } => matches!(machine.state.as_str(), "archived" | "stopped"),
+                _ => false,
+            }
+    }
+
     pub fn shows_runner_setup(&self) -> bool {
         self.opencode_runner
             && self.thread.provider == super::VmProvider::OpenCode

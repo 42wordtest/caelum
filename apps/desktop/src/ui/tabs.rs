@@ -301,11 +301,8 @@ impl State {
 }
 
 fn activate(s: &mut Workspace, tab: &Open) {
-    let target = tab.target(&live(s).app);
-    match target {
-        Some(FeedSession::Local(index)) => crate::live::select_session(s, index),
-        Some(FeedSession::Vm(link)) => crate::remote::open_session_row(s, &link),
-        None => {}
+    if let Some(target) = tab.target(&live(s).app) {
+        crate::live::select_feed(s, &target);
     }
 }
 
@@ -669,7 +666,7 @@ fn threads(s: &Workspace, k: &Kit, viewport: Option<f32>) -> El {
     let labels = labels(l, selected, sizing.title, k);
     let slots: Vec<_> = labels.iter().map(|label| label.slot).collect();
     let expanded = slots.iter().any(|slot| slot.expanded);
-    let group_kit = expanded.then(|| groups::strip_kit(k));
+    let group_kit = (expanded || k.c.bg_deep.a < 1.0).then(|| groups::strip_kit(k, expanded));
     let selected = selected.and_then(|i| slots.iter().position(|slot| slot.represents(i)));
     let titled = sizing
         .title

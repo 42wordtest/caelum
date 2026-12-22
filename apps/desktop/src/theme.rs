@@ -93,10 +93,7 @@ pub(crate) fn help_look(k: &Kit) -> rune::HelpLook {
 }
 
 pub(crate) fn row_title(k: &Kit) -> TextStyle {
-    TextStyle {
-        size: 13.0,
-        ..k.ty.ui_medium
-    }
+    k.ty.ui_medium
 }
 
 pub(crate) fn page_title() -> TextStyle {
@@ -145,51 +142,51 @@ pub fn appearance(dark: bool, family: &str, accent_name: &str) -> Kit {
     let values = match (family, dark) {
         ("vercel" | "translucent", true) => [
             "#000000", "#080808", "#101010", "#141414", "#1c1c1c", "#232323", "#323232", "#494949",
-            "#ededed", "#a8a8a8", "#898989", "#ededed", "#ededed", "#46c983", "#ff6369",
+            "#ededed", "#a8a8a8", "#898989", "#ededed", "#ededed", "#46c983", "#ff6369", "#d9ad57",
         ],
         ("vercel" | "translucent", false) => [
             "#ffffff", "#fafafa", "#f7f7f7", "#f2f2f2", "#ededed", "#e7e7e7", "#d9d9d9", "#bdbdbd",
-            "#171717", "#606060", "#747474", "#171717", "#171717", "#007a43", "#c92035",
+            "#171717", "#606060", "#747474", "#171717", "#171717", "#007a43", "#c92035", "#946200",
         ],
         ("linear", true) => [
-            "#0f1011", "#08090a", "#141517", "#1b1c1f", "#23252a", "#222326", "#2c2e33", "#3e4047",
-            "#f7f8f8", "#8a8f98", "#62666d", "#7170ff", "#5e6ad2", "#4cb782", "#eb5757",
+            "#0f1011", "#08090a", "#141517", "#1b1c1f", "#23252a", "#2a2c31", "#353840", "#494c56",
+            "#f7f8f8", "#8a8f98", "#7e838c", "#7170ff", "#5e6ad2", "#4cb782", "#eb5757", "#d9ad57",
         ],
         ("linear", false) => [
-            "#ffffff", "#f7f8f9", "#f4f5f8", "#ffffff", "#ebeef2", "#ebedf0", "#dfe1e6", "#c5c8d0",
-            "#1d1f24", "#5f6672", "#8a909b", "#5e6ad2", "#5e6ad2", "#268757", "#c93737",
+            "#ffffff", "#f7f8f9", "#f4f5f8", "#eff1f5", "#e6e9ef", "#dcdfe6", "#cfd3dc", "#b8bdc8",
+            "#1d1f24", "#59606c", "#6e7480", "#5e6ad2", "#5e6ad2", "#1f7a4d", "#c93737", "#946200",
         ],
         ("catppuccin", true) => [
-            "#1e1e2e", "#181825", "#262738", "#313244", "#45475a", "#313244", "#45475a", "#585b70",
-            "#cdd6f4", "#a6adc8", "#7f849c", "#cba6f7", "#6c468f", "#a6e3a1", "#f38ba8",
+            "#1e1e2e", "#181825", "#262738", "#313244", "#45475a", "#45475a", "#585b70", "#6c7086",
+            "#cdd6f4", "#a6adc8", "#8990a8", "#cba6f7", "#6c468f", "#a6e3a1", "#f38ba8", "#f9e2af",
         ],
         ("catppuccin", false) => [
-            "#eff1f5", "#e6e9ef", "#f8f9fc", "#ffffff", "#dce0e8", "#dce0e8", "#bcc0cc", "#acb0be",
-            "#4c4f69", "#6c6f85", "#8c8fa1", "#8839ef", "#8839ef", "#287e1b", "#b3214d",
+            "#eff1f5", "#e6e9ef", "#f8f9fc", "#ffffff", "#dce0e8", "#d2d6e0", "#bcc0cc", "#acb0be",
+            "#4c4f69", "#5d6076", "#6c6f85", "#8839ef", "#8839ef", "#287e1b", "#b3214d", "#8c5a00",
         ],
         ("nord", true) => [
-            "#2e3440", "#272c36", "#353c4a", "#3b4252", "#434c5e", "#3b4252", "#4c566a", "#5e6a82",
-            "#eceff4", "#a7b0c0", "#818b9e", "#88c0d0", "#376778", "#a3be8c", "#e0949c",
+            "#2e3440", "#272c36", "#353c4a", "#3b4252", "#434c5e", "#4c566a", "#5e6a82", "#707e98",
+            "#eceff4", "#a7b0c0", "#8e99ad", "#88c0d0", "#376778", "#a3be8c", "#e0949c", "#ebcb8b",
         ],
         ("nord", false) => [
-            "#eceff4", "#e5e9f0", "#f5f7fa", "#ffffff", "#d8dee9", "#d8dee9", "#bac4d4", "#a4b1c5",
-            "#2e3440", "#5b667a", "#7b869a", "#3b7189", "#3b7189", "#466834", "#9e3b4e",
+            "#eceff4", "#e5e9f0", "#f5f7fa", "#ffffff", "#d8dee9", "#cfd6e2", "#bac4d4", "#a4b1c5",
+            "#2e3440", "#525d70", "#616d82", "#3b7189", "#3b7189", "#466834", "#9e3b4e", "#855700",
         ],
         ("tokyo-night", true) => [
-            "#1a1b26", "#16161e", "#202334", "#24283b", "#292e42", "#292e42", "#3b4261", "#545c7e",
-            "#c0caf5", "#9aa5ce", "#737aa2", "#7aa2f7", "#3d59a1", "#9ece6a", "#f7768e",
+            "#1a1b26", "#16161e", "#202334", "#24283b", "#292e42", "#353b54", "#464e70", "#5b648a",
+            "#c0caf5", "#9aa5ce", "#818cb8", "#7aa2f7", "#3d59a1", "#9ece6a", "#f7768e", "#e0af68",
         ],
         ("tokyo-night", false) => [
-            "#e1e2e7", "#d5d6db", "#e9eaef", "#f0f0f4", "#cbd0df", "#cfd3de", "#b4bdd2", "#9aa5c0",
-            "#343b58", "#526078", "#748096", "#2e5f9d", "#34548a", "#385f0d", "#9f2240",
+            "#e1e2e7", "#d5d6db", "#e9eaef", "#f0f0f4", "#cbd0df", "#c2c7d6", "#adb6cb", "#95a0ba",
+            "#343b58", "#4d5a72", "#5b6780", "#2e5f9d", "#34548a", "#385f0d", "#9f2240", "#7a4f00",
         ],
         (_, true) => [
-            "#0c0c0d", "#111113", "#161618", "#1c1c1f", "#242428", "#1f1f23", "#2a2a30", "#3c3c44",
-            "#f2f2f4", "#a1a3ad", "#8b8e99", "#f2f2f4", "#f2f2f4", "#46c983", "#ff6369",
+            "#0c0c0d", "#111113", "#161618", "#1c1c1f", "#242428", "#2a2a30", "#383840", "#4a4a54",
+            "#f2f2f4", "#a1a3ad", "#8b8e99", "#f2f2f4", "#f2f2f4", "#46c983", "#ff6369", "#d9ad57",
         ],
         (_, false) => [
-            "#ffffff", "#f5f5f6", "#f7f7f8", "#ffffff", "#ececef", "#ebebee", "#dcdce0", "#c4c4ca",
-            "#16161a", "#555761", "#5f616c", "#16161a", "#16161a", "#007a43", "#c92035",
+            "#ffffff", "#f5f5f6", "#f7f7f8", "#f1f1f4", "#e7e7eb", "#dedee3", "#d0d0d6", "#b8b8c0",
+            "#16161a", "#555761", "#5f616c", "#16161a", "#16161a", "#007a43", "#c92035", "#946200",
         ],
     };
     let [
@@ -208,6 +205,7 @@ pub fn appearance(dark: bool, family: &str, accent_name: &str) -> Kit {
         mut solid,
         success,
         danger,
+        warning,
     ] = values.map(|value| hex(value).unwrap());
     let custom_accent = match accent_name {
         "violet" => Some(("#6c56b0", "#a39af6", "#6659b0")),
@@ -240,11 +238,9 @@ pub fn appearance(dark: bool, family: &str, accent_name: &str) -> Kit {
         matches!(family, "caelum" | "vercel" | "translucent") && custom_accent.is_none();
     k.c.submit_fg = if monochrome && dark { bg } else { Color::WHITE };
     k.c.submit_icon = k.c.submit_fg;
-    if monochrome {
-        k.c.bg_contrast = solid;
-        k.c.text_contrast = k.c.submit_fg;
-        k.c.knob_on = k.c.submit_fg;
-    }
+    k.c.bg_contrast = solid;
+    k.c.text_contrast = k.c.submit_fg;
+    k.c.knob_on = k.c.submit_fg;
     k.c.text_base = text;
     k.c.text_strong = text;
     k.c.text_muted = muted;
@@ -278,12 +274,15 @@ pub fn appearance(dark: bool, family: &str, accent_name: &str) -> Kit {
     k.c.success.icon = success;
     k.c.success.fg = success;
     k.c.success.bg = k.alpha(success, tint_alpha);
+    k.c.success.border = k.alpha(success, 0.24);
     k.c.danger.icon = danger;
     k.c.danger.fg = danger;
     k.c.danger.bg = k.alpha(danger, tint_alpha);
-    k.c.warning.fg = color("#946200", "#d9ad57");
-    k.c.warning.icon = k.c.warning.fg;
-    k.c.warning.bg = k.alpha(k.c.warning.fg, tint_alpha);
+    k.c.danger.border = k.alpha(danger, 0.24);
+    k.c.warning.fg = warning;
+    k.c.warning.icon = warning;
+    k.c.warning.bg = k.alpha(warning, tint_alpha);
+    k.c.warning.border = k.alpha(warning, 0.24);
     k.radius.md = 6.0;
     k.radius.lg = 10.0;
     k.motion.control = rune::Spring::new(0.10, 0.0);
@@ -350,15 +349,20 @@ pub fn with_contrast(mut k: Kit, contrast: i8) -> Kit {
         k.c.border_muted = k.c.border_weak;
         k.c.border_base = k.c.border_base.mix(k.c.text_base, boost);
         k.c.std_border = k.c.border_base;
+        k.c.layer_04 = k.c.border_base;
         k.c.border_strong = k.c.border_strong.mix(k.c.text_base, boost);
         k.c.text_muted = k.c.text_muted.mix(k.c.text_base, boost * 1.2);
         k.c.text_weak = k.c.text_muted;
+        k.c.text_faint = k.c.text_faint.mix(k.c.text_base, boost * 0.8);
+        k.c.icon_faint = k.c.text_faint;
     } else if contrast < 0 {
         let soften = f32::from(contrast.unsigned_abs().min(2)) * 0.25;
         k.c.border_weak = k.c.border_weak.mix(k.c.bg_base, soften);
         k.c.border_muted = k.c.border_weak;
         k.c.border_base = k.c.border_base.mix(k.c.bg_base, soften * 0.8);
         k.c.std_border = k.c.border_base;
+        k.c.layer_04 = k.c.border_base;
+        k.c.border_strong = k.c.border_strong.mix(k.c.bg_base, soften * 0.6);
     }
     k
 }

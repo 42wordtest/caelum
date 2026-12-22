@@ -11,14 +11,14 @@ use std::{
 type Rect = rune::Live<[f32; 4]>;
 
 // Only the mounted virtual window of each scrolling pane is retained.
-pub(super) struct ScrollFrame {
-    owner: usize,
+pub(crate) struct ScrollFrame {
+    owner: FeedSession,
     pub(super) viewport: Rect,
     rows: RefCell<Vec<(String, Rect)>>,
 }
 
 impl ScrollFrame {
-    pub(super) fn new(owner: usize, pos: ScrollPos) -> Option<Rc<Self>> {
+    pub(super) fn new(owner: FeedSession, pos: ScrollPos) -> Option<Rc<Self>> {
         matches!(
             pos.source,
             rune::ScrollSource::Direct
@@ -34,7 +34,7 @@ impl ScrollFrame {
         })
     }
 
-    pub(super) fn row(&self, id: String, body: El) -> El {
+    pub(crate) fn row(&self, id: String, body: El) -> El {
         let rect = Rect::new([0.; 4]);
         let body = body.drawn_rect_into(&rect);
         self.rows.borrow_mut().push((id, rect));
@@ -54,23 +54,12 @@ impl ScrollFrame {
             .min_by(|a, b| a.1.abs().total_cmp(&b.1.abs()))
             .map(|(id, inset)| Bookmark {
                 prefix,
-                owner: self.owner,
+                owner: self.owner.clone(),
                 entry: id.clone(),
                 inset,
                 settled: false,
             })
     }
-}
-
-pub(super) fn set_far_from_bottom(s: &mut Workspace, index: usize, far: bool) -> bool {
-    let Some(place) = s.live.as_mut().and_then(|l| l.reading.get_mut(index)) else {
-        return false;
-    };
-    if place.far_from_bottom == far {
-        return false;
-    }
-    place.far_from_bottom = far;
-    true
 }
 
 #[allow(clippy::too_many_arguments)]
@@ -140,19 +129,55 @@ pub(crate) fn wrap_with_jump(
 #[derive(Clone)]
 pub(crate) struct Bookmark {
     pub(super) prefix: &'static str,
-    pub(super) owner: usize,
+    pub(super) owner: FeedSession,
     pub(super) entry: String,
     pub(super) inset: f32,
     pub(super) settled: bool,
 }
 
-pub(super) struct Place {
+#[derive(Default)]
+pub(crate) struct Place {
     pub(super) position: Rc<Cell<ScrollPos>>,
     pub(super) far_from_bottom: bool,
     pub(super) bookmark: Option<Bookmark>,
 }
 
 impl Place {
+    pub(crate) fn restore_thread(
+        &self,
+        thread: &str,
+        lines: &[caelum_core::remote::Line],
+        caught_up: bool,
+        tx: &mut Tx,
+    ) {
+        let key = format!("remote-transcript-{thread}");
+        if let Some(mark) = &self.bookmark
+            && lines
+                .iter()
+                .enumerate()
+                .any(|(i, line)| crate::remote::line_key(line, i) == mark.entry)
+        {
+            let row = format!("remote-line-{thread}-{}", mark.entry);
+            tx.scroll_center_in_instant(key, &row);
+            tx.scroll_key_to(row, mark.inset);
+        } else {
+            self.restore(key, caught_up, tx);
+        }
+    }
+
+    pub(crate) fn current(&self) -> ScrollPos {
+        self.position.get()
+    }
+
+    pub(crate) fn restore(&self, key: String, caught_up: bool, tx: &mut Tx) {
+        let position = self.current();
+        if position.offset[1] < position.max[1] - 1.0 {
+            tx.scroll_to_y(key, position.offset[1]);
+        } else if caught_up {
+            tx.scroll_to_bottom_instant(key);
+        }
+    }
+
     pub(super) fn new(offset: f32) -> Self {
         let mut position = ScrollPos::default();
         if offset >= 0.0 {
@@ -205,7 +230,10 @@ impl Live {
         // Reading window_layout during wheel input makes every scroll tick
         // rebuild the workspace. Rune updates drawn rects without a commit.
         let frame = self.scroll_frames[usize::from(prefix == "split")].borrow();
-        if let Some(frame) = frame.as_ref().filter(|f| f.owner == owner) {
+        if let Some(frame) = frame
+            .as_ref()
+            .filter(|f| f.owner == FeedSession::Local(owner))
+        {
             return frame.bookmark(prefix);
         }
         let viewport = rune::memo::window_layout(&format!("{prefix}-transcript-{owner}"));
@@ -220,7 +248,7 @@ impl Live {
                     inset.abs(),
                     Bookmark {
                         prefix,
-                        owner,
+                        owner: FeedSession::Local(owner),
                         entry: id.clone(),
                         inset,
                         settled: false,
@@ -243,8 +271,11 @@ impl Live {
     }
 
     pub(crate) fn park_reading(&mut self, mark: Bookmark) {
-        let owner = mark.owner;
-        if let Some(place) = self.reading.get_mut(owner) {
+        let place = match &mark.owner {
+            FeedSession::Local(i) => self.reading.get_mut(*i),
+            FeedSession::Vm(link) => self.remote.reading_place_mut(&link.thread),
+        };
+        if let Some(place) = place {
             place.bookmark = Some(mark);
         }
     }
@@ -254,10 +285,12 @@ impl Live {
         for (prefix, slot) in ["live", "split"].into_iter().zip(&self.scroll_frames) {
             let Some(frame) = slot.take() else { continue };
             marks.retain(|mark| mark.prefix != prefix);
-            let Some(place) = self.reading.get(frame.owner) else {
+            let Some(pos) = (match &frame.owner {
+                FeedSession::Local(i) => self.reading.get(*i).map(Place::current),
+                FeedSession::Vm(link) => self.remote.reading(&link.thread),
+            }) else {
                 continue;
             };
-            let pos = place.position.get();
             if pos.offset[1] < pos.max[1] - 1.
                 && let Some(mark) = frame.bookmark(prefix)
             {
@@ -270,6 +303,22 @@ impl Live {
     pub(crate) fn park_visible_reading(&mut self) {
         for mark in self.take_reading_anchors() {
             self.park_reading(mark);
+        }
+    }
+
+    pub(crate) fn park_thread_reading(&mut self) {
+        let frame = self.scroll_frames[0].get_mut();
+        if let Some(FeedSession::Vm(link)) = frame.as_ref().map(|f| &f.owner)
+            && let Some(place) = self.remote.reading_place_mut(&link.thread)
+        {
+            let pos = place.current();
+            if let Some(frame) = frame.take() {
+                place.bookmark = if pos.offset[1] < pos.max[1] - 1. {
+                    frame.bookmark("remote")
+                } else {
+                    None
+                };
+            }
         }
     }
 
@@ -303,13 +352,12 @@ impl Live {
             tx.scroll_center_in_instant(format!("{}-transcript-{index}", mark.prefix), &row);
             tx.scroll_key_to(row, mark.inset);
         } else {
-            let position = self.reading_position(index);
             let key = format!("{prefix}-transcript-{index}");
-            if position.offset[1] < position.max[1] - 1.0 {
-                tx.scroll_to_y(key, position.offset[1]);
-            } else if self.catchup.local(index).is_none_or(|mark| mark.reached) {
-                tx.scroll_to_bottom_instant(key);
-            }
+            self.reading[index].restore(
+                key,
+                self.catchup.local(index).is_none_or(|mark| mark.reached),
+                tx,
+            );
         }
     }
 

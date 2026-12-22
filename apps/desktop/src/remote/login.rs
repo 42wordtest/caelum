@@ -79,7 +79,7 @@ pub(crate) fn is_runner(l: &Live, id: &str) -> bool {
 }
 
 fn runner_id(l: &Live) -> Option<String> {
-    let id = if l.panels.screen == Screen::Remote {
+    let id = if l.managed_thread() {
         l.app.remote.saved.selected.clone()?
     } else {
         checkout_id(l.app.active_project.as_deref()?)?.to_owned()

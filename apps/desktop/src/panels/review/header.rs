@@ -27,8 +27,6 @@ pub(crate) fn navigation(s: &Workspace, k: &Kit) -> El {
                 "Back to Overview"
             } else if l.panels.review_return == Screen::Home {
                 "Back to Home"
-            } else if l.panels.review_return == Screen::Remote {
-                "Back to VM session"
             } else {
                 "Back to session"
             },
@@ -36,6 +34,7 @@ pub(crate) fn navigation(s: &Workspace, k: &Kit) -> El {
         .on_press(|s: &mut Workspace, tx: &mut rune::Tx| {
             let l = live_mut(s);
             if l.panels.review_return == Screen::Conversation
+                && l.app.remote.saved.selected.is_none()
                 && !l.split.is_open()
                 && let Some(index) = l
                     .panels

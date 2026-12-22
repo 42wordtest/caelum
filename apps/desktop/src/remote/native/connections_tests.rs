@@ -206,7 +206,7 @@ fn removing_an_endpoint_before_its_start_error_is_shown_announces_one_disconnect
 fn incomplete_personal_checkouts_never_start_a_boat_connection() {
     fn assert_removed(app: &Workspace, id: &str) {
         assert!(matches!(
-            super::super::unavailable(app, id),
+            app.checkout_blocker(id),
             Some(super::super::Blocked::SshRemoved)
         ));
         let mut connections = Connections::default();

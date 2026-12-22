@@ -12,14 +12,14 @@ use rune::{El, row};
 use rune_kit::Kit;
 
 pub(super) fn target(l: &Live) -> Option<usize> {
-    if matches!(l.panels.screen, Screen::Home | Screen::Remote) {
+    if l.panels.screen == Screen::Home {
         return None;
     }
     split::composer_target(l).or(l.app.selected)
 }
 
 pub(super) fn view(s: &Workspace, l: &Live, k: &Kit, prefs: &MonitorPreferences) -> El {
-    if l.panels.screen == Screen::Remote
+    if l.managed_thread()
         && let Some(id) = l.app.remote.saved.selected.as_ref()
         && let Some(c) = l.app.remote.saved.checkouts.get(id)
     {
