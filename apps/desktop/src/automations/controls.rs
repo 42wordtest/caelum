@@ -97,16 +97,13 @@ impl Picker {
 }
 
 pub(super) fn primary(button: Button, disabled: bool, k: &Kit) -> El {
-    let action = if disabled {
-        let (fill, ink) = (k.c.layer_03, k.c.text_muted);
-        button
-            .skin_with(move |skin| skin.fill(fill).ink(ink).disabled_opacity(1.))
-            .disabled(true)
-            .build(k)
-    } else {
-        button.variant(ButtonVariant::Contrast).build(k)
-    };
-    action.min_w(76.).radius(7.).press_on_return()
+    button
+        .variant(ButtonVariant::Contrast)
+        .disabled(disabled)
+        .build(k)
+        .min_w(76.)
+        .radius(7.)
+        .press_on_return()
 }
 
 pub(super) fn secondary(button: Button, k: &Kit) -> El {
