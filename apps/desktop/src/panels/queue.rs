@@ -195,7 +195,7 @@ pub fn queue_section(s: &Workspace, k: &Kit, index: usize, activity: Option<El>)
 pub fn composer_context(s: &Workspace, k: &Kit, index: usize) -> El {
     let mut context = col().w_full().gap(4.0);
     if let Some(error) = live(s).app.persistence_error() {
-        context = context.child(label(error, k));
+        context = context.child(label(error, k).color(k.c.danger.fg).role("alert"));
     }
     context.child(crate::composer::attachments(s, k, index))
 }
@@ -316,10 +316,34 @@ fn queued_messages(s: &Workspace, k: &Kit, index: usize) -> El {
 }
 
 fn local_actions(s: &Workspace, k: &Kit, index: usize, position: usize) -> El {
-    let queue = &live(s).app.sessions[index].queue;
+    let l = live(s);
+    let session = &l.app.sessions[index];
+    let queue = &session.queue;
     // A provider update can drain the front of the queue between layout and press.
     let snapshot = std::rc::Rc::new(queue[position].clone());
-    let mut actions = row().center_y().group_opacity(0., 1.);
+    let send_now = snapshot.clone();
+    let send_disabled = !crate::remote::native::ready(l)
+        || !session.interactive()
+        || session.stopping()
+        || !session.inbox.items.is_empty();
+    let mut actions = row().center_y().group_opacity(0., 1.).child(
+        row_action(k, &crate::SEND, "Send now", send_disabled, move |s| {
+            let l = live_mut(s);
+            if l.app.sessions[index].queue.get(position) != Some(&*send_now) {
+                return;
+            }
+            l.schedule();
+            if l.app.send_queued_now(index, position) && l.app.sessions[index].queue.is_empty() {
+                l.panels.expanded_queues.remove(&index);
+            }
+        })
+        .help(if session.working() {
+            "Stop current turn and send now"
+        } else {
+            "Send this message now"
+        })
+        .key(format!("send-now-queued-{index}-{position}")),
+    );
     if queue.len() > 1 {
         let reorder = |icon, label: &str, target: Option<usize>| {
             let expected = snapshot.clone();
@@ -358,31 +382,29 @@ fn local_actions(s: &Workspace, k: &Kit, index: usize, position: usize) -> El {
     };
     let edit = snapshot.clone();
     actions
-        .child(
-            row_action(
-                k,
-                &ui::EDIT,
-                "Edit queued message",
-                !can_edit(s),
-                move |s| {
-                    if !can_edit(s)
-                        || live(s).app.sessions[index].queue.get(position) != Some(&*edit)
-                    {
-                        return;
-                    }
-                    let l = live_mut(s);
-                    let queued = l.app.sessions[index].queue.remove(position);
-                    let (text, attachments) = caelum_core::application::split_context(&queued.text);
-                    l.drafts[index] = TextEdit::new(text);
-                    l.app.sessions[index].attachments = attachments;
-                    l.app.sessions[index].options = queued.options;
-                    l.app.options_changed(index);
-                    l.panels.expanded_queues.remove(&index);
-                    l.drafts[index].focused = true;
-                },
-            )
-            .key(format!("edit-queued-{index}-{position}")),
-        )
+        .child({
+            let editable = can_edit(s);
+            let button = row_action(k, &ui::EDIT, "Edit queued message", !editable, move |s| {
+                if !can_edit(s) || live(s).app.sessions[index].queue.get(position) != Some(&*edit) {
+                    return;
+                }
+                let l = live_mut(s);
+                let queued = l.app.sessions[index].queue.remove(position);
+                let (text, attachments) = caelum_core::application::split_context(&queued.text);
+                l.drafts[index] = TextEdit::new(text);
+                l.app.sessions[index].attachments = attachments;
+                l.app.sessions[index].options = queued.options;
+                l.app.options_changed(index);
+                l.panels.expanded_queues.remove(&index);
+                l.drafts[index].focused = true;
+            })
+            .key(format!("edit-queued-{index}-{position}"));
+            if editable {
+                button
+            } else {
+                button.help("Clear the current draft to edit this queued message")
+            }
+        })
         .child(
             row_action(
                 k,

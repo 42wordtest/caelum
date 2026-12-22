@@ -103,13 +103,18 @@ pub(super) fn toolbar(
                     .build(k)
                     .key(key("worktrees-clear")),
             )
-            .child(
-                ui::Button::new("Copy paths")
+            .child({
+                let copy_key = key("worktrees-copy");
+                let copied = s.copy_feedback.is_active(&copy_key, s.clock);
+                let feedback_key = copy_key.clone();
+                ui::Button::new(if copied { "Copied" } else { "Copy paths" })
                     .variant(ButtonVariant::GhostMuted)
-                    .on_press_tx(move |_: &mut Workspace, tx: &mut rune::Tx| tx.copy(copy.clone()))
+                    .on_press_tx(move |s: &mut Workspace, tx: &mut rune::Tx| {
+                        crate::copy_feedback::text(s, tx, feedback_key.clone(), copy.clone());
+                    })
                     .build(k)
-                    .key(key("worktrees-copy")),
-            )
+                    .key(copy_key)
+            })
             .child(
                 ui::Button::new(if confirming {
                     "Confirm delete"

@@ -661,3 +661,42 @@ fn composer_activity_is_visible_without_sidebar_and_settles_with_reduced_motion(
         );
     }
 }
+
+#[test]
+fn composer_and_queue_send_now_interrupt_and_prioritize() {
+    let mut rt = design_runtime("composer-queued", (800.0, 620.0));
+    rt.update(|s, _| {
+        s.live.as_mut().unwrap().app.sessions[0].remote_id = Some("ses_queued".into());
+    });
+    assert!(
+        rt.find("send-now").is_some(),
+        "Send now appears while queueing with a non-empty draft"
+    );
+    fill(&mut rt, "live-draft-0", "");
+    assert!(
+        rt.find("send-now").is_none(),
+        "Send now hides when the draft is empty"
+    );
+    fill(&mut rt, "live-draft-0", "Urgent follow-up");
+    click(&mut rt, "send-now");
+    let l = rt.state.live.as_ref().unwrap();
+    assert!(l.drafts[0].text.is_empty());
+    assert_eq!(l.app.sessions[0].queue[0].text, "Urgent follow-up");
+    assert!(!l.app.sessions[0].queue_paused());
+    assert!(l.app.sessions[0].stopping());
+
+    let mut rt = design_runtime("composer-queued", (800.0, 620.0));
+    rt.update(|s, _| {
+        s.live.as_mut().unwrap().app.sessions[0].remote_id = Some("ses_queued".into());
+    });
+    click(&mut rt, "toggle-queued-messages");
+    click(&mut rt, "pause-queued-messages");
+    click(&mut rt, "send-now-queued-0-1");
+    let l = rt.state.live.as_ref().unwrap();
+    assert_eq!(
+        l.app.sessions[0].queue[0].text,
+        "Check attachments and multiline drafts."
+    );
+    assert!(!l.app.sessions[0].queue_paused());
+    assert!(l.app.sessions[0].stopping());
+}

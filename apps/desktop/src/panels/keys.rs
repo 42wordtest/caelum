@@ -29,6 +29,7 @@ pub fn on_key(s: &mut Workspace, ev: &KeyEvent, tx: &mut Tx) -> bool {
         && !ev.mods.shift
         && s.inspector.is_open()
         && live(s).panels.inspector == Screen::Files
+        && live(s).panels.route_id().is_none()
     {
         let l = live_mut(s);
         l.panels.open_find();

@@ -250,7 +250,8 @@ pub(super) fn dock(s: &Workspace, k: &Kit) -> Option<El> {
                     .child(choices)
                     .child(rune::el().grow(1.))
                     .children((count > 0).then(|| pending_toggle(editor, count, k)))
-                    .child(submit),
+                    .child(submit)
+                    .child(close_button(editor, k)),
             ),
     )
 }

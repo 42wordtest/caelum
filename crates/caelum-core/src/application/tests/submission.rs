@@ -404,3 +404,72 @@ fn cancellation_waits_for_admission_and_failures_remain_retryable() {
     );
     assert!(workspace.sessions[other].can_send());
 }
+
+#[test]
+fn send_now_cancels_active_turn_and_dispatches_ahead_of_queued_work() {
+    let mut app = Workspace::default();
+    let sc = scope(Provider::Codex, "/a");
+    let index = started(&mut app, sc.clone(), "thread");
+    assert!(app.send(index, "later".into()));
+    assert!(app.commands().is_empty());
+
+    assert!(app.send_now(index, "urgent".into()));
+    assert!(!app.sessions[index].queue_paused());
+    assert_eq!(app.sessions[index].queue.len(), 2);
+    assert_eq!(app.sessions[index].queue[0].text, "urgent");
+    assert_eq!(app.sessions[index].queue[1].text, "later");
+
+    let (cancel, cmd) = app.commands().pop().unwrap();
+    assert!(matches!(cmd, Command::Cancel(_)));
+    app.apply(Event::Completed(cancel, Ok(Reply::Done)));
+    let (resume, _) = app
+        .commands()
+        .into_iter()
+        .find(|(_, c)| matches!(c, Command::Resume(_)))
+        .unwrap();
+    app.apply(Event::Completed(
+        resume,
+        Ok(Reply::Session(summary(sc, "thread"))),
+    ));
+    let (history, _) = app.commands().pop().unwrap();
+    app.apply(Event::Completed(history, Ok(page(vec![], false))));
+    assert!(
+        matches!(app.commands().as_slice(), [(_, Command::Send(_, prompt, ..))] if prompt == "urgent")
+    );
+    assert_eq!(app.sessions[index].queue.len(), 1);
+    assert_eq!(app.sessions[index].queue[0].text, "later");
+}
+
+#[test]
+fn send_queued_now_promotes_item_and_dispatches_after_interrupt_or_pause() {
+    let mut app = Workspace::default();
+    let sc = scope(Provider::Codex, "/a");
+    let index = started(&mut app, sc.clone(), "thread");
+    assert!(app.send(index, "first".into()));
+    assert!(app.send(index, "second".into()));
+    assert!(app.commands().is_empty());
+
+    // While working, send_queued_now promotes item 1 and cancels without pausing the queue.
+    assert!(app.send_queued_now(index, 1));
+    assert!(!app.sessions[index].queue_paused());
+    assert_eq!(app.sessions[index].queue[0].text, "second");
+    let (cancel, cmd) = app.commands().pop().unwrap();
+    assert!(matches!(cmd, Command::Cancel(_)));
+    app.apply(Event::Completed(cancel, Ok(Reply::Done)));
+    let (resume, _) = app
+        .commands()
+        .into_iter()
+        .find(|(_, c)| matches!(c, Command::Resume(_)))
+        .unwrap();
+    app.apply(Event::Completed(
+        resume,
+        Ok(Reply::Session(summary(sc, "thread"))),
+    ));
+    let (history, _) = app.commands().pop().unwrap();
+    app.apply(Event::Completed(history, Ok(page(vec![], false))));
+    assert!(
+        matches!(app.commands().as_slice(), [(_, Command::Send(_, prompt, ..))] if prompt == "second")
+    );
+    assert_eq!(app.sessions[index].queue.len(), 1);
+    assert_eq!(app.sessions[index].queue[0].text, "first");
+}
