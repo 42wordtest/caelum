@@ -33,6 +33,7 @@ pub struct State {
     position: Rc<Cell<ScrollPos>>,
     mounted: bool,
     destination_hovered: bool,
+    destination_entry: u64,
     catalogue: Option<caelum_core::application::Scope>,
 }
 
@@ -44,6 +45,7 @@ impl Default for State {
             position: Default::default(),
             mounted: false,
             destination_hovered: false,
+            destination_entry: 0,
             catalogue: None,
         }
     }
@@ -110,6 +112,28 @@ pub fn changed(s: &mut Workspace, _: &mut Tx) {
     l.app.home.error = None;
 }
 
+pub(crate) fn project_draft(l: &mut Live) -> bool {
+    if crate::composer::voice::busy(l) {
+        return false;
+    }
+    l.app.home.draft.text.clone_from(&l.home.editor.text);
+    let Some(index) = l.app.home_project_draft() else {
+        return false;
+    };
+    show_session(l, index);
+    true
+}
+
+fn show_session(l: &mut Live, index: usize) {
+    l.home.editor.clear();
+    l.home.editor.focused = false;
+    l.home.position.set(ScrollPos::default());
+    l.sync_editors();
+    l.panels.screen = Screen::Conversation;
+    l.app.conversation_hidden = false;
+    l.focus_session(index);
+}
+
 pub fn send(s: &mut Workspace, tx: &mut Tx) {
     let l = live_mut(s);
     crate::completion::sync_templates(l);
@@ -126,13 +150,7 @@ pub fn send(s: &mut Workspace, tx: &mut Tx) {
     if let Some(index) = l.app.send_home() {
         crate::composer::voice::sent(l, owner);
         l.latency.track(trace, Some(index), false);
-        l.home.editor.clear();
-        l.home.editor.focused = false;
-        l.home.position.set(ScrollPos::default());
-        l.sync_editors();
-        l.panels.screen = Screen::Conversation;
-        l.app.conversation_hidden = false;
-        l.focus_session(index);
+        show_session(l, index);
         tx.scroll_to_bottom_instant(format!("live-transcript-{index}"));
     }
 }

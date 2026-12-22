@@ -380,27 +380,22 @@ pub fn choose(s: &mut Workspace, target: &FeedSession, tx: &mut Tx) {
     {
         return;
     }
-    match target {
-        FeedSession::Local(index) => {
-            let index = *index;
-            let session = &l.app.sessions[index];
-            if (session.external() == Some(ExternalSession::Detached)
-                || (session.external().is_none() && session.working() && !session.loaded()))
-                && session.scope.provider == Provider::OpenCode
-                && let Some(key) = session.key()
-            {
-                live_mut(s).app.attach_external(key);
-            }
-            live_mut(s).panels.clear_routes();
-            crate::live::select_session(s, index);
-            live(s).restore_reading(index, tx);
-            live_mut(s).current_prompt = None;
-        }
-        FeedSession::Vm(link) => {
-            live_mut(s).panels.clear_routes();
-            crate::remote::open_session_row(s, link);
+    if let FeedSession::Local(index) = target {
+        let session = &l.app.sessions[*index];
+        if (session.external() == Some(ExternalSession::Detached)
+            || (session.external().is_none() && session.working() && !session.loaded()))
+            && session.scope.provider == Provider::OpenCode
+            && let Some(key) = session.key()
+        {
+            live_mut(s).app.attach_external(key);
         }
     }
+    live_mut(s).panels.clear_routes();
+    crate::live::select_feed(s, target);
+    if let FeedSession::Local(index) = target {
+        live(s).restore_reading(*index, tx);
+    }
+    live_mut(s).current_prompt = None;
     close(s);
 }
 

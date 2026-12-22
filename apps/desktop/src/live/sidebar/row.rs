@@ -122,7 +122,7 @@ impl Card<'_> {
                             -GUTTER - GUIDE_CLEARANCE - GLYPH / 2.,
                             if compact { 6. } else { 0. },
                         )
-                        .fill(k.c.bg_deep)
+                        .fill(k.c.surface_weak)
                         .child(mark),
                 );
             }

@@ -786,20 +786,22 @@ fn remote_and_home_screens_do_not_render_a_second_shared_composer_in_split() {
     advance(&mut rt, 0.2);
     assert!(rt.find("message-composer").is_some());
 
-    for screen in [crate::panels::Screen::Remote, crate::panels::Screen::Home] {
-        rt.update(|s, _| {
-            s.live.as_mut().unwrap().panels.screen = screen;
-        });
-        advance(&mut rt, 0.2);
-        assert_eq!(
-            crate::split::composer_target(rt.state.live.as_ref().unwrap()),
-            None
-        );
-        assert!(
-            rt.find("message-composer").is_none(),
-            "shared composer should not stack below {screen:?} in a split"
-        );
-    }
+    rt.update(|s, _| crate::remote::scene(s, "remote-working"));
+    advance(&mut rt, 0.2);
+    assert_eq!(
+        crate::split::composer_target(rt.state.live.as_ref().unwrap()),
+        None
+    );
+    assert!(rt.find("remote-draft-checkout-example").is_some());
+    assert!(rt.find("live-draft-1").is_none());
+    rt.update(|s, _| crate::home::open(s));
+    advance(&mut rt, 0.2);
+    assert_eq!(
+        crate::split::composer_target(rt.state.live.as_ref().unwrap()),
+        None
+    );
+    assert!(rt.find("remote-draft-checkout-example").is_none());
+    assert!(rt.find("live-draft-1").is_none());
 }
 
 #[test]

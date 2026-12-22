@@ -98,6 +98,13 @@ pub const COMMANDS: &[(&str, &str, LocalCommand)] = &[
 ];
 
 impl LocalCommand {
+    pub fn workspace_command(self) -> bool {
+        matches!(
+            self,
+            Self::Models | Self::Files | Self::Changes | Self::Settings | Self::Stats
+        )
+    }
+
     pub fn available(self, provider: Provider) -> bool {
         match self {
             Self::Usage => matches!(provider, Provider::OpenCode | Provider::Antigravity),

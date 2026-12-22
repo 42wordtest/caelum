@@ -177,7 +177,7 @@ impl Workspace {
             if live.panels.screen == crate::panels::Screen::Overview {
                 return "Overview";
             }
-            if live.panels.screen == crate::panels::Screen::Remote {
+            if live.managed_primary() {
                 return live
                     .app
                     .remote
@@ -238,7 +238,7 @@ impl Workspace {
 
     pub fn new_session(&mut self) {
         if let Some(live) = &mut self.live {
-            if live.panels.screen == crate::panels::Screen::Remote {
+            if live.managed_thread() {
                 if let Some(id) = live.app.remote.saved.selected.clone()
                     && live.panels.overlay().is_none()
                     && (live.app.can_open_vm_session(&id) || live.app.can_start_vm_session(&id))
@@ -301,6 +301,24 @@ impl Workspace {
         tx.scroll_to_bottom(format!("transcript-{}", self.selected));
         tx.wake_after(Duration::from_millis(25));
     }
+    pub(crate) fn restore_docks(&mut self) -> bool {
+        let Some(l) = &mut self.live else {
+            return false;
+        };
+        if l.dedicated_workspace() {
+            return false;
+        }
+        let Some(docks) = self.parked_docks.take() else {
+            return false;
+        };
+        self.sidebar = docks.sidebar;
+        if l.panels.screen != crate::panels::Screen::Home {
+            self.inspector = docks.inspector;
+            l.panels.inspector = docks.tab;
+        }
+        l.panels.terminal.restore_visibility(docks.terminal);
+        true
+    }
 }
 
 pub fn poll(s: &mut Workspace, now: f64, tx: &mut Tx) -> bool {
@@ -324,18 +342,8 @@ pub fn poll(s: &mut Workspace, now: f64, tx: &mut Tx) -> bool {
                 l.panels.terminal.restore_visibility(false);
                 docks_changed = true;
             }
-        } else if let Some(docks) = s.parked_docks.take() {
-            s.sidebar = docks.sidebar;
-            // Home and remote checkout entry choose their own inspector.
-            if !matches!(
-                l.panels.screen,
-                crate::panels::Screen::Home | crate::panels::Screen::Remote
-            ) {
-                s.inspector = docks.inspector;
-                l.panels.inspector = docks.tab;
-            }
-            l.panels.terminal.restore_visibility(docks.terminal);
-            docks_changed = true;
+        } else {
+            docks_changed = s.restore_docks();
         }
     }
     // Closing a pane or widening the window ends the temporary sidebar.

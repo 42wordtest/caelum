@@ -123,14 +123,14 @@ const SEARCH_ENTRIES: &[SearchEntry] = &[
     SearchEntry {
         page: Page::Appearance,
         title: "Light theme family",
-        terms: "appearance theme family light mode colour color scheme caelum vercel linear catppuccin nord tokyo night",
+        terms: "appearance theme family light mode colour color scheme caelum vercel linear catppuccin nord tokyo night translucent",
         target: Target::control("Light theme-trigger"),
         available: None,
     },
     SearchEntry {
         page: Page::Appearance,
         title: "Dark theme family",
-        terms: "appearance theme family dark mode colour color scheme caelum vercel linear catppuccin nord tokyo night",
+        terms: "appearance theme family dark mode colour color scheme caelum vercel linear catppuccin nord tokyo night translucent",
         target: Target::control("Dark theme-trigger"),
         available: None,
     },

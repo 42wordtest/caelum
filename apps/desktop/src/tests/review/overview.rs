@@ -17,7 +17,7 @@ fn a_second_review_from_overview_returns_to_the_original_vm_without_a_loop() {
     advance(&mut rt, 0.2);
     assert_eq!(
         element(&rt, "back-to-session").label.as_deref(),
-        Some("Back to VM session")
+        Some("Back to session")
     );
     assert!(rt.find("review-split-right").is_none());
     let overview = |rt: &mut Runtime<Workspace>| {
@@ -49,7 +49,7 @@ fn a_second_review_from_overview_returns_to_the_original_vm_without_a_loop() {
     advance(&mut rt, 0.3);
     assert_eq!(
         crate::live::live(&rt.state).panels.screen,
-        crate::panels::Screen::Remote
+        crate::panels::Screen::Conversation
     );
     let draft = element(&rt, "remote-draft-checkout-example");
     assert!(draft.focused);

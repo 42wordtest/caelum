@@ -39,14 +39,15 @@ for runtime events and API mutations. Refresh the relevant resource on change.
 
 ## Multiple projects in one session
 
-In a new project draft, open the project selector. In an existing single-project
-conversation, open the machine menu and choose **Add projects…**. With multiple
-projects, use the `caelum +2` selector. Choose an existing checkout or create
-a writable worktree with its own base and branch. Select a member again to
-change access or remove it.
+Choose a primary project, then click **Add projects** beside the machine
+selector on Home, in a new draft or in an existing conversation. From Home,
+this moves your prompt and attachments to an unsent session tab. Choose
+**Add Nova…** for an open checkout or **Open another folder…** for a local
+repository. Choose access or create a writable worktree with its own base
+and branch. Click `caelum +2` to add more projects, change access or remove one.
 Create worktrees one at a time; a failed creation leaves earlier worktrees in
-place. To save the selection, type a name in the picker and choose **Save
-group**. Search for the exact name to replace or delete a group.
+place. Choose **Save as group…**, enter a name and click **Save group**.
+Use the same name to replace a group. Search for its exact name to delete it.
 
 Use the canonical paths returned by `worktrees_list`. The primary `worktree`
 owns the conversation. All roots must be distinct, non-overlapping Git
