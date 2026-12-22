@@ -11,11 +11,23 @@ pub fn new_general_session(s: &mut Workspace) {
     let l = live_mut(s);
     l.schedule();
     l.reveal_new_session();
+    l.attach_menu = None;
+    if let Some(current) = crate::split::composer_target(l)
+        && l.app.sessions.get(current).is_some_and(|session| {
+            session.unbound
+                && session.composer_draft()
+                && session.draft.trim().is_empty()
+                && session.attachments.is_empty()
+        })
+    {
+        l.focus();
+        return;
+    }
     let provider = l.app.preferences.default_provider;
     let index = l.app.new_background_general_draft(provider);
     l.sync_editors();
-    l.attach_menu = None;
     crate::split::choose_session(l, index);
+    l.sync_tabs();
 }
 
 impl Live {
@@ -177,12 +189,7 @@ fn attach_project_overlay(s: &Workspace, k: &Kit, layers: &mut Vec<El>) {
     let content = col()
         .w(320.0)
         .gap(6.0)
-        .child(ui::popup_header(
-            "Attach to project",
-            Some("Keep this conversation and continue in a project"),
-            None,
-            k,
-        ))
+        .child(ui::popup_header("Attach to project", None, None, k))
         .children((!l.app.projects.is_empty()).then(|| {
             list.max_h(240.0).scroll(rune::ScrollSpec {
                 stick_bottom: false,
