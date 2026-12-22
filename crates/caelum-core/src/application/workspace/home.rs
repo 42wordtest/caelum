@@ -314,6 +314,26 @@ impl Workspace {
         }
     }
 
+    /// Move the Home editor to an unsent project tab for checkout selection.
+    pub fn home_project_draft(&mut self) -> Option<usize> {
+        if self.home.opening() || self.home.attaching > 0 || !self.home_project_available() {
+            return None;
+        }
+        self.home.draft.project.as_ref()?;
+        let scope = self.home_scope()?;
+        let options = self.home_options();
+        let index = self.new_background_session(scope);
+        let session = &mut self.sessions[index];
+        session.draft_only = true;
+        session.options = options;
+        session.draft = std::mem::take(&mut self.home.draft.text);
+        session.attachments = std::mem::take(&mut self.home.draft.attachments);
+        self.home.generation += 1;
+        self.home.error = None;
+        self.select(index);
+        Some(index)
+    }
+
     pub fn send_home(&mut self) -> Option<usize> {
         if self.home.opening()
             || self.home.attaching > 0

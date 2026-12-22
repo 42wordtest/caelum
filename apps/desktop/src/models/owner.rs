@@ -1,5 +1,5 @@
 use super::source::Source;
-use crate::{live::Live, panels::Screen};
+use crate::{composer::chrome::Draft, live::Live, panels::Screen};
 use caelum_core::{
     application::{Options, Scope},
     remote::VmProvider,
@@ -22,20 +22,18 @@ pub(super) enum Owner {
 
 impl Owner {
     pub(super) fn composer(l: &Live) -> Option<Self> {
-        match l.panels.screen {
-            Screen::Home => Some(Self::Home(l.app.home_scope()?, l.app.home.generation())),
-            Screen::Remote => {
-                let checkout = l.app.remote.saved.selected.as_ref()?;
-                let thread = &l.app.remote.saved.checkouts.get(checkout)?.thread;
+        match Draft::current(l)? {
+            Draft::Home(generation) => Some(Self::Home(l.app.home_scope()?, generation)),
+            Draft::Boat(checkout, key) => {
+                let thread = &l.app.remote.saved.checkouts.get(&checkout)?.thread;
                 Some(Self::Boat {
-                    checkout: checkout.clone(),
-                    thread: thread.editor_key(checkout).into(),
+                    checkout,
+                    thread: key,
                     provider: thread.provider,
                     model: thread.model.clone(),
                 })
             }
-            Screen::Conversation => {
-                let i = crate::split::composer_target(l)?;
+            Draft::Session(i) => {
                 if l.commands.side_editors.contains_key(&i)
                     || crate::questions::active(l, i).is_some()
                 {
@@ -43,7 +41,6 @@ impl Owner {
                 }
                 Some(Self::Session(i, l.app.sessions[i].scope.clone()))
             }
-            _ => None,
         }
     }
 

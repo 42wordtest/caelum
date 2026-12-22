@@ -17,15 +17,17 @@ mod stats;
 mod status;
 mod threads;
 mod transcript;
-pub(crate) use transcript::line_key;
+pub(crate) use transcript::{line_key, thread_rows};
 
 pub(crate) use changes::{inspector, open as open_changes, select as select_changes};
 pub(crate) use checkout::enter_new;
 pub(crate) use checkout::launch_source_for;
 pub(crate) use checkout::open_session_row;
-pub(crate) use checkout::{screen, select, sync};
-pub(crate) use conversation::focus;
-pub(crate) use conversation::{draft_editor, draft_editor_mut, send as send_draft};
+pub(crate) use checkout::{select, sync};
+pub(crate) use conversation::draft_error;
+pub(crate) use conversation::{
+    browse_button, changed as draft_changed, has_draft, setup_dock, turn_context,
+};
 pub(crate) use create::button as create_button;
 pub(crate) use create::open as open_create;
 pub(crate) use handoff::begin_home;
@@ -84,7 +86,18 @@ pub(crate) struct State {
 
 impl State {
     pub(crate) fn reading(&self, owner: &str) -> Option<rune::ScrollPos> {
-        self.editors.get(owner).map(|editor| editor.reading.get())
+        self.editors
+            .get(owner)
+            .map(|editor| editor.reading.current())
+    }
+
+    pub(crate) fn reading_place(&self, owner: &str) -> Option<&crate::live::Place> {
+        self.mounted.as_ref().filter(|(key, _)| key == owner)?;
+        Some(&self.editors.get(owner)?.reading)
+    }
+
+    pub(crate) fn reading_place_mut(&mut self, owner: &str) -> Option<&mut crate::live::Place> {
+        Some(&mut self.editors.get_mut(owner)?.reading)
     }
 }
 

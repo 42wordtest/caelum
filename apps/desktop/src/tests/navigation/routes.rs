@@ -172,11 +172,11 @@ fn escape_closes_timeline_after_editing_without_stopping_the_turn() {
 fn page_back_keeps_its_home_vm_or_review_origin() {
     for (scene, base) in [
         ("home", Screen::Home),
-        ("remote-working", Screen::Remote),
+        ("remote-working", Screen::Conversation),
         ("review", Screen::Review),
     ] {
         let mut rt = design_runtime(scene, (800., 620.));
-        if base == Screen::Remote {
+        if scene == "remote-working" {
             rt.update(|s, _| crate::remote::scene(s, scene));
         }
         let l = live(&rt.state);

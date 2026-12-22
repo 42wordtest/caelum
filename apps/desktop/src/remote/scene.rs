@@ -283,6 +283,7 @@ pub(crate) fn scene(s: &mut Workspace, name: &str) {
     l.remote.restored = true;
     conversation::sync_editor(l);
     checkout::enter(s);
+    s.restore_docks();
     let l = live_mut(s);
     if matches!(name, "remote-login" | "remote-login-error") {
         super::login::fixture(l, &id, name == "remote-login-error");
