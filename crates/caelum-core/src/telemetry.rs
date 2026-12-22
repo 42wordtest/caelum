@@ -12,6 +12,7 @@ use std::{
 
 mod meter;
 mod query;
+mod resonance;
 mod session;
 #[cfg(test)]
 mod tests;
@@ -27,6 +28,9 @@ type Report = (OpenCodeStats, Vec<OpenCodeStatsProject>);
 
 #[derive(Clone, Debug)]
 pub struct Record {
+    // Export-only context. Branches never enter usage storage or the wire format.
+    pub(crate) pr: Option<u64>,
+    pub(crate) pr_branch: Option<String>,
     project: String,
     provider: StatsProvider,
     session: String,
@@ -37,6 +41,7 @@ pub struct Record {
     steps: u64,
     meter: Meter,
     estimated: bool,
+    outcome: Option<&'static str>,
 }
 
 impl Record {
@@ -49,12 +54,12 @@ impl Record {
     }
     fn insert(&self, db: &Connection) -> rusqlite::Result<usize> {
         let m = &self.meter;
-        db.execute("INSERT INTO turns (project_path,provider,session_id,turn_id,model,timestamp,duration_ms,input_tokens,output_tokens,cached_tokens,cache_write_tokens,reasoning_tokens,estimated_cost_usd,estimated_tokens,steps,reported_cost,unpriced_steps)
-           VALUES (?1,?2,?3,?4,?5,?6,?7,?8,?9,?10,?11,?12,?13,?14,?15,?16,?17)
+        db.execute("INSERT INTO turns (project_path,provider,session_id,turn_id,model,timestamp,duration_ms,input_tokens,output_tokens,cached_tokens,cache_write_tokens,reasoning_tokens,estimated_cost_usd,estimated_tokens,steps,reported_cost,unpriced_steps,outcome)
+           VALUES (?1,?2,?3,?4,?5,?6,?7,?8,?9,?10,?11,?12,?13,?14,?15,?16,?17,?18)
            ON CONFLICT(project_path,provider,session_id,turn_id) DO NOTHING",params![
             self.project,self.provider.name(),self.session,self.turn,self.model,self.timestamp,self.duration,
              m.input,m.output,m.read,m.write,m.reasoning,m.cost.or_else(|| m.price(&self.model)),self.estimated,self.steps,
-             m.cost.is_some() && !m.estimated_cost,m.unpriced_steps
+             m.cost.is_some() && !m.estimated_cost,m.unpriced_steps,self.outcome
         ])
     }
 }
@@ -62,6 +67,7 @@ impl Record {
 #[derive(Clone, Default)]
 pub(crate) struct Store {
     jobs: Arc<OnceLock<crate::blocking_actor::BlockingActor<Result<Connection, String>>>>,
+    export: Arc<OnceLock<Option<resonance::Exporter>>>,
     dropped: Arc<AtomicU64>,
 }
 
@@ -73,18 +79,31 @@ impl Store {
                 Err("Usage storage is unavailable.".into()),
             );
             let path = workspace.with_file_name("usage-v1.sqlite3");
-            actor.try_post(move |db| *db = open(&path).map_err(|e| e.to_string()));
+            let export = self.export.clone();
+            actor.try_post(move |db| {
+                *db = open(&path).map_err(|e| e.to_string());
+                export.get_or_init(resonance::Exporter::configured);
+            });
             actor
         });
     }
 
     pub(crate) fn record(&self, row: Record) {
         let dropped = self.dropped.clone();
+        let export = self.export.clone();
         if !row.valid()
             || !self.jobs.get().is_some_and(|actor| {
                 actor.try_post(move |db| {
-                    if db.as_ref().map_or(true, |db| row.insert(db).is_err()) {
-                        dropped.fetch_add(1, Ordering::Relaxed);
+                    match db.as_ref().ok().and_then(|db| row.insert(db).ok()) {
+                        Some(1) => {
+                            if let Some(Some(exporter)) = export.get() {
+                                exporter.submit(row);
+                            }
+                        }
+                        Some(_) => {} // Duplicate event replay.
+                        None => {
+                            dropped.fetch_add(1, Ordering::Relaxed);
+                        }
                     }
                 })
             })
@@ -185,6 +204,14 @@ fn open(path: &Path) -> rusqlite::Result<Connection> {
                 [],
             )?;
         }
+    }
+    // A recorded turn is not proof of success. Older rows stay unknown.
+    if !db
+        .prepare("SELECT * FROM turns LIMIT 0")?
+        .column_names()
+        .any(|name| name == "outcome")
+    {
+        db.execute("ALTER TABLE turns ADD COLUMN outcome TEXT", [])?;
     }
     Ok(db)
 }

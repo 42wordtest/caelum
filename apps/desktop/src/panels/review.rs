@@ -66,8 +66,7 @@ pub(crate) fn expand_review(s: &mut Workspace, tx: &mut rune::Tx) {
 pub(super) fn return_to_workspace(s: &mut Workspace, tx: &mut rune::Tx) {
     let l = live_mut(s);
     l.panels.screen = match l.panels.review_return {
-        Screen::Conversation if l.app.selected.is_none() => Screen::Home,
-        Screen::Remote if l.app.remote.saved.selected.is_none() => Screen::Home,
+        Screen::Conversation if l.app.selected_feed_session().is_none() => Screen::Home,
         screen => screen,
     };
     l.sync_editors();

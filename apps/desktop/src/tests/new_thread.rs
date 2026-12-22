@@ -124,7 +124,7 @@ fn boat_new_thread_parks_the_unsent_editor_and_reuses_the_next_empty_one() {
         advance(&mut rt, 0.2);
 
         let l = live(&rt.state);
-        assert_eq!(l.panels.screen, crate::panels::Screen::Remote);
+        assert!(l.managed_thread());
         let checkout = &l.app.remote.saved.checkouts[id];
         assert!(checkout.thread.draft.is_empty());
         assert_eq!(checkout.thread.provider, provider);

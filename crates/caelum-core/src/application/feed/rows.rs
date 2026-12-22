@@ -12,6 +12,13 @@ pub enum FeedSession {
     Vm(VmLink),
 }
 
+#[derive(PartialEq, Eq)]
+pub struct StreamProgress {
+    revision: u64,
+    tail: usize,
+    pub active: bool,
+}
+
 enum Feed<'a> {
     Sidebar {
         project: Option<&'a str>,
@@ -36,6 +43,62 @@ fn vm_link(checkout: &str, thread: &Thread) -> VmLink {
 }
 
 impl FeedSession {
+    pub fn stream_progress(&self, app: &Workspace) -> Option<StreamProgress> {
+        match self {
+            Self::Local(i) => {
+                let session = app.sessions.get(*i)?;
+                Some(StreamProgress {
+                    revision: session.conversation.activity,
+                    tail: 0,
+                    active: session.working(),
+                })
+            }
+            Self::Vm(link) if self.current_thread(app) => {
+                let lines = &app.remote.saved.checkouts[&link.checkout].thread.lines;
+                Some(StreamProgress {
+                    revision: lines.len() as u64,
+                    tail: lines.last().map_or(0, |line| line.text.len()),
+                    active: lines.iter().any(|line| line.partial),
+                })
+            }
+            _ => None,
+        }
+    }
+
+    /// A checkout may have several saved chats. Only its current thread owns
+    /// the transport, so stale UI events must never target a sibling thread.
+    fn current_thread(&self, app: &Workspace) -> bool {
+        matches!(self, Self::Vm(link) if app.remote.saved.selected.as_ref() == Some(&link.checkout)
+            && app.selected.is_none()
+            && app.remote.saved.checkouts.get(&link.checkout)
+                .is_some_and(|c| c.thread.editor_key(&link.checkout) == link.thread))
+    }
+
+    pub fn working(&self, app: &Workspace) -> bool {
+        match self {
+            Self::Local(i) => app.sessions.get(*i).is_some_and(|s| s.working()),
+            Self::Vm(link) => self.current_thread(app) && app.remote_turn_active(&link.checkout),
+        }
+    }
+
+    pub fn cancel(&self, app: &mut Workspace) {
+        match self {
+            Self::Local(i) if *i < app.sessions.len() => app.cancel(*i),
+            Self::Vm(link) if self.current_thread(app) => app.interrupt_remote(&link.checkout),
+            _ => {}
+        }
+    }
+
+    pub fn submit(&self, app: &mut Workspace, text: &str) -> Result<bool, String> {
+        match self {
+            Self::Local(i) if *i < app.sessions.len() => Ok(app.send(*i, text.into())),
+            Self::Vm(link) if self.current_thread(app) => {
+                app.send_remote_draft(&link.checkout, text)
+            }
+            _ => Ok(false),
+        }
+    }
+
     /// The project family shown in navigation, or None for unbound chats.
     pub fn project_group<'a>(&self, app: &'a Workspace) -> Option<&'a str> {
         match self {

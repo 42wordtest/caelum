@@ -63,6 +63,8 @@ impl SecondaryPane {
 
 #[derive(Debug, Clone)]
 pub struct SplitLayout {
+    /// A parked deck must not take focus when entering a different chat.
+    paired: Option<caelum_core::application::FeedSession>,
     /// Ordered deck of secondary panes. `deck[0]` is currently visible beside the primary pane;
     /// `deck[1..]` sit off-screen and can be rotated back into view.
     pub deck: Vec<SecondaryPane>,
@@ -75,6 +77,7 @@ pub struct SplitLayout {
 impl Default for SplitLayout {
     fn default() -> Self {
         Self {
+            paired: None,
             deck: Vec::new(),
             orientation: SplitOrientation::Vertical,
             active: ActivePane::Primary,
@@ -154,12 +157,18 @@ impl SplitLayout {
 }
 
 impl Live {
-    /// Home, managed VM threads and full-window review have their own editors.
-    /// Keep the deck parked until there's a primary conversation to pair it with.
+    pub(crate) fn can_pair_session(&self) -> bool {
+        self.app.selected.is_some() || (self.managed_primary() && crate::remote::has_draft(self))
+    }
+
     pub(crate) fn shows_split(&self, width: f32) -> bool {
         matches!(self.panels.screen, Screen::Conversation | Screen::Overview)
-            && self.app.selected.is_some()
             && self.split.is_visible(width)
+            && (self.app.selected.is_some()
+                || (self.panels.screen == Screen::Conversation
+                    && self.split.paired.is_some()
+                    && self.split.paired == self.app.selected_feed_session()
+                    && crate::remote::has_draft(self)))
     }
 
     pub(crate) fn shows_columns(&self) -> bool {
@@ -215,6 +224,9 @@ impl Live {
 /// Background archive completions, closing a project, and navigation while a
 /// split is hidden can all change which slots the deck still owns.
 pub(crate) fn sync(l: &mut Live) -> bool {
+    if l.split.paired.is_some() && l.split.paired != l.app.selected_feed_session() {
+        l.split.paired = None;
+    }
     let len = l.split.deck.len();
     if len == 0 {
         return false;
@@ -248,7 +260,7 @@ pub(crate) fn sync(l: &mut Live) -> bool {
 pub fn composer_target(l: &crate::live::Live) -> Option<usize> {
     if matches!(
         l.panels.screen,
-        Screen::Home | Screen::Remote | Screen::Review | Screen::Automations
+        Screen::Home | Screen::Review | Screen::Automations
     ) {
         return None;
     }
@@ -259,6 +271,7 @@ pub fn composer_target(l: &crate::live::Live) -> Option<usize> {
     let secondary = l.secondary_session().filter(|&i| i < l.app.sessions.len());
     match l.split.effective_active(l.window_width.get()) {
         ActivePane::Secondary => secondary.or(primary),
+        ActivePane::Primary if l.managed_primary() => None,
         ActivePane::Primary => primary.or(secondary),
     }
 }
@@ -312,6 +325,10 @@ pub fn open_session(s: &mut Workspace, index: usize, orientation: SplitOrientati
     }
     l.panels.clear_routes();
     l.panels.screen = Screen::Conversation;
+    l.split.paired = l
+        .managed_primary()
+        .then(|| l.app.selected_feed_session())
+        .flatten();
     if l.app.selected == Some(index) {
         l.split.orientation = orientation;
         focus_pane(s, ActivePane::Primary);
@@ -321,7 +338,8 @@ pub fn open_session(s: &mut Workspace, index: usize, orientation: SplitOrientati
     if !session.loaded() || session.disconnected {
         l.app.refresh(index);
     }
-    if let Some(SecondaryPane::Session(current_sec)) = l.split.deck.first().cloned()
+    if l.app.selected.is_some()
+        && let Some(SecondaryPane::Session(current_sec)) = l.split.deck.first().cloned()
         && current_sec != index
     {
         let prev_primary = l.app.selected;
@@ -530,7 +548,7 @@ pub fn bring_to_view(s: &mut Workspace, index: usize) {
 
 pub fn swap(s: &mut Workspace) {
     let l = live_mut(s);
-    if l.panels.screen != Screen::Conversation {
+    if l.panels.screen != Screen::Conversation || l.managed_primary() {
         return;
     }
     let Some(SecondaryPane::Session(secondary)) = l.split.deck.first().cloned() else {
@@ -598,7 +616,16 @@ fn focus_pane_live(l: &mut Live, pane: ActivePane) {
             l.app.refresh_choices_for(scope);
         }
     }
-    if let Some(index) = target.filter(|i| current == Some(*i)) {
+    if l.managed_thread() && pane == ActivePane::Primary {
+        l.app.active_project = None;
+        l.focus();
+        l.focus_key = l.focused_session().and_then(|owner| match owner {
+            caelum_core::application::FeedSession::Vm(link) => {
+                Some(format!("remote-draft-{}", link.thread))
+            }
+            _ => None,
+        });
+    } else if let Some(index) = target.filter(|i| current == Some(*i)) {
         l.focus();
         l.focus_key = Some(l.composer_key(index));
     } else {
