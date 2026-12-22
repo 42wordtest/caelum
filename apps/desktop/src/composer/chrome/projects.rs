@@ -1,8 +1,12 @@
-use super::{Draft, Item, Kind, Live, Provider, Workspace, live, live_mut, open, targets};
+use super::{Draft, Item, Kind, Live, Provider, Workspace, live, live_mut, open};
 use caelum_core::application::{Access, Binding, ProjectGroup};
 
 pub(super) fn supported(l: &Live, owner: &Draft) -> bool {
-    matches!(owner, Draft::Session(_))
+    (matches!(owner, Draft::Session(_))
+        || (matches!(owner, Draft::Home(_))
+            && l.app.home_project_available()
+            && !l.app.home.opening()
+            && l.app.home.attaching == 0))
         && owner
             .project(l)
             .is_some_and(|p| l.app.project_machine(p).is_ok())
@@ -22,10 +26,37 @@ fn apply(s: &mut Workspace, index: usize, projects: Vec<Binding>) {
     }
 }
 
+pub(super) fn save_group(s: &Workspace, owner: &Draft, query: &str) -> Vec<Item> {
+    let Draft::Session(index) = *owner else {
+        return vec![];
+    };
+    let l = live(s);
+    let name = query.to_owned();
+    let group = ProjectGroup {
+        worktree: l.app.sessions[index].scope.project.clone(),
+        projects: bindings(l, owner).to_vec(),
+    };
+    let label = if l.app.preferences.project_groups.contains_key(query) {
+        format!("Replace group “{query}”")
+    } else {
+        "Save group".into()
+    };
+    vec![
+        Item::new("save-group", label, "", move |s, _| {
+            let app = &mut live_mut(s).app;
+            if let Err(e) = app.save_project_group(&name, group.clone()) {
+                app.sessions[index].error = Some(e);
+            }
+        })
+        .compact(true)
+        .enabled(!query.is_empty()),
+    ]
+}
+
 pub(super) fn items(s: &Workspace, owner: &Draft, query: &str) -> Vec<Item> {
     let l = live(s);
     if !supported(l, owner) {
-        return targets::projects(s, owner);
+        return vec![];
     }
     let Draft::Session(index) = *owner else {
         return vec![];
@@ -40,21 +71,27 @@ pub(super) fn items(s: &Workspace, owner: &Draft, query: &str) -> Vec<Item> {
     if let Some(path) = l.composer.menu.as_ref().and_then(|m| m.checkout.as_deref()) {
         return access_items(l, index, path, current, idle);
     }
-    if !owner.launching(l) || !current.is_empty() {
+    if !current.is_empty() {
         items.push(
-            Item::new(
-                "primary-project",
-                format!(
-                    "Primary · {}",
-                    crate::checkouts::checkout_label(&l.app, primary)
-                ),
-                l.app.checkout_directory(primary).into_owned(),
-                |_, _| {},
-            )
-            .current(true)
-            .enabled(false),
+            Item::new("name-project-group", "Save as group…", "", |s, _| {
+                open(s, Kind::SaveGroup)
+            })
+            .compact(true),
         );
     }
+    items.push(
+        Item::new(
+            "primary-project",
+            format!(
+                "Primary · {}",
+                crate::checkouts::checkout_label(&l.app, primary)
+            ),
+            l.app.checkout_directory(primary).into_owned(),
+            |_, _| {},
+        )
+        .current(true)
+        .enabled(false),
+    );
     for (name, group) in &l.app.preferences.project_groups {
         let resolved = l
             .app
@@ -84,30 +121,35 @@ pub(super) fn items(s: &Workspace, owner: &Draft, query: &str) -> Vec<Item> {
             Err(e) => e.clone(),
         };
         items.push(
-            Item::new(format!("load-group-{name}"), name, detail, move |s, _| {
-                let l = live_mut(s);
-                let group = match &resolved {
-                    Ok(g) => g,
-                    Err(reason) => {
-                        l.app.sessions[index].error = Some(reason.clone());
+            Item::new(
+                format!("load-group-{name}"),
+                format!("Group · {name}"),
+                detail,
+                move |s, _| {
+                    let l = live_mut(s);
+                    let group = match &resolved {
+                        Ok(g) => g,
+                        Err(reason) => {
+                            l.app.sessions[index].error = Some(reason.clone());
+                            return;
+                        }
+                    };
+                    let mut scope = l.app.sessions[index].scope.clone();
+                    scope.project.clone_from(&group.worktree);
+                    if let Err(e) = l.app.validate_projects(&scope, &group.projects) {
+                        l.app.sessions[index].error = Some(e);
                         return;
                     }
-                };
-                let mut scope = l.app.sessions[index].scope.clone();
-                scope.project.clone_from(&group.worktree);
-                if let Err(e) = l.app.validate_projects(&scope, &group.projects) {
-                    l.app.sessions[index].error = Some(e);
-                    return;
-                }
-                if l.app.sessions[index].scope != scope {
-                    l.app.enable_personal_lane(&scope);
-                    l.retarget_draft(index, &scope.project);
                     if l.app.sessions[index].scope != scope {
-                        return;
+                        l.app.enable_personal_lane(&scope);
+                        l.retarget_draft(index, &scope.project);
+                        if l.app.sessions[index].scope != scope {
+                            return;
+                        }
                     }
-                }
-                apply(s, index, group.projects.clone());
-            })
+                    apply(s, index, group.projects.clone());
+                },
+            )
             .enabled(idle),
         );
         if name == query {
@@ -121,32 +163,6 @@ pub(super) fn items(s: &Workspace, owner: &Draft, query: &str) -> Vec<Item> {
                 },
             ));
         }
-    }
-    if !current.is_empty() && !query.is_empty() {
-        let name = query.to_owned();
-        let verb = if l.app.preferences.project_groups.contains_key(query) {
-            "Replace"
-        } else {
-            "Save"
-        };
-        let group = ProjectGroup {
-            worktree: primary.clone(),
-            projects: current.to_vec(),
-        };
-        items.insert(
-            0,
-            Item::new(
-                "save-group",
-                format!("{verb} group “{query}”"),
-                l.app.checkout_directory(primary).into_owned(),
-                move |s, _| {
-                    let app = &mut live_mut(s).app;
-                    if let Err(e) = app.save_project_group(&name, group.clone()) {
-                        app.sessions[index].error = Some(e);
-                    }
-                },
-            ),
-        );
     }
     for binding in current {
         let path = &binding.worktree;
@@ -179,6 +195,42 @@ pub(super) fn items(s: &Workspace, owner: &Draft, query: &str) -> Vec<Item> {
             }
         }
     } else {
+        let id = session.local_id;
+        items.push(
+            Item::new(
+                "open-project-folder",
+                "Open another folder…",
+                "",
+                move |_, tx| {
+                    tx.open_folder(
+                        rune::FileDialogOptions {
+                            title: "Choose a Git checkout".into(),
+                            ..Default::default()
+                        },
+                        move |s: &mut Workspace, result, _| {
+                            let l = live_mut(s);
+                            if Draft::current(l) != Some(Draft::Session(index))
+                                || l.app.sessions[index].local_id != id
+                            {
+                                return;
+                            }
+                            match result {
+                                Ok(Some(path)) => {
+                                    match l.app.open_project_candidate(index, &path) {
+                                        Ok(root) => open_access(s, root),
+                                        Err(error) => l.app.sessions[index].error = Some(error),
+                                    }
+                                }
+                                Ok(None) => open(s, Kind::Projects),
+                                Err(e) => l.app.sessions[index].error = Some(e.to_string()),
+                            }
+                        },
+                    );
+                },
+            )
+            .compact(true)
+            .enabled(idle),
+        );
         for project in &l.app.projects {
             let path = &project.path;
             if path == primary
@@ -191,12 +243,26 @@ pub(super) fn items(s: &Workspace, owner: &Draft, query: &str) -> Vec<Item> {
             items.push(checkout_item(l, path, format!("Add {}…", project.name)).enabled(idle));
         }
     }
-    if owner.launching(l) && current.is_empty() {
-        let mut primary_choices = targets::projects(s, owner);
-        primary_choices.extend(items);
-        return primary_choices;
+    if items.len() == 1 {
+        items.push(
+            Item::new(
+                "no-projects",
+                "No other projects open on this machine",
+                "",
+                |_, _| {},
+            )
+            .compact(true)
+            .enabled(false),
+        );
     }
     items
+}
+
+fn open_access(s: &mut Workspace, root: String) {
+    open(s, Kind::Projects);
+    if let Some(menu) = &mut live_mut(s).composer.menu {
+        menu.checkout = Some(root);
+    }
 }
 
 fn checkout_item(l: &Live, path: &str, label: String) -> Item {
@@ -205,19 +271,14 @@ fn checkout_item(l: &Live, path: &str, label: String) -> Item {
         format!("checkout-{path}"),
         label,
         l.app.checkout_directory(path).into_owned(),
-        move |s, _| {
-            open(s, Kind::Project);
-            if let Some(menu) = &mut live_mut(s).composer.menu {
-                menu.checkout = Some(root.clone());
-            }
-        },
+        move |s, _| open_access(s, root.clone()),
     )
 }
 
 fn access_items(l: &Live, index: usize, path: &str, current: &[Binding], idle: bool) -> Vec<Item> {
     let mut items = vec![
         Item::new("all-projects", "Back to projects", "", |s, _| {
-            open(s, Kind::Project)
+            open(s, Kind::Projects)
         })
         .compact(true),
     ];
@@ -266,7 +327,7 @@ fn access_items(l: &Live, index: usize, path: &str, current: &[Binding], idle: b
                     detail.to_string(),
                     move |s, _| {
                         apply(s, index, next.clone());
-                        open(s, Kind::Project);
+                        open(s, Kind::Projects);
                     },
                 )
                 .enabled(idle),

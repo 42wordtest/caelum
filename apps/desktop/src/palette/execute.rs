@@ -1,4 +1,4 @@
-use caelum_core::application::{FeedSession, HistoryAction};
+use caelum_core::application::HistoryAction;
 use rune::Tx;
 
 use crate::{
@@ -81,12 +81,8 @@ pub(super) fn execute(s: &mut Workspace, tx: &mut Tx, action: Action) {
             }
         }
         Action::SideQuestion(index) => crate::commands::open_side(s, index, "", tx),
-        Action::SelectSession(FeedSession::Local(index)) => {
-            crate::live::select_session(s, index);
-            live_mut(s).focus();
-        }
-        Action::SelectSession(FeedSession::Vm(link)) => {
-            crate::remote::open_session_row(s, &link);
+        Action::SelectSession(target) => {
+            crate::live::select_feed(s, &target);
             live_mut(s).focus();
         }
         Action::SelectCheckout(path) => super::destinations::select_checkout(s, &path),

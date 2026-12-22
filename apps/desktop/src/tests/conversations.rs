@@ -844,7 +844,7 @@ fn overview_opens_the_scoped_vm_thread_and_preserves_its_draft() {
     click(&mut rt, &vm);
     click(&mut rt, "overview-preview-open");
     let l = live(&rt.state);
-    assert_eq!(l.panels.screen, Screen::Remote);
+    assert!(l.managed_thread());
     assert_eq!(
         l.app.remote.saved.selected.as_deref(),
         Some("checkout-example")

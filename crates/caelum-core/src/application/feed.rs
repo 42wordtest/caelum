@@ -6,7 +6,7 @@ mod active;
 mod rows;
 pub use active::OverviewActivity;
 pub use active::SessionBucket;
-pub use rows::FeedSession;
+pub use rows::{FeedSession, StreamProgress};
 
 const DAY_MS: u64 = 86_400_000;
 

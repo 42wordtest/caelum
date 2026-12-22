@@ -10,8 +10,6 @@ use rune_kit::{Kit, diff, glyphs};
 use crate::live::{Live, live, live_mut};
 use crate::{Workspace, quiet_button, ui};
 
-use super::Screen;
-
 /// The tree, path matches and text matches use the same monochrome symbols.
 fn file_icon(path: &str) -> &'static rune::Icon {
     static CODE: rune::Icon = rune::Icon {
@@ -52,7 +50,7 @@ pub(super) struct Browser {
 }
 
 pub(crate) fn context_project(l: &Live) -> Option<String> {
-    if l.panels.screen == Screen::Remote {
+    if l.managed_thread() {
         return crate::checkouts::displayed_checkout(l);
     }
     crate::checkouts::displayed_project(l).map(str::to_owned)
@@ -60,6 +58,7 @@ pub(crate) fn context_project(l: &Live) -> Option<String> {
 
 fn sync_owner(l: &mut Live) -> bool {
     let owner = context_project(l);
+    let managed = l.managed_thread();
     let browser = &mut l.panels.browser;
     if browser.project == owner {
         return false;
@@ -68,8 +67,8 @@ fn sync_owner(l: &mut Live) -> bool {
     browser.tree = Default::default();
     browser.search = Default::default();
     // A pane or Home destination can change while the inspector stays open.
-    if l.panels.screen != Screen::Remote
-        && let Some(project) = &browser.project
+    if let Some(project) = &browser.project
+        && (!managed || connected(&l.app, &l.native, project))
         && !l
             .app
             .services
@@ -209,6 +208,9 @@ fn tab_name(name: &str, selected: bool, k: &Kit) -> El {
 }
 
 pub(super) fn refresh_project(l: &mut Live, project: &str) {
+    if l.managed_thread() && !connected(&l.app, &l.native, project) {
+        return;
+    }
     if let Some(path) = l
         .app
         .services
@@ -258,7 +260,7 @@ pub(super) fn controls(l: &Live, k: &Kit) -> Option<El> {
         .files
         .get(&project)
         .is_some_and(|f| !f.expanded.is_empty());
-    if l.panels.screen == Screen::Remote && !has_cached_files(&l.app, &project, checkout) {
+    if l.managed_thread() && !has_cached_files(&l.app, &project, checkout) {
         return None;
     }
     Some(
@@ -303,78 +305,54 @@ pub(super) fn controls(l: &Live, k: &Kit) -> Option<El> {
     )
 }
 
+fn connected(
+    app: &Application,
+    connections: &crate::remote::native::Connections,
+    project: &str,
+) -> bool {
+    app.native_checkout(project)
+        .and_then(|c| c.native_target())
+        .is_some()
+        && caelum_core::remote::native::lane(project)
+            .and_then(|lane| connections.status(lane))
+            .is_some_and(|status| matches!(status, caelum_core::remote::native::Status::Connected))
+}
+
 pub(super) fn files(s: &Workspace, k: &Kit) -> El {
-    match crate::checkouts::displayed_project(live(s)) {
-        Some(project) => files_at(s, k, project),
-        None => ui::empty(
+    let l = live(s);
+    let Some(project) = context_project(l) else {
+        return ui::empty(
             "No project open",
             "Open a project to browse, search and read its files.",
             k,
-        ),
-    }
-}
-
-pub(super) fn boat(s: &Workspace, k: &Kit) -> El {
-    let l = live(s);
-    let Some(id) = l.app.remote.saved.selected.as_deref() else {
-        return ui::empty(
-            "No VM selected",
-            "Choose a remote checkout to browse its files.",
-            k,
         );
     };
-    let Some(checkout) = l.app.remote.saved.checkouts.get(id) else {
-        return ui::empty(
-            "VM unavailable",
-            "Refresh the remote checkout and try again.",
-            k,
-        );
-    };
-    if checkout.native_target().is_none() {
-        return ui::empty(
-            "Files unavailable",
-            "Boat does not expose a project file browser for this checkout.",
-            k,
-        );
-    }
-    let project = caelum_core::remote::native::project_key(id);
-    let cached = l
-        .app
-        .services
-        .checkouts
-        .get(&project)
-        .is_some_and(|c| has_cached_files(&l.app, &project, c));
-    let connected = caelum_core::remote::native::lane(&project)
-        .and_then(|lane| l.native.status(lane))
-        .is_some_and(|status| matches!(status, caelum_core::remote::native::Status::Connected));
-    if !cached && !connected {
+    if l.managed_thread() && !connected(&l.app, &l.native, &project) {
+        let supported = l
+            .app
+            .native_checkout(&project)
+            .and_then(|c| c.native_target())
+            .is_some();
+        if supported
+            && l.app
+                .services
+                .checkouts
+                .get(&project)
+                .is_some_and(|c| has_cached_files(&l.app, &project, c))
+        {
+            return files_at(s, k, &project);
+        }
         return ui::empty(
             "Files unavailable",
-            "Reconnect to the VM to browse this checkout.",
+            if supported {
+                "Reconnect to the VM to browse this checkout."
+            } else {
+                "Boat does not expose a project file browser for this checkout."
+            },
             k,
         );
     }
     files_at(s, k, &project)
-}
-
-pub(super) fn prepare_boat(s: &mut Workspace) {
-    let l = live_mut(s);
-    let Some(id) = l.app.remote.saved.selected.clone() else {
-        return;
-    };
-    let Some(checkout) = l.app.remote.saved.checkouts.get(&id) else {
-        return;
-    };
-    if checkout.native_target().is_none() {
-        return;
-    }
-    let project = caelum_core::remote::native::project_key(&id);
-    let connected = caelum_core::remote::native::lane(&project)
-        .and_then(|lane| l.native.status(lane))
-        .is_some_and(|status| matches!(status, caelum_core::remote::native::Status::Connected));
-    if connected {
-        refresh_project(l, &project);
-    }
 }
 
 fn files_at(s: &Workspace, k: &Kit, project: &str) -> El {
