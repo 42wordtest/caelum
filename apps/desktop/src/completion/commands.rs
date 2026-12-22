@@ -33,6 +33,13 @@ pub(super) fn choices(l: &Live, owner: &EditorOwner, query: &str) -> Vec<Choice>
                 .filter(|(_, _, c)| c.available(session.scope.provider))
                 .map(|(n, d, c)| make(n, d, command_args(*c), Section::Commands)),
         );
+    } else if matches!(owner, EditorOwner::Boat { .. }) {
+        items.extend(
+            COMMANDS
+                .iter()
+                .filter(|(_, _, c)| c.workspace_command())
+                .map(|(n, d, c)| make(n, d, command_args(*c), Section::Commands)),
+        );
     }
     items.extend(l.app.templates.items(&target).iter().map(|t| {
         make(

@@ -59,7 +59,7 @@ pub(super) fn mode_toggle(s: &Workspace, k: &Kit, review: bool) -> El {
     })
 }
 
-pub(super) fn layout(
+pub(crate) fn layout(
     mode: DiffMode,
     k: &Kit,
     select: impl Fn(&mut Workspace, DiffMode) + Copy + 'static,
@@ -361,6 +361,48 @@ pub(super) fn changes(s: &Workspace, k: &Kit) -> El {
     content
 }
 
+pub(crate) fn change_row(
+    k: &Kit,
+    prefix: &str,
+    path: &str,
+    index: &str,
+    worktree: &str,
+    selected: bool,
+) -> El {
+    let (badge, ink) = status_badge(index, worktree, k);
+    k.interactive(
+        row()
+            .w_full()
+            .h(28.)
+            .px(8.)
+            .gap(8.)
+            .center_y()
+            .radius(6.)
+            .fill(if selected {
+                k.c.hover
+            } else {
+                rune::Color::TRANSPARENT
+            })
+            .child(
+                text(&badge)
+                    .key(format!("{prefix}change-status-{path}"))
+                    .font(k.ty.small_medium)
+                    .color(ink)
+                    .w(18.),
+            )
+            .child(
+                crate::code_view::file_label(path, k)
+                    .key(format!("{prefix}change-path-{path}"))
+                    .grow(1.),
+            ),
+    )
+    .key(format!("{prefix}change-{path}"))
+    .role("button")
+    .label(path)
+    .focusable(true)
+    .focus_ring(1., 0., k.c.border_focus)
+}
+
 fn repository(s: &Workspace, k: &Kit, project: &str, multi: bool, writable: bool) -> El {
     let task = Task::Git {
         project: project.into(),
@@ -468,39 +510,15 @@ fn repository(s: &Workspace, k: &Kit, project: &str, multi: bool, writable: bool
             let path = change.path.clone();
             let selected =
                 live(s).panels.change_file.as_ref() == Some(&(project.clone(), path.clone()));
-            let (badge, ink) = status_badge(&change.index_status, &change.worktree_status, k);
             files = files.child(
-                k.interactive(
-                    row()
-                        .w_full()
-                        .h(28.0)
-                        .px(8.0)
-                        .gap(8.0)
-                        .center_y()
-                        .radius(6.0)
-                        .fill(if selected {
-                            k.c.hover
-                        } else {
-                            rune::Color::TRANSPARENT
-                        })
-                        .child(
-                            text(&badge)
-                                .key(format!("{prefix}change-status-{path}"))
-                                .font(k.ty.small_medium)
-                                .color(ink)
-                                .w(18.0),
-                        )
-                        .child(
-                            crate::code_view::file_label(&path, k)
-                                .key(format!("{prefix}change-path-{path}"))
-                                .grow(1.0),
-                        ),
+                change_row(
+                    k,
+                    &prefix,
+                    &path,
+                    &change.index_status,
+                    &change.worktree_status,
+                    selected,
                 )
-                .key(format!("{prefix}change-{path}"))
-                .role("button")
-                .label(&path)
-                .focusable(true)
-                .focus_ring(1.0, 0.0, k.c.border_focus)
                 .on_press(move |s: &mut Workspace| {
                     select_change(s, project.clone(), path.clone());
                 }),

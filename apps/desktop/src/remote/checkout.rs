@@ -2,14 +2,12 @@ use crate::{
     Workspace,
     live::{Live, live, live_mut},
     panels::Screen,
-    ui,
 };
 use caelum_core::{
     application::Provider,
     remote::{VmLink, native::SessionIntent},
 };
-use rune::{El, Tx};
-use rune_kit::Kit;
+use rune::Tx;
 use std::time::Instant;
 
 #[derive(Clone, Copy)]
@@ -23,7 +21,7 @@ pub(super) enum Open {
 pub(super) fn launch_source(l: &Live) -> Option<&str> {
     let project = match l.panels.screen {
         Screen::Home => l.app.home.draft.project.as_deref()?,
-        Screen::Remote => {
+        Screen::Conversation if l.managed_thread() => {
             let id = l.app.remote.saved.selected.as_ref()?;
             return Some(&l.app.remote.saved.checkouts.get(id)?.source.project);
         }
@@ -112,11 +110,17 @@ fn show(s: &mut Workspace, focus_draft: bool) {
     let l = live_mut(s);
     l.panels.clear_routes();
     l.panels.set_overlay(None);
-    l.panels.screen = Screen::Remote;
+    l.panels.screen = Screen::Conversation;
+    if l.shows_split(l.window_width.get()) {
+        l.split.active = crate::split::ActivePane::Primary;
+    }
     super::conversation::sync_editor(l);
-    super::conversation::set_focus(l, focus_draft);
+    if let Some(owner) = crate::composer::chrome::Draft::current(l)
+        && let Some(editor) = owner.text_mut(l)
+    {
+        editor.focused = focus_draft;
+    }
     l.schedule();
-    s.inspector.set_open(false);
 }
 
 pub(crate) fn enter_new(s: &mut Workspace) {
@@ -176,7 +180,7 @@ pub(super) fn launch_pi(s: &mut Workspace, id: &str) {
     if !l.app.can_start_vm_session(id) {
         return;
     }
-    let current = if l.panels.screen == Screen::Remote {
+    let current = if l.managed_thread() {
         l.app.remote.saved.selected.as_deref()
     } else if l.panels.screen == Screen::Home {
         None
@@ -237,7 +241,7 @@ pub(crate) fn sync(l: &mut Live, tx: &mut Tx) -> bool {
                 .filter(|id| l.app.remote.saved.checkouts.contains_key(id))
         {
             l.app.select_remote(&id);
-            l.panels.screen = Screen::Remote;
+            l.panels.screen = Screen::Conversation;
             let checkout = &l.app.remote.saved.checkouts[&id];
             let personal = checkout.is_personal(&id);
             let thread = &checkout.thread;
@@ -260,7 +264,7 @@ pub(crate) fn sync(l: &mut Live, tx: &mut Tx) -> bool {
     // Overview and review can cover the current VM without changing threads.
     if !matches!(
         l.panels.screen,
-        Screen::Remote | Screen::Overview | Screen::Review
+        Screen::Conversation | Screen::Overview | Screen::Review
     ) && l.remote.restored
         && l.remote.open_when_ready.is_none()
     {
@@ -288,7 +292,7 @@ pub(crate) fn sync(l: &mut Live, tx: &mut Tx) -> bool {
             if matches!(intent, Open::Pi) {
                 l.reveal_new_session();
                 super::conversation::sync_editor(l);
-                super::conversation::focus(l);
+                l.focus();
             }
             changed = true;
         }
@@ -308,23 +312,4 @@ pub(crate) fn sync(l: &mut Live, tx: &mut Tx) -> bool {
     changed |= super::changes::sync(l);
     changed |= super::personal::poll(l);
     changed
-}
-
-pub(crate) fn screen(
-    s: &Workspace,
-    k: &Kit,
-    padding: f32,
-    reduced: bool,
-    layers: &mut Vec<El>,
-) -> El {
-    let r = &live(s).app.remote;
-    let Some((id, c)) = r
-        .saved
-        .selected
-        .as_ref()
-        .and_then(|id| r.saved.checkouts.get_key_value(id))
-    else {
-        return ui::empty("No remote checkout", "Choose a VM under its project.", k);
-    };
-    super::conversation::view(s, k, id, c, padding, reduced, layers)
 }

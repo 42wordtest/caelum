@@ -104,7 +104,12 @@ pub(super) fn providers(s: &Workspace, k: &Kit, layers: &mut Vec<El>) -> El {
         );
     }
     if remote {
-        heading = heading.fill(k.c.surface_base).sticky_top(0.);
+        let fill = if k.c.bg_base.a == 0.0 {
+            k.alpha(k.c.surface_weak, if k.dark { 0.92 } else { 0.94 })
+        } else {
+            k.c.surface_base
+        };
+        heading = heading.fill(fill).sticky_top(0.);
     }
     let mut body = col().w_full().child(heading.pb(16.));
     let mut tabs = ui::segmented_track().label("Provider settings");

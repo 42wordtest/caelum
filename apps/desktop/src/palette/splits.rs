@@ -10,7 +10,7 @@ use caelum_core::application::FeedSession;
 pub(super) fn commands(l: &Live, entries: &mut Vec<Entry>) {
     let width = l.window_width.get();
     if l.panels.screen == Screen::Conversation
-        && l.app.selected.is_some()
+        && l.can_pair_session()
         && SplitOrientation::Horizontal.fits(width)
     {
         if SplitOrientation::Vertical.fits(width) {
@@ -31,7 +31,7 @@ pub(super) fn commands(l: &Live, entries: &mut Vec<Entry>) {
         ));
     }
     if !l.split.is_open()
-        || l.app.selected.is_none()
+        || (l.app.selected.is_none() && !l.shows_split(width))
         || !matches!(l.panels.screen, Screen::Conversation | Screen::Overview)
     {
         return;
@@ -70,21 +70,22 @@ pub(super) fn session_allowed(l: &Live, id: &FeedSession) -> bool {
 }
 
 pub(super) fn checkout_allowed(l: &Live, path: &str) -> bool {
-    l.app
-        .selected
-        .is_some_and(|i| l.app.sessions[i].scope.project != path)
+    l.can_pair_session()
+        && l.app
+            .selected
+            .is_none_or(|i| l.app.sessions[i].scope.project != path)
 }
 
 /// Keep an existing layout, or choose one which can actually fit the window.
 pub(super) fn shortcut(l: &Live, action: &Action) -> Option<SplitOrientation> {
     if l.panels.screen != Screen::Conversation
-        || l.app.selected.is_none()
+        || !l.can_pair_session()
         || !SplitOrientation::Horizontal.fits(l.window_width.get())
     {
         return None;
     }
     match action {
-        Action::Overview => {}
+        Action::Overview if l.app.selected.is_some() => {}
         Action::SelectSession(id) if session_allowed(l, id) => {}
         Action::SelectCheckout(path) if checkout_allowed(l, path) => {}
         Action::Review { .. } if l.can_split_review() => {

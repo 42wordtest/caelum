@@ -175,7 +175,7 @@ fn first_send_keeps_its_vm_and_options_when_the_user_switches_back_to_a_boat_cha
         ))
     });
     let l = live_mut(&mut rt.state);
-    assert_eq!(l.panels.screen, crate::panels::Screen::Remote);
+    assert!(l.managed_thread());
     assert_eq!(l.app.sessions[i].key(), Some(key.clone()));
     let sends = l
         .app

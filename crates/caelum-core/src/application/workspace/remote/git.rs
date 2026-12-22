@@ -33,6 +33,17 @@ impl Workspace {
         )
     }
 
+    pub fn can_publish_remote(&self, id: &str) -> bool {
+        self.remote.saved.checkouts.get(id).is_some_and(|c| {
+            !c.is_personal(id)
+                && matches!(c.phase, Phase::Ready { .. })
+                && !self.vm_stopped(id)
+                && !self.remote.jobs.contains_key(id)
+                && !self.publishing(id)
+                && c.thread.turn() == &Turn::Idle
+        })
+    }
+
     fn git_request(&mut self, id: &str, action: GitAction) {
         if self.personal_checkout(id) {
             return;
@@ -44,7 +55,7 @@ impl Workspace {
         if !matches!(c.phase, Phase::Ready { .. })
             || self.remote.jobs.contains_key(id)
             || self.publishing(id)
-            || (mutation && c.thread.turn() != &Turn::Idle)
+            || (mutation && !self.can_publish_remote(id))
         {
             return;
         }

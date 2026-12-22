@@ -654,6 +654,28 @@ replies and estimated usage are never sent to Resonance.
 The background worker retries once. Pending exports are best-effort and may
 be lost on shutdown or when the 64-turn queue fills. History is not backfilled.
 
+Each opted-in trace POST carries one `X-Resonance-Health` header (compact
+ASCII JSON, at most 512 bytes). It reports exporter-wide numbers only, with
+no identifiers or content. There are no separate health requests. `v` is 1;
+`at_ms` and `since_ms` are Unix milliseconds at reporting and at the start
+of the window. The window starts at exporter startup or the report time
+of the last acknowledged request. Failures carry forward through retries;
+activity during delivery goes into the next snapshot.
+
+- `depth` counts waiting records, excluding the current upload. `bytes` is
+  the current protobuf body length.
+- `errors` counts failed attempts, including credential failures. `dropped`
+  counts records discarded on credential lookup failure, retry exhaustion
+  or queue rejection. Excluded projects do not count. The worker resolves
+  rejected worktree paths locally; if the bounded list (64 distinct paths)
+  fills and another path arrives, or contention prevents tracking it, the
+  report omits `dropped` for that window.
+- `samples` and `p95_us` give the count and nearest-rank 95th percentile
+  of up to 256 recent enqueue timings in whole microseconds, including
+  rejections. These measure local submission on the usage writer, before
+  worktree discovery and delivery. Sampling skips contention; both fields
+  are absent when no timing was captured.
+
 ## Files, changes, Terminal and worktrees
 
 Press **Control + backtick** or choose **… → Open Terminal** to focus a shell in
