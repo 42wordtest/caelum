@@ -1,7 +1,7 @@
 use std::collections::HashSet;
 
 use caelum_core::application::{TaskRail, TaskStep, TaskStepStatus};
-use rune::{El, TextEdit, col, icon, row, text};
+use rune::{El, Key, KeyEvent, TextEdit, Tx, col, icon, row, text};
 use rune_kit::{ButtonVariant, Kit, glyphs};
 
 use crate::context::EditMenu;
@@ -313,7 +313,7 @@ fn step_row(
         let action_step = step_id.clone();
         base_row.child(
             Button::new(if steering_open {
-                "Steer"
+                "Cancel"
             } else {
                 "Edit / skip"
             })
@@ -324,7 +324,11 @@ fn step_row(
             .build(k)
             .h(26.0)
             .px(8.0)
-            .help("Steer or skip this pending step")
+            .help(if steering_open {
+                "Close steering bar"
+            } else {
+                "Steer or skip this pending step"
+            })
             .key(format!("{prefix}-task-step-{index}-{}", step.id)),
         )
     } else {
@@ -339,6 +343,7 @@ fn step_row(
         return row_el;
     };
     let can_send_note = !edit.text.trim().is_empty();
+    let step_for_submit = step.clone();
     let step_for_note = step.clone();
     let step_for_skip = step.clone();
 
@@ -352,6 +357,16 @@ fn step_row(
             ui::field(edit, "Steering note", "Add note for this step…", k)
                 .grow(1.0)
                 .min_w(0.0)
+                .on_submit(move |s: &mut Workspace, _tx: &mut Tx| {
+                    queue_steering_note(s, index, &step_for_submit)
+                })
+                .on_input_key(|s: &mut Workspace, ev: &KeyEvent, _tx: &mut Tx| {
+                    if ev.key == Key::Escape {
+                        live_mut(s).task_rail.steering = None;
+                        return true;
+                    }
+                    false
+                })
                 .edit_menu(
                     format!("{prefix}-task-steer-input-{index}-{}", step.id),
                     |s| live_mut(s).task_rail.steering.as_mut().map(|(_, _, e)| e),
@@ -367,20 +382,7 @@ fn step_row(
                         .variant(ButtonVariant::Neutral)
                         .disabled(!can_send_note)
                         .on_press(move |s: &mut Workspace| {
-                            let l = live_mut(s);
-                            let note = l
-                                .task_rail
-                                .steering
-                                .as_ref()
-                                .map(|(_, _, e)| e.text.trim().to_owned())
-                                .unwrap_or_default();
-                            if note.is_empty() {
-                                return;
-                            }
-                            let prompt = TaskRail::steering_note_prompt(&step_for_note, &note);
-                            l.task_rail.steering = None;
-                            l.schedule();
-                            l.app.send(index, prompt);
+                            queue_steering_note(s, index, &step_for_note);
                         })
                         .build(k)
                         .key(format!("{prefix}-task-steer-note-{index}-{}", step.id)),
@@ -401,6 +403,23 @@ fn step_row(
         );
 
     col().w_full().gap(2.0).child(row_el).child(steer_bar)
+}
+
+fn queue_steering_note(s: &mut Workspace, index: usize, step: &TaskStep) {
+    let l = live_mut(s);
+    let note = l
+        .task_rail
+        .steering
+        .as_ref()
+        .map(|(_, _, e)| e.text.trim().to_owned())
+        .unwrap_or_default();
+    if note.is_empty() {
+        return;
+    }
+    let prompt = TaskRail::steering_note_prompt(step, &note);
+    l.task_rail.steering = None;
+    l.schedule();
+    l.app.send(index, prompt);
 }
 
 fn toggle_steering(s: &mut Workspace, index: usize, step_id: String) {

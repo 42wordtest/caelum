@@ -321,12 +321,11 @@ pub(super) fn timeline(s: &Workspace, k: &Kit) -> El {
         .scroll(ScrollSpec {
             stick_bottom: false,
         });
-    if let Some(error) = picker
-        .and_then(|p| p.error.as_ref())
-        .or(session.error.as_ref())
-    {
+    let picker_error = picker.and_then(|p| p.error.as_ref());
+    if let Some(error) = picker_error.or(session.error.as_ref()) {
         scroll = scroll.child(ui::caption(error, k).color(k.c.danger.fg).wrap());
-    } else if count == 0 && !loading && !creating {
+    }
+    if count == 0 && !loading && !creating && picker_error.is_none() {
         let empty = match (b.bookmarks, b.search.text.trim().is_empty()) {
             (true, true) => "No bookmarks yet",
             (true, false) => "No matching bookmarks",
@@ -400,8 +399,11 @@ pub fn timeline_key(s: &mut Workspace, ev: &KeyEvent, tx: &mut Tx) -> bool {
     if l.panels.overlay() != Some(Screen::Timeline) {
         return false;
     }
-    if !matches!(ev.key, Key::Up | Key::Down | Key::Enter) {
+    if ev.mods != Default::default() || !matches!(ev.key, Key::Up | Key::Down | Key::Enter) {
         return false;
+    }
+    if ev.key == Key::Enter && tx.key_repeat() {
+        return true;
     }
     let query = presentation::search_pattern(b.search.text.trim());
     let rows = b.rows(l, query.as_ref());

@@ -166,19 +166,26 @@ pub fn side_view(s: &Workspace, k: &Kit, index: usize, padding: f32) -> El {
             k,
         ));
     }
-    for attachment in &session.side_attachments {
-        let id = attachment.id.clone();
-        body = body.child(
-            Button::new(format!("{} ×", attachment.label()))
-                .variant(ButtonVariant::GhostMuted)
-                .disabled(session.generating_side_answer())
-                .on_press(move |s: &mut Workspace| {
-                    live_mut(s).app.sessions[index]
-                        .side_attachments
-                        .retain(|a| a.id != id)
-                })
-                .build(k),
-        );
+    if !session.side_attachments.is_empty() {
+        let mut chips = row().w_full().flex_wrap().gap(6.0);
+        for attachment in &session.side_attachments {
+            let id = attachment.id.clone();
+            let label = attachment.label();
+            chips = chips.child(
+                Button::new(label.clone())
+                    .icon(&glyphs::CLOSE)
+                    .variant(ButtonVariant::GhostMuted)
+                    .disabled(session.generating_side_answer())
+                    .on_press(move |s: &mut Workspace| {
+                        live_mut(s).app.sessions[index]
+                            .side_attachments
+                            .retain(|a| a.id != id)
+                    })
+                    .build(k)
+                    .label(format!("Remove {label}")),
+            );
+        }
+        body = body.child(chips);
     }
     if let Some((question, answer)) = session.side_exchange() {
         body = body.child(ui::caption(
@@ -206,7 +213,8 @@ pub fn side_view(s: &Workspace, k: &Kit, index: usize, padding: f32) -> El {
                         )
                         .selectable(true)
                         .render(&theme::markdown(k)),
-                    ),
+                    )
+                    .scroll_bar(k),
             );
         }
         if let Some(error) = session.side_error() {
@@ -233,13 +241,22 @@ pub fn side_view(s: &Workspace, k: &Kit, index: usize, padding: f32) -> El {
                         .build(k)
                         .key("retry-side-question"),
                 );
-            } else {
+            } else if !copy.is_empty() {
+                let key = format!("side-answer-copy-{index}");
+                let copied = s.copy_feedback.is_active(&key, s.clock);
                 actions = actions.child(
-                    Button::new("Copy answer")
-                        .icon(&glyphs::COPY)
+                    Button::new(if copied { "Copied" } else { "Copy answer" })
+                        .icon(if copied {
+                            &glyphs::CHECK
+                        } else {
+                            &glyphs::COPY
+                        })
                         .variant(ButtonVariant::Contrast)
-                        .on_press_tx(move |_: &mut Workspace, tx| tx.copy(copy.clone()))
-                        .build(k),
+                        .on_press_tx(move |s: &mut Workspace, tx| {
+                            crate::copy_feedback::text(s, tx, key.clone(), copy.clone());
+                        })
+                        .build(k)
+                        .key(format!("side-answer-copy-{index}")),
                 );
             }
             body = body
