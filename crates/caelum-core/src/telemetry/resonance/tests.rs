@@ -4,6 +4,8 @@ use caelum_protocol::StatsProvider;
 
 fn turn() -> Record {
     Record {
+        pr: Some(42),
+        pr_branch: Some("private-branch".into()),
         project: "/private-checkout".into(),
         provider: StatsProvider::Codex,
         session: "private-session".into(),
@@ -41,6 +43,7 @@ fn matches_history_import_and_omits_private_values() {
     assert_eq!(hex(&span.trace_id), "4c3331a25d6eb3e17130df80fc03ff25");
     assert_eq!(hex(&span.span_id), "97c949d8fb032b81");
     for (k, v) in [
+        ("pr", 42),
         ("input_tokens", 28),
         ("output_tokens", 19),
         ("cost_usd_micros", 250000),
@@ -54,6 +57,13 @@ fn matches_history_import_and_omits_private_values() {
         Value::StringValue("failure".into())
     )));
     row.meter.estimated_cost = true;
+    row.pr = None;
+    let without_pr =
+        ExportTraceServiceRequest::decode(encode(&row, "demo").unwrap().as_slice()).unwrap();
+    assert!(!without_pr.resource_spans[0].scope_spans[0].spans[0]
+        .attributes
+        .iter()
+        .any(|a| a.key == "resonance.pr"));
     assert!(!String::from_utf8_lossy(&encode(&row, "demo").unwrap()).contains("cost_usd_micros"));
     row.estimated = true;
     assert!(encode(&row, "demo").is_none());
