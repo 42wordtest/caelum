@@ -168,15 +168,23 @@ fn session_context(
     let session = &live.app.sessions[index];
     let draft = &live.drafts[index];
     let queued = live.app.will_queue(index);
+    let can_submit = crate::remote::native::ready(live)
+        && !crate::composer::voice::busy(live)
+        && session.can_submit()
+        && (queued || session.can_send())
+        && (!draft.text.trim().is_empty() || !session.attachments.is_empty());
+    let send_now =
+        (queued && can_submit && session.interactive() && !session.stopping()).then(|| {
+            turn::SendNow {
+                index,
+                working: session.working(),
+            }
+        });
     let actions = turn::controls(
         k,
         "",
         Some(if queued { Submit::Queue } else { Submit::Send }),
-        crate::remote::native::ready(live)
-            && !crate::composer::voice::busy(live)
-            && session.can_submit()
-            && (queued || session.can_send())
-            && (!draft.text.trim().is_empty() || !session.attachments.is_empty()),
+        can_submit,
         (session.interactive() && (session.working() || session.stopping())).then(|| Stop {
             stopping: session.stopping(),
             finishing: false,
@@ -186,6 +194,7 @@ fn session_context(
                 "Stop generation"
             },
         }),
+        send_now,
     );
     let shells = crate::shells::view(s, k, index);
     let has_queue = !session.queue.is_empty() || !session.inbox.items.is_empty();

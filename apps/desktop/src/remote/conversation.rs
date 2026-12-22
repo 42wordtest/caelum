@@ -266,6 +266,7 @@ pub(crate) fn turn_context(s: &Workspace, k: &Kit, context: El) -> Option<(El, E
                 finishing: matches!(c.thread.turn(), Turn::Finishing(_)),
                 label: "Stop this turn",
             }),
+            None,
         )
     };
     Some((context, controls))

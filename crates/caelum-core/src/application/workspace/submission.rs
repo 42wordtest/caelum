@@ -148,22 +148,20 @@ impl Workspace {
     }
 
     pub fn send(&mut self, index: usize, prompt: String) -> bool {
-        let scope = self.sessions[index].scope.clone();
-        let skills = match self.resolve_skills(&scope, &prompt) {
-            Ok(ids) => ids,
-            Err(error) => {
-                self.sessions[index].error = Some(error);
-                return false;
-            }
-        };
-        let accepted = self.send_draft(index, prompt, skills);
-        if accepted {
-            self.sessions[index].paste = Default::default();
-        }
-        accepted
+        self.send_with_priority(index, prompt, false)
     }
 
     pub(super) fn send_draft(&mut self, index: usize, prompt: String, skills: Vec<String>) -> bool {
+        self.send_draft_inner(index, prompt, skills, false)
+    }
+
+    pub(super) fn send_draft_inner(
+        &mut self,
+        index: usize,
+        prompt: String,
+        skills: Vec<String>,
+        prioritize: bool,
+    ) -> bool {
         if let Some(blocker) = self.worktree_prune_blocker(&self.sessions[index].scope.project) {
             self.sessions[index].error = Some(blocker.into());
             return false;
@@ -241,7 +239,8 @@ impl Workspace {
             self.sessions[index].native_command = Some(NativeCommand { request, prompt });
             return true;
         }
-        if session.working()
+        if !prioritize
+            && session.working()
             && session.scope.provider == Provider::OpenCode
             && session.projects.is_none()
             && !session.options_dirty
@@ -269,9 +268,16 @@ impl Workspace {
             provider_command,
         };
         if queued {
-            session.queue.push(prompt);
+            if prioritize {
+                session.queue.insert(0, prompt);
+            } else {
+                session.queue.push(prompt);
+            }
             session.attachments.clear();
             session.draft.clear();
+            if prioritize {
+                self.promote_front(index);
+            }
             return true;
         }
         let accepted = self.submit_prompt(index, prompt, origin);
@@ -545,20 +551,32 @@ impl Workspace {
     }
 
     pub fn cancel(&mut self, index: usize) {
+        self.cancel_inner(index, true);
+    }
+
+    pub(super) fn cancel_keeping_queue(&mut self, index: usize) {
+        self.cancel_inner(index, false);
+    }
+
+    fn cancel_inner(&mut self, index: usize, pause: bool) {
         let session = &mut self.sessions[index];
         if !session.interactive() {
             return;
         }
         if !session.working() || session.stopping() {
-            if matches!(
-                session.queue_state,
-                super::QueueState::Waiting(_) | super::QueueState::Retrying { .. }
-            ) {
+            if pause
+                && matches!(
+                    session.queue_state,
+                    super::QueueState::Waiting(_) | super::QueueState::Retrying { .. }
+                )
+            {
                 session.queue_state = super::QueueState::Paused;
             }
             return;
         }
-        session.pause_queue();
+        if pause {
+            session.pause_queue();
+        }
         let previous_revision = session.revision;
         session.revision += 1;
         match &mut session.submission {
@@ -614,6 +632,7 @@ impl Workspace {
                         session.conversation.settle();
                         session.conversation.remove_optimistic();
                         session.recover_prompt(attempt);
+                        self.advance_queue(index);
                     }
                 }
             }
