@@ -363,12 +363,17 @@ pub(super) fn card(s: &Workspace, compact: bool, k: &Kit) -> El {
     let entries = collect_usage(s);
     if entries.is_empty() {
         let l = live(s);
-        let loading = l.app.projects.first().is_some_and(|p| {
+        let project = l
+            .app
+            .active_project
+            .as_deref()
+            .or_else(|| l.app.projects.first().map(|p| p.path.as_str()));
+        let loading = project.is_some_and(|project| {
             [Provider::Antigravity, Provider::OpenCode]
                 .iter()
                 .any(|&provider| {
                     l.app.services.busy(&Task::Usage {
-                        project: p.path.clone(),
+                        project: project.to_owned(),
                         provider,
                     })
                 })

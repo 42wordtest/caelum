@@ -421,7 +421,9 @@ fn inspector(s: &Workspace, k: &Kit) -> El {
 
 fn peaceful_toggle(s: &Workspace, k: &Kit) -> Option<El> {
     let l = live::live(s);
-    if !matches!(l.panels.screen, panels::Screen::Conversation) {
+    if l.panels.placement(l.window_width.get()) == Some(panels::Placement::Page)
+        || !matches!(l.panels.screen, panels::Screen::Conversation)
+    {
         return None;
     }
     let active = l.app.preferences.peaceful_mode;

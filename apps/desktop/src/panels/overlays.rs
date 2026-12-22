@@ -368,7 +368,7 @@ pub fn overlays(s: &Workspace, k: &Kit, layers: &mut Vec<El>) {
     let width = shell.map_or(width, |r| width.min((r[2] - 24.).max(1.0)));
     Dialog::new("workspace", payload.title(s))
         .open(true)
-        .click_outside(screen == Screen::Palette)
+        .click_outside(screen == Screen::Palette && !crate::palette::clone::opening(live(s)))
         .width(width)
         .fit()
         .on_close(close)
