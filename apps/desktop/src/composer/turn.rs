@@ -15,6 +15,11 @@ pub(crate) struct Stop {
     pub label: &'static str,
 }
 
+pub(crate) struct SendNow {
+    pub index: usize,
+    pub working: bool,
+}
+
 pub(crate) fn actions() -> El {
     row()
         .key("composer-actions")
@@ -29,6 +34,7 @@ pub(crate) fn controls(
     submit: Option<Submit>,
     enabled: bool,
     stop: Option<Stop>,
+    send_now: Option<SendNow>,
 ) -> El {
     actions()
         .children(stop.map(|state| {
@@ -49,6 +55,23 @@ pub(crate) fn controls(
             } else {
                 "Stop this turn · Escape"
             })
+        }))
+        .children(send_now.map(|now| {
+            let index = now.index;
+            ui::Button::new("Send now")
+                .icon(&SEND)
+                .variant(ButtonVariant::Neutral)
+                .on_press_tx(move |s: &mut Workspace, tx| {
+                    crate::live::live_mut(s).send_now(index, tx);
+                })
+                .build_composer_action(k)
+                .key(format!("{prefix}send-now"))
+                .label("Send now")
+                .help(if now.working {
+                    "Stop current turn and send now"
+                } else {
+                    "Send now ahead of queued messages"
+                })
         }))
         .children(submit.map(|mode| {
             let queued = matches!(mode, Submit::Queue);

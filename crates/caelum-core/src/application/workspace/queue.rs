@@ -10,6 +10,73 @@ impl Workspace {
         self.resume_queue_inner(index);
     }
 
+    /// Submit a prompt immediately ahead of queued work, interrupting an active turn if needed.
+    pub fn send_now(&mut self, index: usize, prompt: String) -> bool {
+        if index >= self.sessions.len() || !self.sessions[index].interactive() {
+            return false;
+        }
+        self.send_with_priority(index, prompt, true)
+    }
+
+    pub(super) fn send_with_priority(
+        &mut self,
+        index: usize,
+        prompt: String,
+        prioritize: bool,
+    ) -> bool {
+        let scope = self.sessions[index].scope.clone();
+        let skills = match self.resolve_skills(&scope, &prompt) {
+            Ok(ids) => ids,
+            Err(error) => {
+                self.sessions[index].error = Some(error);
+                return false;
+            }
+        };
+        let accepted = self.send_draft_inner(index, prompt, skills, prioritize);
+        if accepted {
+            self.sessions[index].paste = Default::default();
+        }
+        accepted
+    }
+
+    /// Promote a local queued message to the front and dispatch it immediately,
+    /// interrupting the active turn if one is running.
+    pub fn send_queued_now(&mut self, index: usize, position: usize) -> bool {
+        if index >= self.sessions.len() {
+            return false;
+        }
+        let session = &self.sessions[index];
+        if !session.interactive()
+            || !session.inbox.items.is_empty()
+            || position >= session.queue.len()
+        {
+            return false;
+        }
+        if let Some(blocker) = self.worktree_prune_blocker(&session.scope.project) {
+            self.sessions[index].error = Some(blocker.into());
+            return false;
+        }
+        if position > 0 {
+            let item = self.sessions[index].queue.remove(position);
+            self.sessions[index].queue.insert(0, item);
+        }
+        self.promote_front(index);
+        true
+    }
+
+    pub(super) fn promote_front(&mut self, index: usize) {
+        self.sessions[index].queue_state = super::QueueState::Active;
+        self.sessions[index].error = None;
+        if self.sessions[index].working() {
+            self.cancel_keeping_queue(index);
+        } else {
+            if !self.sessions[index].loaded() || self.sessions[index].disconnected {
+                self.refresh(index);
+            }
+            self.advance_queue(index);
+        }
+    }
+
     pub(super) fn resume_queue_inner(&mut self, index: usize) {
         if self.sessions[index].queue_state.is_paused() {
             self.sessions[index].queue_state = super::QueueState::Active;
