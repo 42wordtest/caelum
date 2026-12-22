@@ -72,6 +72,28 @@ impl Provider {
 }
 
 impl Workspace {
+    /// Open a candidate without navigating away or granting the agent access.
+    pub fn open_project_candidate(&mut self, index: usize, path: &Path) -> Result<String, String> {
+        let session = &self.sessions[index];
+        if self.project_machine(&session.scope.project)?.is_some() {
+            return Err("Choose a checkout on the session’s machine.".into());
+        }
+        let project = crate::projects::Project::open(path)
+            .map_err(|e| e.to_string())?
+            .info();
+        let mut group = self.physical_group(
+            &session.scope.project,
+            session.projects.as_deref().unwrap_or_default(),
+        );
+        group.projects.push(Binding {
+            worktree: project.path.clone(),
+            access: Access::Write,
+        });
+        group.validate_roots(false)?;
+        self.register_project(&project);
+        Ok(project.path)
+    }
+
     pub fn project_machine(&self, path: &str) -> Result<Option<String>, String> {
         if checkout_id(path).is_none() {
             return Ok(None);
