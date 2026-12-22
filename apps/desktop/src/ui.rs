@@ -5,6 +5,7 @@ pub(crate) mod markdown;
 pub(crate) mod navigation;
 pub(crate) mod picker;
 mod prompt;
+mod shimmer;
 pub(crate) mod slider;
 pub(crate) mod tabs;
 pub(crate) mod titlebar;
@@ -18,6 +19,8 @@ pub(crate) use composer::{
 pub(crate) use prompt::prompt;
 use rune::{El, Icon, TextStyle, col, icon, row, text};
 use rune_kit::{Kit, shell::SidebarRow};
+pub(crate) use shimmer::{Shimmer, shimmer_text};
+pub use shimmer::{busy_icon, busy_text};
 
 // The stepped C from the wordmark on a four-cell grid.
 pub(crate) const MATRIX: Icon = Icon {
@@ -312,58 +315,6 @@ pub fn skeleton(label: &str, lines: usize, k: &Kit) -> El {
         );
     }
     body
-}
-
-/// A moving highlight over stationary ink. The two slides share a clock and cancel
-/// each other's translation; Rune holds them still under reduced motion.
-fn shimmer(base: El, highlight: El, width: f32, height: f32) -> El {
-    let band = (width * 0.45).clamp(10.0, 42.0);
-    let slide =
-        |from, to| rune::LoopSpec::slide(2.2, [from, 0.0], [to, 0.0]).easing(rune::Easing::LINEAR);
-    row()
-        .w(width)
-        .h(height)
-        .clip_rounded(0.0)
-        .child(base)
-        .child(
-            rune::el()
-                .key("shimmer-band")
-                .absolute(0.0, 0.0)
-                .size(band, height)
-                .a11y_hidden()
-                .clip_fade(band / 2.0, 0.0, band / 2.0, 0.0)
-                .looping(slide(-1.0, width / band))
-                .child(
-                    rune::el()
-                        .key("shimmer-ink")
-                        .absolute(0.0, 0.0)
-                        .size(band, height)
-                        .looping(slide(1.0, -width / band))
-                        .child(highlight.absolute(0.0, 0.0)),
-                ),
-        )
-}
-
-pub fn busy_text(value: &str, font: TextStyle, k: &Kit) -> El {
-    let (width, height) = rune::text::measure(value, &[], font, None);
-    shimmer(
-        text(value).font(font).color(k.c.text_muted),
-        text(value).font(font).color(k.c.text_base),
-        width.ceil(),
-        height.ceil(),
-    )
-    .label(value)
-}
-
-pub fn busy_icon(glyph: &'static Icon, size: f32, k: &Kit) -> El {
-    shimmer(
-        icon(glyph, size).color(k.c.icon_muted),
-        icon(glyph, size).color(k.c.icon_base),
-        size,
-        size,
-    )
-    .label("Running")
-    .key("status-running")
 }
 
 pub(crate) fn status_dot(ink: rune::Color) -> El {

@@ -263,11 +263,11 @@ impl Live {
         if self.last_secondary != secondary || self.last_selected != self.app.selected {
             for mark in self.take_reading_anchors() {
                 let owner = if mark.prefix == "split" {
-                    secondary
+                    secondary.map(caelum_core::application::FeedSession::Local)
                 } else {
-                    self.app.selected
+                    self.app.selected_feed_session()
                 };
-                if owner != Some(mark.owner) {
+                if owner.as_ref() != Some(&mark.owner) {
                     self.park_reading(mark);
                 }
             }

@@ -35,7 +35,7 @@ fn open_menu(
     selected: Option<String>,
 ) {
     let checkout = panels::inspector_project(live(s));
-    let remote = live(s).panels.screen == panels::Screen::Remote;
+    let remote = live(s).managed_thread();
     let terminal = panels::terminal_owner(live(s)).is_some();
     let mut menu = Menu::new();
     if selected.is_some() {

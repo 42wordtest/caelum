@@ -155,6 +155,36 @@ pub enum Outcome {
     Stats(Sample),
 }
 
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum TurnRecovery {
+    Reconnect,
+    ConfirmSubmission,
+}
+
+impl State {
+    pub fn turn_recovery(&self, id: &str) -> Option<TurnRecovery> {
+        let checkout = self.saved.checkouts.get(id)?;
+        let feed = self.feeds.get(id);
+        match checkout.thread.turn() {
+            Turn::Submitting if !matches!(feed, Some(Job::Busy(_))) => {
+                Some(TurnRecovery::ConfirmSubmission)
+            }
+            turn if turn.run().is_some() && matches!(feed, Some(Job::Failed(_))) => {
+                Some(TurnRecovery::Reconnect)
+            }
+            _ => None,
+        }
+    }
+
+    pub fn following(&self, id: &str) -> bool {
+        self.saved.checkouts.get(id).is_some_and(|c| {
+            matches!(c.phase, Phase::Ready { .. })
+                && c.thread.turn().run().is_some()
+                && matches!(self.feeds.get(id), Some(Job::Busy(_) | Job::Wait(_)))
+        })
+    }
+}
+
 #[derive(Debug, Default)]
 pub struct State {
     pub inventory: Option<Inventory>,

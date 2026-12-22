@@ -421,10 +421,7 @@ fn inspector(s: &Workspace, k: &Kit) -> El {
 
 fn peaceful_toggle(s: &Workspace, k: &Kit) -> Option<El> {
     let l = live::live(s);
-    if !matches!(
-        l.panels.screen,
-        panels::Screen::Conversation | panels::Screen::Remote
-    ) {
+    if !matches!(l.panels.screen, panels::Screen::Conversation) {
         return None;
     }
     let active = l.app.preferences.peaceful_mode;
@@ -495,10 +492,6 @@ fn window(s: &Workspace, cx: &mut Cx<Workspace>, k: Kit, glass: bool) -> El {
         padding
     };
     let composer_wide = width > 760.0;
-    let remote = s
-        .live
-        .as_ref()
-        .is_some_and(|l| l.panels.screen == panels::Screen::Remote);
     let page = route == Some(panels::Placement::Page);
     let mut page_header = None;
     let main = if page {
@@ -507,8 +500,6 @@ fn window(s: &Workspace, cx: &mut Cx<Workspace>, k: Kit, glass: bool) -> El {
         view
     } else if layout.inspector_in_main {
         inspector(s, &k)
-    } else if remote {
-        remote::screen(s, &k, padding, cx.is_reduced_motion(), &mut layers)
     } else if home::is_home(s) {
         home::view(
             s,
@@ -565,7 +556,7 @@ fn window(s: &Workspace, cx: &mut Cx<Workspace>, k: Kit, glass: bool) -> El {
     };
     let has_composer = s.live.as_ref().is_none_or(|live| {
         if split_visible {
-            split::composer_target(live).is_some()
+            live.focused_session().is_some()
         } else {
             !matches!(
                 live.panels.screen,
@@ -573,7 +564,6 @@ fn window(s: &Workspace, cx: &mut Cx<Workspace>, k: Kit, glass: bool) -> El {
                     | panels::Screen::Automations
                     | panels::Screen::Overview
                     | panels::Screen::Review
-                    | panels::Screen::Remote
             )
         }
     });

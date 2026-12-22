@@ -23,29 +23,43 @@ pub(crate) enum Draft {
 }
 
 impl Draft {
+    pub(crate) fn scroll_state<'a>(&self, l: &'a Live) -> Option<&'a super::Editor> {
+        match self {
+            Self::Session(i) => l.composer.editors.get(*i),
+            Self::Boat(_, thread) => Some(&l.composer.threads.get(thread)?.editor),
+            Self::Home(_) => None,
+        }
+    }
+
+    pub(crate) fn text<'a>(&self, l: &'a Live) -> Option<&'a TextEdit> {
+        match self {
+            Self::Session(i) => l.drafts.get(*i),
+            Self::Boat(_, thread) => Some(&l.composer.threads.get(thread)?.text),
+            Self::Home(_) => Some(&l.home.editor),
+        }
+    }
+
+    pub(crate) fn text_mut<'a>(&self, l: &'a mut Live) -> Option<&'a mut TextEdit> {
+        match self {
+            Self::Session(i) => l.drafts.get_mut(*i),
+            Self::Boat(_, thread) => Some(&mut l.composer.threads.get_mut(thread)?.text),
+            Self::Home(_) => Some(&mut l.home.editor),
+        }
+    }
+
     fn launching(&self, l: &Live) -> bool {
         matches!(self, Self::Session(i) if l.app.sessions[*i].composer_draft())
     }
 
     pub(crate) fn current(l: &Live) -> Option<Self> {
-        match l.panels.screen {
-            Screen::Home => Some(Self::Home(l.app.home.generation())),
-            Screen::Remote => {
-                let id = l.app.remote.saved.selected.as_ref()?;
-                Some(Self::Boat(
-                    id.clone(),
-                    l.app
-                        .remote
-                        .saved
-                        .checkouts
-                        .get(id)?
-                        .thread
-                        .editor_key(id)
-                        .into(),
-                ))
-            }
-            _ => crate::split::composer_target(l).map(Self::Session),
+        use caelum_core::application::FeedSession;
+        if l.panels.screen == Screen::Home {
+            return Some(Self::Home(l.app.home.generation()));
         }
+        Some(match l.focused_session()? {
+            FeedSession::Local(i) => Self::Session(i),
+            FeedSession::Vm(link) => Self::Boat(link.checkout, link.thread),
+        })
     }
 
     pub(crate) fn project<'a>(&self, l: &'a Live) -> Option<&'a str> {
@@ -77,6 +91,8 @@ impl Draft {
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum Kind {
     Project,
+    Projects,
+    SaveGroup,
     Branch,
     Target,
     Add,
@@ -88,6 +104,7 @@ impl Kind {
     fn anchor(self) -> &'static str {
         match self {
             Self::Project => "composer-project",
+            Self::Projects | Self::SaveGroup => "composer-projects",
             Self::Branch => "composer-branch",
             Self::Target => "composer-target",
             _ => "composer-add",
@@ -95,7 +112,9 @@ impl Kind {
     }
     fn label(self) -> &'static str {
         match self {
-            Self::Project => "Project",
+            Self::Project => "Primary project",
+            Self::Projects => "Session projects",
+            Self::SaveGroup => "Save as group",
             Self::Branch => "Branches & worktrees",
             Self::Target => "Execution target",
             Self::Add => "Add to prompt",
@@ -119,6 +138,9 @@ pub(crate) fn open_permissions(s: &mut Workspace) {
 
 fn open(s: &mut Workspace, kind: Kind) {
     let l = live_mut(s);
+    if kind == Kind::Projects && l.panels.screen == Screen::Home && !crate::home::project_draft(l) {
+        return;
+    }
     let owner = Draft::current(l);
     if matches!(kind, Kind::Target | Kind::Branch)
         && let Some(draft) = &owner
@@ -259,22 +281,27 @@ impl Item {
     }
 }
 
-fn target_button(kind: Kind, glyph: &'static Icon, value: &str, k: &Kit) -> El {
+fn target_button(kind: Kind, glyph: impl Into<Option<&'static Icon>>, value: &str, k: &Kit) -> El {
+    let glyph = glyph.into();
     let control = row()
         .min_w(0.)
         .max_w(158.)
         .shrink()
         .h(28.)
-        .px(8.)
+        .px(if glyph.is_some() { 8. } else { 5. })
         .gap(5.)
         .center_y()
         .radius(6.)
         .fill(rune::Color::TRANSPARENT)
-        .child(icon(glyph, 14.).color(k.c.icon_muted).a11y_hidden())
+        .children(glyph.map(|glyph| icon(glyph, 14.).color(k.c.icon_muted).a11y_hidden()))
         .child(
             text(value)
                 .font(k.ty.small_medium)
-                .color(k.c.text_muted)
+                .color(if glyph.is_some() {
+                    k.c.text_muted
+                } else {
+                    k.c.text_base
+                })
                 .min_w(0.)
                 .shrink()
                 .truncate_middle(),
@@ -332,18 +359,33 @@ fn target_chip(l: &Live, draft: &Draft, k: &Kit) -> Option<El> {
             .as_ref()
             .is_some_and(|m| m.kind == Kind::Target),
     );
-    let multi = !projects::bindings(l, draft).is_empty();
+    let count = projects::bindings(l, draft).len();
     let project = || {
-        let name = draft.project(l).map_or("No project", |path| {
+        draft.project(l).map_or("No project", |path| {
             crate::checkouts::project_name(&l.app, l.app.session_group(path))
-        });
-        let count = projects::bindings(l, draft).len();
-        let name = if count > 0 {
-            format!("{name} +{count}")
+        })
+    };
+    let projects = || {
+        if count > 0 {
+            target_button(
+                Kind::Projects,
+                &ui::FOLDER,
+                &format!("{} +{count}", project()),
+                k,
+            )
+            .help("Manage session projects and saved groups")
         } else {
-            name.to_owned()
-        };
-        target_button(Kind::Project, &ui::FOLDER, &name, k)
+            let launching = draft.launching(l);
+            target_button(
+                Kind::Projects,
+                launching.then_some(&crate::PLUS),
+                "Add projects",
+                k,
+            )
+            .min_w(if launching { 109. } else { 84. })
+            .label("Add projects")
+            .help("Add projects or choose a saved group")
+        }
     };
     if draft.launching(l) {
         let branch = draft.project(l).map(|_| {
@@ -356,7 +398,10 @@ fn target_chip(l: &Live, draft: &Draft, k: &Kit) -> Option<El> {
                 .min_w(0.)
                 .gap(4.)
                 .center_y()
-                .child(project())
+                .children(
+                    (count == 0).then(|| target_button(Kind::Project, &ui::FOLDER, project(), k)),
+                )
+                .children((count > 0 || projects::supported(l, draft)).then(projects))
                 .child(target)
                 .children(branch),
         );
@@ -378,19 +423,22 @@ fn target_chip(l: &Live, draft: &Draft, k: &Kit) -> Option<El> {
         context.push_str(" · ");
         context.push_str(branch);
     }
-    let target = target.a11y_value(&context).help(format!(
-        "{context}\nChoose a machine, project, branch or worktree"
-    ));
-    Some(if multi {
-        row()
-            .min_w(0.)
-            .shrink()
-            .center_y()
-            .child(project())
-            .child(target)
-    } else {
-        target
-    })
+    let target = target
+        .a11y_value(&context)
+        .help(format!("{context}\nChoose a machine, branch or worktree"));
+    let working = matches!(draft,Draft::Session(i) if l.app.sessions[*i].working());
+    Some(
+        if count > 0 || (!working && projects::supported(l, draft)) {
+            row()
+                .min_w(if count == 0 { 151. } else { 0. })
+                .shrink()
+                .center_y()
+                .child(target)
+                .child(projects())
+        } else {
+            target
+        },
+    )
 }
 
 pub(crate) fn toolbar(s: &Workspace, k: &Kit, actions: El, status: Option<El>) -> El {

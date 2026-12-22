@@ -124,7 +124,7 @@ pub(crate) fn open(l: &mut crate::live::Live) {
     if l.panels.overlay() != Some(panels::Screen::Settings) {
         l.panels.settings_project = match l.panels.screen {
             panels::Screen::Home => l.app.home.draft.project.clone(),
-            panels::Screen::Remote => l
+            panels::Screen::Conversation if l.managed_thread() => l
                 .app
                 .remote
                 .saved

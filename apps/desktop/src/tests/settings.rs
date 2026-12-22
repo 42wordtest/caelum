@@ -65,7 +65,7 @@ fn settings_provider_refresh_retries_the_selected_local_or_remote_scope() {
             rt.update(|s, _| crate::remote::scene(s, scene));
             advance(&mut rt, 0.2);
             let l = crate::live::live(&rt.state);
-            assert_eq!(l.panels.screen, crate::panels::Screen::Remote);
+            assert!(l.managed_thread());
             assert!(l.app.active_project.is_none());
         }
         choose_workspace_action(&mut rt, "Settings…");
