@@ -5,9 +5,25 @@ use crate::{
     live::{live, live_mut},
     ui,
 };
-use caelum_core::application::Task;
-use rune::{El, Tx};
+use caelum_core::application::{FeedSession, Task};
+use rune::{El, PointerPress, Tx};
 use rune_kit::glyphs;
+
+pub(crate) fn link(s: &mut Workspace, owner: FeedSession, url: &str, at: PointerPress, _: &mut Tx) {
+    let url = url.to_owned();
+    let origin = live(s).focus_key.clone().unwrap_or_else(|| match &owner {
+        FeedSession::Local(index) => format!("live-draft-{index}"),
+        FeedSession::Vm(link) => format!("remote-draft-{}", link.thread),
+    });
+    let menu = Menu::new()
+        .item(Item::new("open", "Open link").icon(&ui::EXTERNAL))
+        .item(Item::new("copy", "Copy link address").icon(&glyphs::COPY));
+    show(s, at, origin, menu, move |s, pick, tx| match pick {
+        "open" => crate::panels::open_chat_link(s, &owner, &url, tx),
+        "copy" => tx.copy(url),
+        _ => {}
+    });
+}
 
 /// The menu's Open action should use the same target (including a search
 /// result's line number) as a primary click. A folder always opens.
@@ -24,7 +40,14 @@ pub(crate) fn path(
         .on_secondary_press(move |s: &mut Workspace, at, _| {
             let l = live(s);
             let press = press.clone();
-            let owner = Draft::for_file(l, &project);
+            let owner = Draft::for_file(l, &project).filter(|draft| {
+                !matches!(draft, Draft::Boat(..))
+                    || l.app
+                        .services
+                        .checkouts
+                        .get(&project)
+                        .is_some_and(|c| c.files.contains_key(&path))
+            });
             let project = project.clone();
             let path = path.clone();
             let opened = l
@@ -92,6 +115,23 @@ pub(crate) fn path(
                     match owner {
                         Some(Draft::Home(_)) => l.app.home_attach_file(path),
                         Some(Draft::Session(i)) => l.app.attach_file(i, path),
+                        Some(draft @ Draft::Boat(..)) => {
+                            if let Some(file) = l
+                                .app
+                                .services
+                                .checkouts
+                                .get(&project)
+                                .and_then(|c| c.files.get(&path))
+                            {
+                                let snapshot = caelum_core::application::Attachment::new(
+                                    path,
+                                    file.content.clone(),
+                                    None,
+                                    file.truncated,
+                                );
+                                draft.attach_snapshot(l, &project, snapshot);
+                            }
+                        }
                         _ => {}
                     }
                 }

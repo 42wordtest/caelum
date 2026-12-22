@@ -15,15 +15,18 @@ impl Draft {
                 !s.archived() && !s.archiving() && !s.forgotten()
             }
             Self::Home(_) => l.app.home_project_available(),
-            Self::Boat(..) => true,
+            Self::Boat(..) => crate::remote::has_draft(l),
         }
     }
 
     /// The focused draft can differ from the primary tab even within one checkout.
     pub(crate) fn for_file(l: &Live, project: &str) -> Option<Self> {
         let owner = Self::current(l).or_else(|| l.app.selected.map(Self::Session))?;
-        (!matches!(owner, Self::Boat(..)) && owner.project(l) == Some(project) && owner.editable(l))
-            .then_some(owner)
+        let matches = match &owner {
+            Self::Boat(id, _) => caelum_core::remote::native::project_key(id) == project,
+            _ => owner.project(l) == Some(project),
+        };
+        (matches && owner.editable(l)).then_some(owner)
     }
 
     pub(crate) fn attach_snapshot(&self, l: &mut Live, project: &str, attachment: Attachment) {
@@ -35,7 +38,18 @@ impl Draft {
             Self::Session(i) => {
                 l.app.attach(*i, attachment);
             }
-            Self::Boat(..) => {}
+            Self::Boat(id, _) => {
+                if attachment.kind == caelum_core::application::AttachmentKind::File
+                    && let Some(c) = l.app.remote.saved.checkouts.get_mut(id)
+                {
+                    c.thread.attachments.retain(|a| {
+                        a.path != attachment.path
+                            || a.start_line != attachment.start_line
+                            || a.end_line != attachment.end_line
+                    });
+                    c.thread.attachments.push(attachment);
+                }
+            }
         }
     }
 }
@@ -79,7 +93,7 @@ fn attach(s: &mut Workspace, tx: &mut Tx, draft: &Draft) {
                 },
             );
         }
-        Draft::Boat(..) => {}
+        Draft::Boat(..) => crate::panels::show(s, Screen::Files),
     }
 }
 
@@ -88,31 +102,18 @@ pub(in crate::composer) fn edit(
     draft: &Draft,
     change: impl FnOnce(&mut rune::TextEdit),
 ) {
-    let editor = match draft {
-        Draft::Session(i) => &mut l.drafts[*i],
-        Draft::Home(_) => &mut l.home.editor,
-        Draft::Boat(_, thread) => {
-            let Some(e) = crate::remote::draft_editor_mut(l, thread) else {
-                return;
-            };
-            e
-        }
+    if Draft::current(l).as_ref() != Some(draft) {
+        return;
+    }
+    let Some(editor) = draft.text_mut(l) else {
+        return;
     };
     change(editor);
     let text = editor.text.clone();
     match draft {
         Draft::Home(_) => l.app.home.draft.text = text,
         Draft::Session(i) => l.app.sessions[*i].sync_draft_text(&text),
-        Draft::Boat(id, _) => {
-            l.app
-                .remote
-                .saved
-                .checkouts
-                .get_mut(id)
-                .unwrap()
-                .thread
-                .draft = text
-        }
+        Draft::Boat(_, thread) => crate::remote::draft_changed(l, thread),
     }
     l.focus();
 }
@@ -183,7 +184,7 @@ pub(super) fn items(s: &Workspace, draft: &Draft, kind: Kind) -> Vec<Item> {
         _ => {
             let mut items = vec![];
             let editable = draft.editable(l);
-            if !matches!(draft, Draft::Boat(..)) {
+            {
                 let owner = draft.clone();
                 items.push(
                     Item::new(

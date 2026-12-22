@@ -4,7 +4,7 @@ use crate::{
     panels::Screen,
     quiet_button, ui,
 };
-use caelum_core::remote::{Changes, Turn};
+use caelum_core::remote::Changes;
 use rune::{El, TextEdit, col, icon, row, text};
 use rune_kit::{
     Kit,
@@ -16,6 +16,7 @@ pub(super) struct Panel {
     key: Option<(String, String, String)>,
     owner: Option<String>,
     diff: DiffState,
+    selected: Option<String>,
     message: TextEdit,
 }
 
@@ -59,7 +60,10 @@ pub(super) fn sync(l: &mut Live) -> bool {
         if !p.key.as_ref().is_some_and(|(owner, head, tree)| {
             owner == id && head == &rev.head && tree == &rev.tree
         }) {
+            let mode = p.diff.mode();
             p.diff = DiffState::new(diff::parse(&review.patch));
+            p.diff.set_mode(mode);
+            p.selected = None;
             p.key = Some((id.clone(), rev.head.clone(), rev.tree.clone()));
             return true;
         }
@@ -116,9 +120,7 @@ pub(crate) fn inspector(s: &Workspace, k: &Kit) -> El {
         }
         None => return body.child(ui::caption("Refresh to inspect this checkout.", k)),
     };
-    let idle = matches!(c.phase, caelum_core::remote::Phase::Ready { .. })
-        && c.thread.turn() == &Turn::Idle
-        && !l.app.remote.jobs.contains_key(id);
+    let idle = l.app.can_publish_remote(id);
     let a = id.clone();
     let b = id.clone();
     let files: Vec<_> = review
@@ -126,28 +128,34 @@ pub(crate) fn inspector(s: &Workspace, k: &Kit) -> El {
         .lines()
         .filter(|p| !p.starts_with("## "))
         .collect();
-    for file in files.iter().take(4) {
-        body = body.child(
-            row()
-                .w_full()
-                .center_y()
-                .gap(7.0)
-                .child(
-                    text(file.get(..2).unwrap_or("").trim())
-                        .font(k.ty.small_medium)
-                        .color(k.c.text_accent)
-                        .w(21.0),
-                )
-                .child(
-                    ui::caption(file.get(3..).unwrap_or(file), k)
-                        .truncate()
-                        .min_w(0.0)
-                        .help(*file),
-                ),
-        );
-    }
-    if files.len() > 4 {
-        body = body.child(ui::caption(format!("+{} more", files.len() - 4), k));
+    if !files.is_empty() {
+        let mut list = col().w_full().gap(2.);
+        for file in &files {
+            let path = file.get(3..).unwrap_or(file);
+            let path = path.rsplit_once(" -> ").map_or(path, |(_, new)| new);
+            let panel = &l.remote.review;
+            let item = crate::panels::change_row(
+                k,
+                "remote-",
+                path,
+                file.get(..1).unwrap_or_default(),
+                file.get(1..2).unwrap_or_default(),
+                panel.selected.as_deref() == Some(path),
+            );
+            let path = path.to_owned();
+            let checkout = id.clone();
+            list = list.child(item.on_press(move |s: &mut Workspace, tx: &mut rune::Tx| {
+                let panel = &mut live_mut(s).remote.review;
+                if panel.owner.as_ref() == Some(&checkout)
+                    && let Some(i) = panel.diff.files().iter().position(|f| f.path() == path)
+                {
+                    panel.selected = Some(path.clone());
+                    panel.diff.scroll_to_file(i, tx);
+                }
+            }));
+        }
+        let height = (files.len() as f32 * 30.).min(120.);
+        body = body.child(crate::panels::scroll(list).min_h(height).max_h(height));
     }
     body = body
         .child(
@@ -191,7 +199,14 @@ pub(crate) fn inspector(s: &Workspace, k: &Kit) -> El {
     if review.patch.is_empty() {
         body.child(ui::caption("No uncommitted changes", k))
     } else {
-        body.child(
+        body.child(crate::panels::diff_layout(
+            l.remote.review.diff.mode(),
+            k,
+            |s, mode| {
+                live_mut(s).remote.review.diff.set_mode(mode);
+            },
+        ))
+        .child(
             DiffView::new(
                 |s: &Workspace| &live(s).remote.review.diff,
                 |s: &mut Workspace| &mut live_mut(s).remote.review.diff,

@@ -326,7 +326,7 @@ fn actions(s: &Workspace, k: &Kit, project: &str, path: &str, media_actions: Opt
     } else {
         "Add to prompt"
     };
-    let disabled = draft.is_none();
+    let disabled = draft.is_none() || (raster && matches!(draft, Some(Draft::Boat(..))));
     let attach = move |s: &mut Workspace| {
         let live = live_mut(s);
         let Some(draft) = &draft else {

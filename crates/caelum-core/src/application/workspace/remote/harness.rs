@@ -3,6 +3,16 @@ use crate::{application::Command, remote::*};
 use std::time::{Duration, Instant};
 
 impl Workspace {
+    pub fn remote_prompt_fits(&self, id: &str, text: &str) -> bool {
+        self.remote.saved.checkouts.get(id).is_some_and(|c| {
+            text.len() <= Thread::MAX_MESSAGE_BYTES
+                && (c.thread.attachments.is_empty()
+                    || crate::application::composer::with_context(text, &c.thread.attachments)
+                        .len()
+                        <= Thread::MAX_MESSAGE_BYTES)
+        })
+    }
+
     pub fn send_remote_draft(&mut self, id: &str, text: &str) -> Result<bool, String> {
         if self.personal_checkout(id) {
             return Ok(false);
@@ -13,24 +23,28 @@ impl Workspace {
         Ok(self.send_remote(id, expanded.as_deref().unwrap_or(text)))
     }
 
-    pub fn send_remote(&mut self, id: &str, text: &str) -> bool {
-        if self.publishing(id) || self.personal_checkout(id) {
-            return false;
-        }
-        let Some(c) = self.remote.saved.checkouts.get_mut(id) else {
+    pub fn can_send_remote(&self, id: &str, text: &str) -> bool {
+        let Some(c) = self.remote.saved.checkouts.get(id) else {
             return false;
         };
-        if text.trim().is_empty()
-            || c.thread.awaiting_native()
-            || !c.thread.can_prompt_provider()
-            || text.len() > Thread::MAX_MESSAGE_BYTES
-            || !matches!(c.phase, Phase::Ready { .. })
-            || self.remote.jobs.contains_key(id)
-            || c.thread.turn() != &Turn::Idle
-            || self.remote.interrupts.contains_key(id)
-        {
+        !text.trim().is_empty()
+            && self.remote_prompt_fits(id, text)
+            && !self.publishing(id)
+            && !c.is_personal(id)
+            && !self.vm_stopped(id)
+            && !c.thread.awaiting_native()
+            && c.thread.can_prompt_provider()
+            && matches!(c.phase, Phase::Ready { .. })
+            && !self.remote.jobs.contains_key(id)
+            && c.thread.turn() == &Turn::Idle
+            && !self.remote.interrupts.contains_key(id)
+    }
+
+    pub fn send_remote(&mut self, id: &str, text: &str) -> bool {
+        if !self.can_send_remote(id, text) {
             return false;
         }
+        let c = self.remote.saved.checkouts.get_mut(id).unwrap();
         let op = Operation::Prompt(
             c.target().unwrap(),
             Prompt {
@@ -43,10 +57,15 @@ impl Workspace {
                     .and(c.thread.effort.as_ref())
                     .cloned(),
                 conversation: c.thread.conversation().map(str::to_owned),
-                text: c.thread.prompt(text),
+                text: c.thread.prompt(&crate::application::composer::with_context(
+                    text,
+                    &c.thread.attachments,
+                )),
             },
         );
-        c.thread.append(Line::new(Speaker::You, text));
+        let mut line = Line::new(Speaker::You, text);
+        line.attachments = std::mem::take(&mut c.thread.attachments);
+        c.thread.append(line);
         c.thread.record_activity();
         c.thread.begin_submission();
         c.thread.draft.clear();
@@ -223,6 +242,7 @@ impl Workspace {
                 if let Some(line) = c.thread.lines.pop_if(|l| l.speaker == Speaker::You) {
                     if c.thread.draft.is_empty() {
                         c.thread.draft = line.text;
+                        c.thread.attachments.extend(line.attachments);
                     } else {
                         c.thread.append(Line::new(
                             Speaker::Activity,

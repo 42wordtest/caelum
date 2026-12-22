@@ -12,7 +12,7 @@ pub(crate) fn surface(k: &Kit) -> rune::Color {
 }
 
 pub(crate) fn view(s: &Workspace, k: &Kit) -> El {
-    let remote = live(s).panels.screen == Screen::Remote;
+    let remote = live(s).managed_thread();
     let mut tabs = row().w_full().h(48.).px(10.).center_y().gap(2.);
     for (name, screen) in [("Files", Screen::Files), ("Changes", Screen::Changes)] {
         let selected = live(s).panels.inspector == screen;
@@ -54,7 +54,6 @@ pub(crate) fn view(s: &Workspace, k: &Kit) -> El {
     pane.c.bg_base = k.c.layer_01;
     let body = match (remote, panel) {
         (true, Screen::Changes) => crate::remote::inspector(s, &pane).padding(10.),
-        (true, Screen::Files) => files::boat(s, &pane).px(10.).pb(10.),
         (_, Screen::Changes) => changes::changes(s, &pane),
         _ => files::files(s, &pane).px(10.).pb(10.),
     };

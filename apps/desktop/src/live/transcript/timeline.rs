@@ -154,13 +154,10 @@ pub(super) fn timeline_row(
                 let (_, files) = caelum_core::application::split_context(&entry.text);
                 let message = caelum_core::application::presentation::entry_text(entry);
                 let markdown = |text: &str| {
-                    crate::diagrams::transcript(s, k, prefix, index, &row_id, text)
-                        .on_link_tx(move |s: &mut Workspace, url, tx| {
-                            crate::panels::open_link(s, index, url, tx)
-                        })
-                        .on_link_secondary(move |s: &mut Workspace, url, at, tx| {
-                            crate::context::link(s, index, url, at, tx)
-                        })
+                    crate::diagrams::linked(
+                        crate::diagrams::transcript(s, k, prefix, index, &row_id, text),
+                        caelum_core::application::FeedSession::Local(index),
+                    )
                 };
                 let mut attachments = col().w_full().gap(6.0);
                 let has_files = !files.is_empty() || !entry.media.is_empty();
@@ -179,41 +176,7 @@ pub(super) fn timeline_row(
                         ));
                         continue;
                     }
-                    attachments = attachments.child(
-                        ui::inline_action(
-                            row()
-                                .w_full()
-                                .center_y()
-                                .gap(7.0)
-                                .py(5.0)
-                                .radius(k.radius.md)
-                                .child(crate::composer::attachment_symbol(&file, 13.0, k))
-                                .child(
-                                    text(format!(
-                                        "{}{}",
-                                        file.label(),
-                                        if file.truncated { " · Partial" } else { "" }
-                                    ))
-                                    .font(k.ty.small)
-                                    .color(k.c.text_muted)
-                                    .group_color(k.c.text_base)
-                                    .truncate_middle()
-                                    .help_when_truncated(file.label())
-                                    .min_w(0.0),
-                                ),
-                            k,
-                        )
-                        .key(key.clone())
-                        .label(file.label())
-                        .on_press(move |s: &mut Workspace| {
-                            crate::composer::open_snapshot(
-                                crate::live::live_mut(s),
-                                index,
-                                file.clone(),
-                                key.clone(),
-                            );
-                        }),
-                    );
+                    attachments = attachments.child(crate::composer::transcript_file(k, key, file));
                 }
                 for (i, media) in entry.media.iter().enumerate() {
                     attachments = attachments.child(crate::media::thumbnail(
@@ -249,31 +212,6 @@ pub(super) fn timeline_row(
             }
             EntryKind::Assistant => {
                 let message = caelum_core::application::presentation::entry_text(entry);
-                let style = theme::markdown(k);
-                let key = format!("response-md-{index}-{row_id}");
-                let render = |message: String| {
-                    crate::diagrams::transcript(s, k, prefix, index, &row_id, message)
-                        .selectable(true)
-                        .streaming(!entry.complete() && session.working())
-                        .reveal(if reduced { 0.0 } else { 0.12 })
-                        .on_link_tx(move |s: &mut Workspace, url, tx| {
-                            crate::panels::open_link(s, index, url, tx)
-                        })
-                        .on_link_secondary(move |s: &mut Workspace, url, at, tx| {
-                            crate::context::link(s, index, url, at, tx)
-                        })
-                        .render(&style)
-                };
-                // Link handlers disable Rune Kit's whole-document cache. They
-                // capture only the session index, already part of the key.
-                // Diagrams can change independently when a worker finishes.
-                let response = if entry.complete() && !crate::diagrams::may_contain(&message) {
-                    let feedback = s.copy_feedback.code_status(s.clock);
-                    let version = (&entry.text, &style, reduced, feedback);
-                    rune::memo(key, version, || render(message))
-                } else {
-                    render(message).key(key)
-                };
                 if let Some(mark) = live
                     .catchup
                     .local(index)
@@ -285,31 +223,19 @@ pub(super) fn timeline_row(
                 }
                 // The active provider already lives in the composer. Identify a handoff
                 // or a live response without repeating that heading on every answer.
-                item = item
-                    .hover_group()
-                    .children(
-                        (!entry.complete() || source.provider != session.scope.provider).then(
-                            || {
-                                row()
-                                    .w_full()
-                                    .center_y()
-                                    .gap(7.0)
-                                    .child(
-                                        icon(&ui::MATRIX, 12.0).color(k.c.icon_muted).a11y_hidden(),
-                                    )
-                                    .child(
-                                        text(if entry.complete() {
-                                            ui::provider_name(source.provider)
-                                        } else {
-                                            "Responding…"
-                                        })
-                                        .font(k.ty.small)
-                                        .color(k.c.text_muted),
-                                    )
-                            },
-                        ),
-                    )
-                    .child(response);
+                item = Response {
+                    key: format!("response-md-{index}-{row_id}"),
+                    owner: &FeedSession::Local(index),
+                    message: &message,
+                    provider: (source.provider != session.scope.provider)
+                        .then(|| ui::provider_name(source.provider)),
+                    complete: entry.complete(),
+                    streaming: !entry.complete() && session.working(),
+                    reduced,
+                }
+                .render(s, k, item, || {
+                    crate::diagrams::transcript(s, k, prefix, index, &row_id, message.as_str())
+                });
                 if entry.complete()
                     && let Some(footer) =
                         crate::panels::assistant_footer(s, k, index, start, &row_id, entry)

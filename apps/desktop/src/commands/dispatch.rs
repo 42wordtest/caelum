@@ -4,10 +4,32 @@ use crate::{
     live::{live, live_mut},
     panels::{self, Screen},
 };
-use caelum_core::application::commands::LocalCommand;
+use caelum_core::application::commands::{COMMANDS, LocalCommand};
 use rune::Tx;
 
 pub fn dispatch(s: &mut Workspace, tx: &mut Tx) -> bool {
+    if let Some(crate::composer::chrome::Draft::Boat(_, thread)) =
+        crate::composer::chrome::Draft::current(live(s))
+    {
+        let l = live_mut(s);
+        crate::completion::sync_templates(l);
+        if !crate::remote::has_draft(l) {
+            return false;
+        }
+        let Some(draft) = l.composer.threads.get_mut(&thread) else {
+            return false;
+        };
+        let name = draft.text.text.trim().strip_prefix('/');
+        let Some(&(_, _, command)) = COMMANDS
+            .iter()
+            .find(|(n, _, c)| name == Some(*n) && c.workspace_command())
+        else {
+            return false;
+        };
+        draft.text.clone_from(&draft.previous);
+        crate::remote::draft_changed(l, &thread);
+        return workspace_command(s, command);
+    }
     let Some(index) = crate::split::composer_target(live(s)) else {
         return false;
     };
@@ -70,7 +92,6 @@ pub fn dispatch(s: &mut Workspace, tx: &mut Tx) -> bool {
         | LocalCommand::Rename
         | LocalCommand::Rewind => unreachable!("conversation control dispatched above"),
         LocalCommand::Sessions => super::sessions::open_history(s, index, tx),
-        LocalCommand::Models => crate::models::open(s, None),
         LocalCommand::Variants => open_variants(s, index),
         LocalCommand::Effort => {
             if args.is_empty() {
@@ -79,15 +100,24 @@ pub fn dispatch(s: &mut Workspace, tx: &mut Tx) -> bool {
                 set_effort(s, index, args);
             }
         }
-        LocalCommand::Files => panels::show(s, Screen::Files),
-        LocalCommand::Changes => panels::show(s, Screen::Changes),
-        LocalCommand::Settings => panels::show(s, Screen::Settings),
         LocalCommand::Timeline | LocalCommand::Checkpoints => {
             unreachable!("history navigation dispatched above")
         }
         LocalCommand::Usage => super::open_session_usage(s, index),
-        LocalCommand::Stats => open_stats(s),
         LocalCommand::SideQuestion => super::open_side(s, index, args, tx),
+        other => return workspace_command(s, other),
+    }
+    true
+}
+
+fn workspace_command(s: &mut Workspace, command: LocalCommand) -> bool {
+    match command {
+        LocalCommand::Models => crate::models::open(s, None),
+        LocalCommand::Files => panels::show(s, Screen::Files),
+        LocalCommand::Changes => panels::show(s, Screen::Changes),
+        LocalCommand::Settings => panels::show(s, Screen::Settings),
+        LocalCommand::Stats => open_stats(s),
+        _ => return false,
     }
     true
 }
