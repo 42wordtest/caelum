@@ -646,7 +646,11 @@ account `caelum`, in macOS Keychain or the unlocked Linux Secret Service
 For each newly stored turn with a known outcome and reported usage, Caelum
 sends a `model` span to `https://ingest.caelurium.dev/v1/traces`: alias, hashed
 identifiers, timing, outcome, token totals and fully reported USD cost when
-available. Paths, model names, prompts, replies and estimated usage stay local.
+available. PR-check sessions and turns on a session's recorded PR branch
+include the PR number. On a cache miss, the exporter uses the local GitHub
+CLI to find a unique same-repository PR on that branch active during the
+turn, including one already merged. Branch names, paths, model names, prompts,
+replies and estimated usage are never sent to Resonance.
 The background worker retries once. Pending exports are best-effort and may
 be lost on shutdown or when the 64-turn queue fills. History is not backfilled.
 
