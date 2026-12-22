@@ -462,7 +462,7 @@ impl Workspace {
                 data,
                 &session.conversation,
             ) {
-                records.push(row);
+                records.push((index, row));
             }
             if was_working != session.working() {
                 session.record_activity(
@@ -573,7 +573,8 @@ impl Workspace {
         if let (Some(child), Some(outcome), Some(at)) = (id, outcome, data["_created"].as_u64()) {
             self.subagent_finished(path, child, outcome, at);
         }
-        for row in records {
+        for (index, mut row) in records {
+            (row.pr, row.pr_branch) = self.turn_pull_request(&self.sessions[index]);
             self.record_usage(row);
         }
         for index in completed {
