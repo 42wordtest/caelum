@@ -15,7 +15,13 @@ fn the_execution_target_names_the_machine_and_leaves_room_for_the_model() {
             .collect();
         assert_eq!(labels, ["Local"]);
         assert!(target.help.unwrap().contains("caelum · work/session-4"));
-        for label in ["OpenCode · Build", "Local", "GPT-6.3 Astra Fast", "Maximum"] {
+        for label in [
+            "OpenCode · Build",
+            "Local",
+            "Add projects",
+            "GPT-6.3 Astra Fast",
+            "Maximum",
+        ] {
             assert!(
                 elements.iter().any(|e| !e.exiting
                     && e.text.as_deref() == Some(label)
@@ -74,6 +80,13 @@ fn narrow_composer_wraps_all_options_and_keeps_queue_and_stop_reachable() {
                 assert!(e.rect[1] + e.rect[3] <= size.1, "{name} below window");
             }
             assert!(element(&rt, "composer-editor").visible[3] >= 46.0);
+            if !working {
+                let projects = element(&rt, "composer-projects");
+                assert!(projects.visible[2] >= projects.rect[2] - 1.);
+                assert!(rt.elements().iter().any(|e| !e.exiting
+                    && !e.text_cut
+                    && e.text.as_deref() == Some("Add projects")));
+            }
             let composer = element(&rt, "message-composer").rect;
             let send = element(&rt, "send").rect;
             assert!(

@@ -5,14 +5,20 @@ use std::collections::HashMap;
 
 const MIN_GROUP: usize = 2;
 
-pub(super) fn strip_kit(k: &rune_kit::Kit) -> rune_kit::Kit {
+pub(super) fn strip_kit(k: &rune_kit::Kit, expanded: bool) -> rune_kit::Kit {
     // Rune paints the strip background under every close/status mark. Let
-    // the individual tab surfaces show through when a group is expanded.
+    // the individual tab surfaces show through when a group is expanded or
+    // the window chrome is translucent.
     let mut strip = k.clone();
+    let ground = if expanded {
+        k.c.layer_02
+    } else {
+        k.c.surface_weak
+    };
     strip.c.bg_deep = rune::Color::TRANSPARENT;
     // Both the tab and the mark paint these states, so composite them once.
-    strip.c.hover = rune_kit::over(k.c.hover, k.c.layer_02);
-    strip.c.pressed = rune_kit::over(k.c.pressed, k.c.layer_02);
+    strip.c.hover = rune_kit::over(k.c.hover, ground);
+    strip.c.pressed = rune_kit::over(k.c.pressed, ground);
     strip
 }
 
