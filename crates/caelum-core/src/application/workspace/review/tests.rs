@@ -193,6 +193,26 @@ fn session_pull_request_stays_strictly_attributed_to_recorded_session_branches()
     );
     assert_eq!(app.session_pull_request(&app.sessions[older]), None);
     assert_eq!(app.session_pull_request(&app.sessions[unrecorded]), None);
+    assert_eq!(
+        app.turn_pull_request(&app.sessions[active]),
+        (Some(42), None)
+    );
+    assert_eq!(
+        app.turn_pull_request(&app.sessions[unrecorded]),
+        (None, None)
+    );
+    let details = app.sessions[older].details.as_mut().unwrap();
+    details.branches.push("feature".into());
+    assert_eq!(
+        app.turn_pull_request(&app.sessions[older]),
+        (None, Some("old-branch".into()))
+    );
+    app.sessions[active]
+        .details
+        .as_mut()
+        .unwrap()
+        .branch_is_current = true;
+    assert_eq!(app.turn_pull_request(&app.sessions[active]), (None, None));
 }
 
 #[test]

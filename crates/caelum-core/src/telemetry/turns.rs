@@ -163,6 +163,8 @@ impl Tracking {
                     &active.model,
                 ));
                 return Some(Record {
+                    pr: None,
+                    pr_branch: None,
                     outcome: match method {
                         "session.execution.succeeded" => Some("success"),
                         "session.execution.failed" => Some("failure"),
@@ -259,6 +261,8 @@ pub(crate) fn boat(
 ) -> Option<Record> {
     let run = t.turn().run()?;
     Some(Record {
+        pr: None,
+        pr_branch: None,
         project: native::project_key(checkout),
         provider: StatsProvider::Boat,
         session: format!("managed:{}:{}", run.provider.as_str(), run.conversation),
