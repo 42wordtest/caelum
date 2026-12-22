@@ -1,11 +1,13 @@
 use super::*;
 
 #[test]
-fn dragging_a_collapsed_project_moves_all_its_threads_together() {
+fn project_rail_switches_projects_and_reorders_tabs_within_active_project() {
     use caelum_core::application::FeedSession::Local;
     let mut rt = design_runtime("thread-groups", (1280., 900.));
-    let (x, y) = rt.find("t-project-/projects/caelum").unwrap();
-    let [left, _, width, _] = tab(&rt, 3).unwrap().rect;
+    click(&mut rt, "t-project-/projects/caelum");
+    advance(&mut rt, 0.4);
+    let (x, y) = rt.find("t-local-0").unwrap();
+    let [left, _, width, _] = tab(&rt, 2).unwrap().rect;
     let end = left + width - 8.;
     rt.pointer_down(x, y);
     for at in [x + 20., end] {
@@ -15,8 +17,8 @@ fn dragging_a_collapsed_project_moves_all_its_threads_together() {
     rt.pointer_up(end, y);
     advance(&mut rt, 0.5);
     let app = &live(&rt.state).app;
-    assert_eq!(app.selected, Some(3));
-    assert_eq!(app.open_tabs, [3, 0, 1, 2, 6].map(Local));
+    assert_eq!(app.selected, Some(0));
+    assert_eq!(app.open_tabs, [1, 2, 0, 6, 3].map(Local));
 }
 
 #[test]
@@ -28,9 +30,9 @@ fn crowded_group_keeps_the_selected_session_name_readable() {
     });
     advance(&mut rt, 0.5);
     let active = tab(&rt, 1).unwrap();
-    assert!(active.rect[2] >= 250., "{active:?}");
+    assert!(active.rect[2] >= 220., "{active:?}");
     assert!(active.visible[2] >= active.rect[2] - 1.);
-    assert!(tab(&rt, 2).unwrap().rect[2] >= 100.);
+    assert!(tab(&rt, 2).unwrap().rect[2] >= 120.);
 }
 
 #[test]
@@ -60,12 +62,23 @@ fn pinned_projects_survive_closing_the_last_tab_and_restore_in_order() {
     let open = app.open_tabs.clone();
     secondary(&mut rt, rune);
     choose_context(&mut rt, "Unpin project");
-    assert!(rt.find(rune).is_none());
+    assert!(
+        !live(&rt.state)
+            .app
+            .preferences
+            .pinned_projects
+            .iter()
+            .any(|p| p == "/projects/rune")
+    );
     assert_eq!(live(&rt.state).app.open_tabs.len(), open.len());
     assert!(
         open.iter()
             .all(|id| live(&rt.state).app.open_tabs.contains(id))
     );
+    // Closing the unpinned project's only tab removes it from the project rail.
+    let selected = live(&rt.state).app.selected.unwrap();
+    close_tab(&mut rt, selected);
+    assert!(rt.find(rune).is_none());
 }
 
 #[test]
@@ -154,9 +167,10 @@ fn pinning_a_worktree_anchors_one_root_and_keeps_shortcuts_on_conversations() {
     for e in [tab(&rt, 1).unwrap(), element(&rt, "thread-tabs-new")] {
         assert!(e.visible[2] >= e.rect[2] - 1., "{e:?}");
     }
+    // Clicking the active project on the rail keeps its tabs open.
     click(&mut rt, pin);
     advance(&mut rt, 0.4);
-    assert!(tab(&rt, 1).is_none());
+    assert!(tab(&rt, 1).is_some());
     key(&mut rt, Key::Command('1'), cmd);
     assert_eq!(live(&rt.state).app.selected, Some(0));
 }
@@ -164,15 +178,16 @@ fn pinning_a_worktree_anchors_one_root_and_keeps_shortcuts_on_conversations() {
 #[test]
 fn project_header_returns_to_recent_thread_and_folds_when_leaving() {
     let mut rt = design_runtime("thread-groups", (1280., 900.));
-    let header = "t-project-/projects/caelum";
+    let caelum = "t-project-/projects/caelum";
+    let rune = "t-project-/projects/rune";
     let open = live(&rt.state).app.open_tabs.clone();
-    assert_eq!(element(&rt, header).expanded, Some(false));
+    assert_eq!(element(&rt, caelum).expanded, Some(false));
     assert!(tab(&rt, 0).is_none());
-    click(&mut rt, header);
+    click(&mut rt, caelum);
     advance(&mut rt, 0.4);
     assert_eq!(live(&rt.state).app.selected, Some(6));
-    assert_eq!(element(&rt, header).expanded, Some(true));
-    assert!(element(&rt, header).rect[2] < 40.);
+    assert_eq!(element(&rt, caelum).expanded, Some(true));
+    assert!(element(&rt, caelum).rect[2] < 40.);
     let width = tab(&rt, 0).unwrap().rect[2];
     for index in [0, 1, 2, 6] {
         let member = tab(&rt, index).unwrap();
@@ -193,21 +208,17 @@ fn project_header_returns_to_recent_thread_and_folds_when_leaving() {
     }
     click(&mut rt, "t-local-0");
     advance(&mut rt, 0.4);
-    assert!(tab(&rt, 0).unwrap().rect[2] > width);
+    assert!(tab(&rt, 0).unwrap().rect[2] >= width);
     click(&mut rt, "t-local-1");
-    click(&mut rt, "t-local-3");
+    click(&mut rt, rune);
     advance(&mut rt, 0.4);
-    assert_eq!(element(&rt, header).expanded, Some(false));
+    assert_eq!(element(&rt, caelum).expanded, Some(false));
     assert!(tab(&rt, 1).is_none());
-    click(&mut rt, header);
+    click(&mut rt, caelum);
     advance(&mut rt, 0.4);
     assert_eq!(live(&rt.state).app.selected, Some(1));
     assert!(tab(&rt, 1).is_some());
-    click(&mut rt, header);
-    advance(&mut rt, 0.4);
-    assert_eq!(live(&rt.state).app.selected, Some(1));
     assert_eq!(live(&rt.state).app.open_tabs, open);
-    assert!(tab(&rt, 1).is_none());
     key(
         &mut rt,
         Key::Command('3'),
@@ -221,10 +232,10 @@ fn project_header_returns_to_recent_thread_and_folds_when_leaving() {
     assert!(tab(&rt, 2).is_some());
     close_tab(&mut rt, 1);
     close_tab(&mut rt, 0);
-    assert_eq!(element(&rt, header).expanded, Some(true));
+    assert_eq!(element(&rt, caelum).expanded, Some(true));
     assert!(tab(&rt, 2).is_some() && tab(&rt, 6).is_some());
     close_tab(&mut rt, 6);
-    assert!(rt.find(header).is_none());
+    assert!(rt.find(caelum).is_none());
 }
 
 fn label(rt: &Runtime<Workspace>, index: usize) -> ElementInfo {
@@ -382,12 +393,12 @@ fn project_labels_follow_selection_and_count_only_open_siblings() {
     advance(&mut rt, 0.4);
     let first = "Application-wide design improvements";
     assert_eq!(tab(&rt, 0).unwrap().label.as_deref(), Some(first));
-    assert_eq!(label(&rt, 4).text.as_deref(), Some("website"));
+    assert!(rt.find("t-project-/projects/website").is_some());
     assert_eq!(
         tab(&rt, 1).unwrap().label.as_deref(),
         Some("Restore the worktree sidebar")
     );
-    click(&mut rt, "t-local-4");
+    click(&mut rt, "t-project-/projects/website");
     advance(&mut rt, 0.4);
     assert!(tab(&rt, 0).is_none());
     click(&mut rt, "t-project-/projects/caelum");

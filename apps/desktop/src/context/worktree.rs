@@ -51,7 +51,7 @@ fn open(s: &mut Workspace, project: &str, path: &str, origin: String, anchor: An
         && app
             .selected
             .is_some_and(|i| app.sessions[i].scope.project != directory);
-    let current_name = checkouts::name(tree).to_owned();
+    let current_name = checkouts::display_name(app, tree).to_owned();
     let blocker = app.worktree_removal_blocker(project, path);
     let mut remove = Item::new("delete", "Delete worktree")
         .key(source_key(path, "remove-worktree"))

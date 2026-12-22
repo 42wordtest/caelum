@@ -618,3 +618,89 @@ fn multiple_worktrees_can_be_removed_concurrently_without_duplicating_the_same_t
     assert!(!app.projects.iter().any(|p| p.path == "/linked-a"));
     assert!(!app.projects.iter().any(|p| p.path == "/linked-b"));
 }
+
+#[test]
+fn created_worktree_retargets_draft_even_with_cached_listing() {
+    let mut app = Workspace::default();
+    app.projects.push(ProjectInfo {
+        name: "main".into(),
+        path: "/main".into(),
+    });
+    app.services
+        .checkouts
+        .entry("/main".into())
+        .or_default()
+        .worktrees = Some(caelum_protocol::GitWorktrees {
+        project: ProjectInfo {
+            name: "main".into(),
+            path: "/main".into(),
+        },
+        storage_directory: "/worktrees".into(),
+        branches: vec!["main".into()],
+        default_base: "main".into(),
+        suggested_branch: Some("work/session-1".into()),
+        worktrees: vec![caelum_protocol::GitWorktree {
+            path: "/main".into(),
+            project: ProjectInfo {
+                name: "main".into(),
+                path: "/main".into(),
+            },
+            label: None,
+            branch: Some("main".into()),
+            main: true,
+            locked: None,
+            prunable: None,
+            available: true,
+        }],
+    });
+    let draft = app.new_thread(scope(Provider::OpenCode, "/main"), None);
+    assert!(app.sessions[draft].composer_draft());
+
+    let req = app
+        .create_worktree(
+            Task::CreateWorktree {
+                project: "/main".into(),
+                branch: "work/session-1".into(),
+                base: "main".into(),
+                directory: String::new(),
+            },
+            WorktreeDestination::Draft(draft),
+        )
+        .unwrap();
+    app.apply(Event::Completed(
+        req,
+        Ok(Reply::Task(TaskReply::Worktree(
+            caelum_protocol::GitWorktree {
+                path: "/worktrees/work-session-1".into(),
+                project: ProjectInfo {
+                    name: "work-session-1".into(),
+                    path: "/worktrees/work-session-1".into(),
+                },
+                label: None,
+                branch: Some("work/session-1".into()),
+                main: false,
+                locked: None,
+                prunable: None,
+                available: true,
+            },
+        ))),
+    ));
+    assert_eq!(
+        app.sessions[draft].scope.project,
+        "/worktrees/work-session-1"
+    );
+    assert_eq!(app.sessions[draft].error, None);
+    assert!(app.checkout_available("/worktrees/work-session-1"));
+}
+
+#[test]
+fn draft_retarget_failure_reports_worktree_reason_instead_of_machines() {
+    let mut app = Workspace::default();
+    app.projects.push(ProjectInfo {
+        name: "main".into(),
+        path: "/main".into(),
+    });
+    let draft = app.new_thread(scope(Provider::OpenCode, "/main"), None);
+    let err = app.retarget_session(draft, "/missing").unwrap_err();
+    assert!(!err.contains("machines"));
+}

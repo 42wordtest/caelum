@@ -239,7 +239,9 @@ pub(super) fn view(s: &Workspace, k: &Kit, state: &State) -> El {
                 .child(ui::caption("Worktrees", k).px(10.0).py(3.0));
             for (checkout, tree) in trees {
                 let path = checkout.path.clone();
-                let name = tree.map_or(checkout.name.as_str(), crate::checkouts::name);
+                let name = tree.map_or(checkout.name.as_str(), |tree| {
+                    crate::checkouts::display_name(&l.app, tree)
+                });
                 let detail = branch(&l.app, &checkout.path, tree).unwrap_or(&checkout.path);
                 let key = crate::code_view::source_key(&checkout.path, "launch");
                 let choice = ui::choice(name, detail, selected == Some(&path), k)
