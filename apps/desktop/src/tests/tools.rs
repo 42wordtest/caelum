@@ -707,3 +707,39 @@ fn inline_patch_navigation_copy_and_selection_survive_theme_changes() {
     );
     assert!(rt.state.inspector.is_open());
 }
+
+#[test]
+fn code_mode_calls_render_as_code_rows_with_code_details() {
+    let _fonts = rune::text::with_families("Inter", "Inter");
+    let mut rt = design_runtime("tools-collapsed", (800.0, 620.0));
+    let clipboard = rune::clipboard::memory();
+    rt.use_clipboard(&clipboard);
+    let script = "const hits = search({namespace: \"caelum\"});\nreturn hits.items;";
+    rt.update(|s, _| {
+        let entry = s.live.as_mut().unwrap().app.sessions[0]
+            .conversation
+            .entries
+            .iter_mut()
+            .find(|e| e.id == "opencode-tool-run")
+            .unwrap();
+        entry.name = "execute".into();
+        entry.input = serde_json::json!({ "code": script }).to_string();
+    });
+    click(&mut rt, "live-work-fold-opencode-work-reasoning-0");
+    advance(&mut rt, 0.4);
+    let header = element(&rt, "tool-0-opencode-tool-run");
+    assert_eq!(
+        header.label.as_deref(),
+        Some("Code const hits = search({namespace: \"caelum\"}); …")
+    );
+    click(&mut rt, "tool-0-opencode-tool-run");
+    advance(&mut rt, 0.3);
+    assert!(
+        rt.find("tool-output-0-opencode-tool-run-Code-text")
+            .is_some()
+    );
+    let copy = element(&rt, "tool-output-0-opencode-tool-run-Code-copy");
+    assert_eq!(copy.label.as_deref(), Some("Copy code"));
+    click(&mut rt, "tool-output-0-opencode-tool-run-Code-copy");
+    assert_eq!(clipboard.text().unwrap().as_str(), script);
+}

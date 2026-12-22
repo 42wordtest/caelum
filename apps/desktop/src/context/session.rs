@@ -123,7 +123,7 @@ fn open(s: &mut Workspace, anchor: Anchor, index: usize, place: Place) {
             .item(
                 Item::new("handoff", "Create handoff…")
                     .key("create-handoff")
-                    .enabled(!session.unbound && !session.loading()),
+                    .enabled(!session.loading()),
             )
             .item(Item::new("export-md", "Export Markdown…").key("export-session-markdown"))
             .item(Item::new("export-json", "Export JSON…").key("export-session-json"));

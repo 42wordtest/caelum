@@ -51,6 +51,7 @@ pub(super) fn tool(
     let name = &line.text;
     let glyph = match name.to_ascii_lowercase().as_str() {
         "bash" | "shell" | "exec_command" | "commandexecution" => &ui::TERMINAL,
+        "execute" => &ui::CODE,
         "read" | "read_file" => &ui::FILE,
         "edit" | "write" | "apply_patch" => &ui::EDIT,
         "grep" | "glob" | "search" => &glyphs::SEARCH,

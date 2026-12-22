@@ -45,7 +45,7 @@ pub fn activity(session: &Session, needs_input: bool) -> Option<Activity> {
                 EntryKind::Tool => {
                     let name = tool_label(entry);
                     compact = Some(match name {
-                        "Run" => "Running…",
+                        "Run" | "Code" => "Running…",
                         "Patch" => "Editing…",
                         "Read" => "Reading…",
                         "Search" => "Searching…",
@@ -53,10 +53,10 @@ pub fn activity(session: &Session, needs_input: bool) -> Option<Activity> {
                     });
                     (
                         ActivityKind::Tool,
-                        if name == "Run" {
-                            "Running a command…".into()
-                        } else {
-                            format!("{name}…")
+                        match name {
+                            "Run" => "Running a command…".into(),
+                            "Code" => "Running code…".into(),
+                            _ => format!("{name}…"),
                         },
                     )
                 }
