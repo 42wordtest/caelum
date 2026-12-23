@@ -74,20 +74,13 @@ pub(crate) fn sidebar(
     reset: fn(&mut Workspace, &mut Tx),
     k: &Kit,
 ) -> El {
-    filter(input, field, query, editor, reset, k)
+    let search = filter(input, field, query, editor, reset, k)
         .pr(if query.text.is_empty() { 9. } else { 3. })
         .radius(6.)
         .fill(if query.focused {
             k.c.surface_base
         } else {
             super::tonal_fill(k)
-        })
-        .border(
-            1.,
-            if query.focused {
-                k.c.border_focus
-            } else {
-                rune::Color::TRANSPARENT
-            },
-        )
+        });
+    super::field_border(search, query.focused, rune::Color::TRANSPARENT, k)
 }

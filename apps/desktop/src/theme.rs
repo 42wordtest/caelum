@@ -142,7 +142,7 @@ pub fn appearance(dark: bool, family: &str, accent_name: &str) -> Kit {
     let values = match (family, dark) {
         ("vercel" | "translucent", true) => [
             "#000000", "#080808", "#101010", "#141414", "#1c1c1c", "#232323", "#323232", "#494949",
-            "#ededed", "#a8a8a8", "#898989", "#ededed", "#ededed", "#46c983", "#ff6369", "#d9ad57",
+            "#ededed", "#a8a8a8", "#898989", "#ededed", "#dcdcdc", "#46c983", "#ff6369", "#d9ad57",
         ],
         ("vercel" | "translucent", false) => [
             "#ffffff", "#fafafa", "#f7f7f7", "#f2f2f2", "#ededed", "#e7e7e7", "#d9d9d9", "#bdbdbd",
@@ -182,7 +182,7 @@ pub fn appearance(dark: bool, family: &str, accent_name: &str) -> Kit {
         ],
         (_, true) => [
             "#0c0c0d", "#111113", "#161618", "#1c1c1f", "#242428", "#2a2a30", "#383840", "#4a4a54",
-            "#f2f2f4", "#a1a3ad", "#8b8e99", "#f2f2f4", "#f2f2f4", "#46c983", "#ff6369", "#d9ad57",
+            "#f2f2f4", "#a1a3ad", "#8b8e99", "#f2f2f4", "#e0e0e0", "#46c983", "#ff6369", "#d9ad57",
         ],
         (_, false) => [
             "#ffffff", "#f5f5f6", "#f7f7f8", "#f1f1f4", "#e7e7eb", "#dedee3", "#d0d0d6", "#b8b8c0",
@@ -237,6 +237,11 @@ pub fn appearance(dark: bool, family: &str, accent_name: &str) -> Kit {
     let monochrome =
         matches!(family, "caelum" | "vercel" | "translucent") && custom_accent.is_none();
     k.c.submit_fg = if monochrome && dark { bg } else { Color::WHITE };
+    if monochrome && dark {
+        k.c.contrast_hover = bg.alpha(0.06);
+        k.c.submit_hover = k.c.contrast_hover;
+        k.c.contrast_pressed = bg.alpha(0.12);
+    }
     k.c.submit_icon = k.c.submit_fg;
     k.c.bg_contrast = solid;
     k.c.text_contrast = k.c.submit_fg;
@@ -254,8 +259,15 @@ pub fn appearance(dark: bool, family: &str, accent_name: &str) -> Kit {
     k.c.border_muted = border_weak;
     k.c.border_weak = border_weak;
     k.c.border_strong = border_strong;
-    k.c.border_focus = accent;
-    k.c.border_active = accent;
+    k.c.border_hover = border_strong;
+    // Keep focus at least 3:1 against the control surfaces after blending.
+    let focus_alpha = match (monochrome, dark) {
+        (true, true) => 0.45,
+        (true, false) => 0.48,
+        (false, _) => 0.88,
+    };
+    k.c.border_focus = k.alpha(accent, focus_alpha);
+    k.c.border_active = k.c.border_focus;
     k.c.surface_base = bg;
     k.c.surface_weak = sidebar;
     k.c.surface_raised = layer_01;
@@ -263,7 +275,6 @@ pub fn appearance(dark: bool, family: &str, accent_name: &str) -> Kit {
     k.c.surface_hover = hover;
     k.c.surface_raised_hover = hover;
     k.c.surface_float = layer_02;
-    k.c.border_hover = accent;
     k.c.surface_disabled = sidebar;
     k.c.border_disabled = border_weak;
     k.c.std_border = border;
@@ -351,6 +362,8 @@ pub fn with_contrast(mut k: Kit, contrast: i8) -> Kit {
         k.c.std_border = k.c.border_base;
         k.c.layer_04 = k.c.border_base;
         k.c.border_strong = k.c.border_strong.mix(k.c.text_base, boost);
+        k.c.border_focus.a = (k.c.border_focus.a + boost).min(1.0);
+        k.c.border_active = k.c.border_focus;
         k.c.text_muted = k.c.text_muted.mix(k.c.text_base, boost * 1.2);
         k.c.text_weak = k.c.text_muted;
         k.c.text_faint = k.c.text_faint.mix(k.c.text_base, boost * 0.8);
@@ -364,6 +377,7 @@ pub fn with_contrast(mut k: Kit, contrast: i8) -> Kit {
         k.c.layer_04 = k.c.border_base;
         k.c.border_strong = k.c.border_strong.mix(k.c.bg_base, soften * 0.6);
     }
+    k.c.border_hover = k.c.border_strong;
     k
 }
 
