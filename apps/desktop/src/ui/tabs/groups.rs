@@ -127,11 +127,14 @@ impl Groups {
             .cloned()
     }
 
-    pub fn slots(&self, app: &Application, open: &[Open]) -> Vec<Slot> {
+    pub fn slots(&self, app: &Application, open: &[Open], chats: bool) -> Vec<Slot> {
         let rail = self.rail_active(app);
         let mut slots = Vec::new();
         for (index, tab) in open.iter().enumerate() {
             let group = tab.feed().project_group(app);
+            if group.is_none() && !chats {
+                continue;
+            }
             if rail
                 && let Some(path) = group
                 && let Some(project) = self.projects.get(path)

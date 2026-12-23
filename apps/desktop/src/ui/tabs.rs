@@ -466,8 +466,9 @@ fn labels<'a>(
 ) -> Vec<Label<'a>> {
     let font = layout::font(k);
     let tabs = &l.tabs;
+    let chats = ui::navigation::conversation_active(l) && l.showing_chats();
     tabs.groups
-        .slots(&l.app, &tabs.open)
+        .slots(&l.app, &tabs.open, chats)
         .into_iter()
         .map(|slot| {
             let tab = &tabs.open[slot.index];

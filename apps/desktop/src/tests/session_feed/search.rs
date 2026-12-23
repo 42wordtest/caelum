@@ -27,6 +27,7 @@ fn destinations_resume_drafts_and_scope_search_and_archives() {
     click(&mut rt, "nav-chats");
     advance(&mut rt, 0.3);
     assert_eq!(live(&rt.state).app.selected, Some(8));
+    assert!(rt.find("t-local-8").is_some());
     assert!(rt.find("session-search").is_none());
     assert!(rt.find("open-launcher").is_none());
     assert!(rt.find("thread-group-today").is_some());
@@ -34,6 +35,7 @@ fn destinations_resume_drafts_and_scope_search_and_archives() {
     click(&mut rt, "nav-home");
     advance(&mut rt, 0.3);
     assert!(rt.find("live-session-8").is_some());
+    assert!(rt.find("t-local-8").is_none());
     click(&mut rt, "toggle-archived");
     click(&mut rt, "nav-projects");
     advance(&mut rt, 0.3);
@@ -41,9 +43,11 @@ fn destinations_resume_drafts_and_scope_search_and_archives() {
     assert!(!l.panels.archived);
     assert_eq!(l.app.selected, Some(0));
     assert_eq!(l.drafts[0].text, "Project draft");
+    assert!(rt.find("t-local-8").is_none());
     click(&mut rt, "nav-chats");
     advance(&mut rt, 0.3);
     assert_eq!(live(&rt.state).drafts[8].text, "Chat draft");
+    assert!(rt.find("t-local-8").is_some());
     click(&mut rt, "new-session");
     let app = &live(&rt.state).app;
     assert_ne!(app.selected, Some(8));
