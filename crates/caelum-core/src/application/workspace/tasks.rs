@@ -415,17 +415,34 @@ impl Workspace {
         if let Ok(TaskReply::Worktrees(Some(listing))) = &result {
             let root = self.group_path(task.project()).to_owned();
             if !self.closed_since(&root, request) && self.project_is_open(&root) {
+                let mut managed = std::collections::HashSet::new();
                 for worktree in &listing.worktrees {
-                    if !worktree.main
-                        && std::path::Path::new(&worktree.path).parent()
-                            == Some(std::path::Path::new(&listing.storage_directory))
+                    if worktree.main {
+                        continue;
+                    }
+                    if std::path::Path::new(&worktree.path).parent()
+                        == Some(std::path::Path::new(&listing.storage_directory))
                     {
                         self.managed_worktrees.insert(worktree.path.clone());
                     }
+                    if self.managed_worktrees.contains(&worktree.path) {
+                        managed.insert(worktree.project.path.as_str());
+                    }
                 }
+                // A managed checkout opened directly can finish discovery before
+                // its parent. Use Git's primary project if it is already open.
+                let primary = &listing.project.path;
+                let root = if managed.contains(root.as_str())
+                    && self.projects.iter().any(|p| p.path == *primary)
+                    && !self.closed_since(primary, request)
+                {
+                    primary.clone()
+                } else {
+                    root
+                };
                 for worktree in &listing.worktrees {
                     if worktree.project.path != root
-                        && (worktree.main || !self.managed_worktrees.contains(&worktree.path))
+                        && !managed.contains(worktree.project.path.as_str())
                     {
                         continue;
                     }
@@ -433,6 +450,11 @@ impl Workspace {
                         .project_roots
                         .entry(worktree.project.path.clone())
                         .or_insert_with(|| root.clone());
+                    // Repair saved self/sibling ownership without taking worktrees
+                    // away from an independently opened external checkout.
+                    if root == *primary && managed.contains(owner.as_str()) {
+                        owner.clone_from(primary);
+                    }
                     if *owner != root {
                         continue;
                     }
