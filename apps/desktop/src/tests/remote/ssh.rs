@@ -196,6 +196,7 @@ fn project_picker_skips_saved_hosts_in_search_and_keyboard_navigation() {
     let machine = machine_for(&rt, "build-box");
     click(&mut rt, "open-launcher");
     assert!(rt.find("launch-ssh-machines").is_none());
+    assert!(rt.find("launch-general").is_none());
     fill(&mut rt, "launch-search", "build-box /srv/caelum");
     assert!(rt.find("launcher-empty").is_some());
     key(&mut rt, Key::Enter, Mods::default());

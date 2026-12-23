@@ -166,11 +166,9 @@ interactions = {
     "overview-activity-usage": ("conversation-overview", [{"t": 0.25, "key": "overview-summary-toggle"}]),
     "overview-sidebar": ("conversation-overview", [
         {"t": 0.25, "key": "overview-summary-toggle"},
-        {"t": 0.5, "key": "sidebar-toggle"},
         {"t": 0.75, "type": "move", "x": 0, "y": 0},
     ]),
     "overview-sidebar-folded": ("conversation-overview", [
-        {"t": 0.15, "key": "sidebar-toggle"},
         {"t": 0.45, "key": "thread-group-project-/projects/rune"},
         {"t": 0.75, "key": "thread-group-project-/projects/website"},
         {"t": 0.9, "type": "move", "x": 0, "y": 0},
@@ -250,7 +248,14 @@ interactions = {
     "provider-dropdown": ("providers", [{"t": 0.25, "key": "Default effort-trigger"}]),
     "provider-agent-effort": ("provider-agents", [{"t": 0.25, "key": "settings-subagent-effort-explore-trigger"}]),
     "provider-orchestrator-off": ("provider-agents", [{"t": 0.25, "key": "settings-orchestrator-switch"}, {"t": 0.5, "type": "move", "x": 0, "y": 0}]),
-    "model-hover": ("models", [{"t": 0.25, "type": "move", "key": "model-favorite-opencode-go/minimax-m2"}]),
+    "composer": ("models", [
+        {"t": 0.25, "key": "model-item-opencode/gemini-3-pro"},
+        {"t": 0.5, "type": "move", "x": 0, "y": 0},
+    ]),
+    "model-hover": ("models", [
+        {"t": 0.25, "key": "model-filter-connection-opencode-go"},
+        {"t": 0.5, "type": "move", "key": "model-favorite-opencode-go/minimax-m2"},
+    ]),
     "model-focus": ("models", [{"t": 0.25, "type": "key", "name": "Tab"}]),
     "models-connection": ("models", [{"t": 0.25, "key": "model-filter-connection-opencode-go"}]),
     "models-favorites": ("models", [{"t": 0.25, "key": "model-filter-favorites"}]),
@@ -516,6 +521,7 @@ EXPECTATIONS = {
     "remote-project-choice": Expect(texts=("Empty workspace", "Open project folder…")),
     "remote-empty-workspace": Expect(texts=("Empty workspace", "Harness", "Create VM")),
     "terminal-single": Expect((("tab", "Terminal 1"), ("log", "Terminal output")), texts=("$ git status",)),
+    "composer": Expect(texts=("Gemini 3 Pro",), collapsed="model-trigger"),
     "composer-agent": Expect((("option", "Build"), ("option", "Plan"), ("option", "Orchestrator"))),
     "composer-queue-expanded": Expect((("region", "Queued messages"), ("button", "Pause queue"))),
     "composer-queue-hover": Expect((("region", "Queued messages"), ("button", "Move queued message earlier"))),
@@ -762,8 +768,11 @@ def capture_plan(binary, output, only=()):
                 if only and label not in only:
                     continue
                 scene, events = interactions.get(label, (label, None))
-                if not compact and label in ("overview-activity-usage", "overview-sidebar", "ssh-stats-overview"):
+                if not compact and label == "overview-sidebar":
                     events = events[1:]
+                # The last project starts below the fold beneath the vertical navigation.
+                if compact and scene == "session-feed-details" and events:
+                    events = [{"t": 0.05, "type": "scroll", "key": "sidebar-scroll", "dy": -120, "dur": 0.1}, *events]
                 # The side-by-side layout is available only when both columns fit.
                 if compact and label in ("review-split", "split-overview"):
                     events = events[1:]

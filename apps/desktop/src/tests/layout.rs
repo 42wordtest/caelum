@@ -62,7 +62,7 @@ fn resizing_with_an_inspector_keeps_one_navigation_surface() {
 }
 
 #[test]
-fn overview_borrows_the_canvas_and_returns_the_saved_docks() {
+fn overview_parks_the_inspector_and_terminal_but_keeps_the_sidebar() {
     use crate::{
         live::live,
         panels::{self, Screen},
@@ -74,9 +74,10 @@ fn overview_borrows_the_canvas_and_returns_the_saved_docks() {
     });
     advance(&mut rt, 0.4);
     assert!(live(&rt.state).panels.terminal.is_open());
+    let sidebar = element(&rt, "sidebar-pane").rect;
     click(&mut rt, "nav-overview");
     advance(&mut rt, 0.4);
-    assert!(!rt.state.sidebar_visible());
+    assert_eq!(element(&rt, "sidebar-pane").rect, sidebar);
     assert!(rt.find("terminal-column").is_none());
     assert!(rt.find("inspector-panel").is_none());
     rt.update(|s, _| panels::show(s, Screen::Files));
@@ -93,7 +94,35 @@ fn overview_borrows_the_canvas_and_returns_the_saved_docks() {
 }
 
 #[test]
-fn reopening_the_sidebar_gives_overview_its_own_resizable_column() {
+fn overview_keeps_compact_navigation_when_other_docks_are_parked() {
+    for scene in ["vercel-workspace", "changes-statuses"] {
+        let mut rt = design_runtime(scene, (800., 620.));
+        let toggle = element(&rt, "sidebar-toggle").target;
+        assert!(
+            element(&rt, "nav-overview")
+                .path
+                .contains("workspace-titlebar")
+        );
+        click(&mut rt, "nav-overview");
+        advance(&mut rt, 0.4);
+        assert!(!rt.state.sidebar_visible());
+        assert_eq!(element(&rt, "sidebar-toggle").rect, toggle);
+        click(&mut rt, "sidebar-toggle");
+        advance(&mut rt, 0.4);
+        assert!(rt.state.compact_sidebar.is_peeking());
+        assert!(rt.find("sidebar-navigation").is_some());
+        click(&mut rt, "sidebar-toggle");
+        advance(&mut rt, 0.4);
+        click(&mut rt, "overview-back");
+        advance(&mut rt, 0.4);
+        assert_eq!(element(&rt, "sidebar-toggle").rect, toggle);
+        assert!(!rt.state.sidebar_visible());
+        assert!(rt.state.sidebar.is_open());
+    }
+}
+
+#[test]
+fn overview_shares_sidebar_visibility_and_width_with_conversations() {
     for (size, open) in [((800., 620.), false), ((1280., 1000.), true)] {
         let mut rt = design_runtime("session-feed", size);
         rt.update(|s, _| {
@@ -101,11 +130,17 @@ fn reopening_the_sidebar_gives_overview_its_own_resizable_column() {
             s.sidebar.set_open(open);
         });
         advance(&mut rt, 0.4);
+        let toggle = element(&rt, "sidebar-toggle").target;
+        let main = element(&rt, "main-pane").target;
         click(&mut rt, "nav-overview");
         advance(&mut rt, 0.4);
-        assert!(!rt.state.sidebar_visible());
-        click(&mut rt, "sidebar-toggle");
-        advance(&mut rt, 0.4);
+        assert_eq!(rt.state.sidebar_visible(), open);
+        assert_eq!(element(&rt, "sidebar-toggle").rect, toggle);
+        assert_eq!(element(&rt, "main-pane").rect, main);
+        if !open {
+            click(&mut rt, "sidebar-toggle");
+            advance(&mut rt, 0.4);
+        }
         assert_eq!(element(&rt, "sidebar-pane").rect[2], 300.);
         let (x, y) = rt.find("sidebar-grip").unwrap();
         rt.pointer_down(x, y);
@@ -126,9 +161,43 @@ fn reopening_the_sidebar_gives_overview_its_own_resizable_column() {
             "live-draft-3"
         };
         advance(&mut rt, 0.4);
-        assert_eq!(rt.state.sidebar_visible(), open);
-        assert_eq!(rt.state.sidebar.width(), 300.);
+        assert_eq!(rt.state.sidebar_visible(), !open);
+        assert_eq!(rt.state.sidebar.width(), 260.);
         assert!(element(&rt, draft).focused);
+    }
+}
+
+#[test]
+fn overview_swap_keeps_history_anchored_and_respects_reduced_motion() {
+    for reduced in [false, true] {
+        let mut rt = design_runtime("session-feed", (800., 620.));
+        rt.set_system_reduced_motion(reduced);
+        click(&mut rt, "live-session-3");
+        advance(&mut rt, 0.4);
+        let controls = [
+            "sidebar-toggle",
+            "rail-back",
+            "rail-forward",
+            "workspace-trigger",
+        ];
+        let positions =
+            |rt: &Runtime<Workspace>| controls.map(|id| element(rt, id).rect.map(f32::round));
+        let before = positions(&rt);
+        for pane in ["overview-pane", "conversation-pane"] {
+            key(
+                &mut rt,
+                Key::Command('j'),
+                Mods {
+                    cmd: true,
+                    ..Default::default()
+                },
+            );
+            assert_eq!(positions(&rt), before);
+            assert_eq!(element(&rt, pane).opacity == 1., reduced);
+            advance(&mut rt, 0.3);
+            assert_eq!(element(&rt, pane).opacity, 1.);
+            assert_eq!(positions(&rt), before);
+        }
     }
 }
 
@@ -484,30 +553,80 @@ fn two_thousand_entries_and_six_streams_keep_the_native_tree_bounded() {
 }
 
 #[test]
-fn compact_navigation_keeps_its_labels_and_moves_focus_by_row() {
+fn sidebar_navigation_keeps_six_labels_and_moves_focus_by_row() {
     let mut rt = design_runtime("session-feed", (800., 620.));
-    for width in [312., 200.] {
+    let destinations = [
+        ("nav-home", "Home"),
+        ("nav-overview", "Overview"),
+        ("nav-pull-requests", "Pull requests"),
+        ("nav-automations", "Automations"),
+        ("nav-chats", "Chats"),
+        ("nav-projects", "Projects"),
+    ];
+    for (width, height) in [(312., 620.), (200., 620.), (312., 1000.), (200., 1000.)] {
+        rt.set_viewport((800., height), 1.);
         rt.update(|s, tx| {
             s.sidebar.set_width(width);
-            tx.focus("nav-projects", true);
+            tx.focus("nav-home", true);
         });
         advance(&mut rt, 0.4);
         let nav = element(&rt, "sidebar-navigation");
-        let labels: Vec<_> = rt
-            .elements()
-            .into_iter()
-            .filter(|e| !e.exiting && e.path.starts_with(&nav.path) && e.text.is_some())
-            .collect();
-        assert_eq!(labels.len(), 6);
-        for label in labels {
-            assert!(!label.text_cut && label.visible[2] > 0., "{label:?}");
+        let paired = height == 620.;
+        let mut bottom = nav.rect[1];
+        for (i, (id, label)) in destinations.into_iter().enumerate() {
+            let item = element(&rt, id);
+            assert_eq!(item.label.as_deref(), Some(label));
+            assert!(
+                item.help
+                    .as_deref()
+                    .is_some_and(|help| help.starts_with(label))
+            );
+            assert!(
+                rt.elements().iter().any(|e| {
+                    !e.exiting
+                        && e.path.starts_with(&item.path)
+                        && e.text.as_deref() == Some(label)
+                        && !e.text_cut
+                        && e.visible[2] > 0.
+                }),
+                "{label}"
+            );
+            if paired && i % 2 == 1 {
+                let left = element(&rt, destinations[i - 1].0).rect;
+                assert_eq!(item.rect[1], left[1]);
+                assert!(item.rect[0] >= left[0] + left[2]);
+            } else {
+                assert!(item.rect[1] >= bottom);
+                bottom = item.rect[1] + item.rect[3];
+            }
+            if !paired {
+                assert!((item.visible[2] - nav.rect[2]).abs() <= 1.);
+            }
+            assert!(item.visible[3] >= 30. && item.focused, "{id}");
+            key(
+                &mut rt,
+                if paired { Key::Right } else { Key::Down },
+                Mods::default(),
+            );
         }
-        key(&mut rt, Key::Up, Mods::default());
-        assert!(element(&rt, "nav-automations").focused);
-        key(&mut rt, Key::Left, Mods::default());
-        assert!(element(&rt, "nav-pull-requests").focused);
-        key(&mut rt, Key::Down, Mods::default());
-        assert!(element(&rt, "nav-chats").focused);
+        assert!(element(&rt, "nav-home").focused);
+        if paired {
+            key(&mut rt, Key::Up, Mods::default());
+            assert!(element(&rt, "nav-chats").focused);
+            key(&mut rt, Key::Right, Mods::default());
+            assert!(element(&rt, "nav-projects").focused);
+            key(&mut rt, Key::Down, Mods::default());
+            assert!(element(&rt, "nav-overview").focused);
+            key(&mut rt, Key::Left, Mods::default());
+            assert!(element(&rt, "nav-home").focused);
+        } else {
+            for (id, _) in destinations.into_iter().rev() {
+                key(&mut rt, Key::Up, Mods::default());
+                assert!(element(&rt, id).focused, "{id}");
+            }
+        }
+        key(&mut rt, Key::Tab, Mods::default());
+        assert!(element(&rt, "open-launcher").focused);
         assert!(element(&rt, "live-session-0").item_selected);
     }
 }
@@ -529,7 +648,7 @@ fn sidebar_owns_navigation_and_tabs_align_with_the_main_pane() {
     for screen in [crate::panels::Screen::Files, crate::panels::Screen::Changes] {
         rt.update(|s, _| crate::panels::show(s, screen));
         advance(&mut rt, 0.4);
-        assert!(element(&rt, "nav-overview").visible[2] >= 120.0);
+        assert!(element(&rt, "nav-overview").visible[2] >= 120.);
         let titlebar = element(&rt, "workspace-titlebar");
         assert!(
             element(&rt, "sidebar-navigation").rect[1] >= titlebar.rect[3] - 1.0,

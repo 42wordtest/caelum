@@ -97,29 +97,34 @@ impl Brand {
         }
     }
 
+    pub(super) fn mark(self, size: f32, k: &Kit) -> El {
+        // Rune rasterizes intrinsic SVG paints at device scale. Only currentColor follows the theme.
+        icon(self.glyph(), size).color(k.c.icon_base).a11y_hidden()
+    }
+
     pub(super) fn glyph(self) -> &'static Icon {
         macro_rules! mark {
-            ($name:literal, $view:literal) => {
-                &Icon {
-                    name: concat!("model-brand-", $name),
-                    view: $view,
-                    body: include_str!(concat!("../../assets/models/", $name, ".svg")),
-                }
-            };
+            ($name:literal) => {{
+                static MARK: Icon = Icon::svg(
+                    concat!("model-brand-", $name),
+                    include_str!(concat!("../../assets/models/", $name, ".svg")),
+                );
+                &MARK
+            }};
         }
         match self {
-            Self::Alibaba => mark!("alibaba", 40.0),
-            Self::Anthropic => mark!("anthropic", 40.0),
-            Self::DeepSeek => mark!("deepseek", 40.0),
-            Self::Google => mark!("google", 40.0),
-            Self::Meta => mark!("meta", 40.0),
-            Self::MiniMax => mark!("minimax", 40.0),
-            Self::Mistral => mark!("mistral", 40.0),
-            Self::Moonshot => mark!("moonshotai", 40.0),
-            Self::OpenAi => mark!("openai", 40.0),
-            Self::OpenCode => mark!("opencode", 24.0),
-            Self::Xai => mark!("xai", 40.0),
-            Self::Zai => mark!("zai", 40.0),
+            Self::Alibaba => mark!("alibaba"),
+            Self::Anthropic => mark!("anthropic"),
+            Self::DeepSeek => mark!("deepseek"),
+            Self::Google => mark!("google"),
+            Self::Meta => mark!("meta"),
+            Self::MiniMax => mark!("minimax"),
+            Self::Mistral => mark!("mistral"),
+            Self::Moonshot => mark!("moonshotai"),
+            Self::OpenAi => mark!("openai"),
+            Self::OpenCode => mark!("opencode"),
+            Self::Xai => mark!("xai"),
+            Self::Zai => mark!("zai"),
         }
     }
 }
@@ -130,7 +135,7 @@ pub(crate) fn glyph_for(name: &str) -> Option<&'static Icon> {
 
 pub(super) fn logo(brand: Option<Brand>, name: &str, size: f32, k: &Kit) -> El {
     if let Some(brand) = brand {
-        icon(brand.glyph(), size).color(k.c.text_base).a11y_hidden()
+        brand.mark(size, k)
     } else {
         col()
             .size(size, size)

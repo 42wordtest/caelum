@@ -93,15 +93,20 @@ fn long_project_names_leave_room_for_the_sidebar_actions_at_minimum_width() {
     });
     advance(&mut rt, 0.4);
     let bar = element(&rt, "thread-actions").rect;
+    assert!(element(&rt, "refresh-sessions").opacity < 0.01);
+    assert!(element(&rt, "toggle-archived").opacity < 0.01);
+    rt.update(|_, tx| tx.focus("search-sessions", true));
+    advance(&mut rt, 0.3);
     let mut x = bar[0];
     for key in [
         "open-launcher",
+        "refresh-sessions",
+        "toggle-archived",
         "search-sessions",
         "new-session",
-        "toggle-archived",
-        "refresh-sessions",
     ] {
         let control = element(&rt, key);
+        assert!(control.opacity > 0., "{key} hidden on keyboard focus");
         assert!(
             control.rect[0] >= x - 0.5 && control.visible[2] >= 23.,
             "{control:?}"
@@ -624,12 +629,9 @@ fn feed_filters_and_scope_keep_session_identity_drafts_and_saved_preferences() {
 fn mounted_sessions(rt: &Runtime<Workspace>) -> usize {
     rt.elements()
         .iter()
-        .filter(|e| {
-            !e.exiting
-                && e.key
-                    .as_ref()
-                    .is_some_and(|k| k.starts_with("live-session-"))
-        })
+        .filter(|e| !e.exiting)
+        .filter_map(|e| e.key.as_deref())
+        .filter(|key| key.starts_with("live-session-"))
         .count()
 }
 
@@ -662,9 +664,11 @@ fn thousands_of_sessions_mount_only_a_window_and_keyboard_reaches_later_rows() {
     advance(&mut rt, 0.3);
     let mounted = mounted_sessions(&rt);
     let app = &rt.state.live.as_ref().unwrap().app;
-    // Each project has its own virtual window, including offscreen sections.
+    // Each project mounts one viewport plus overscan, even offscreen.
+    let height = element(&rt, "sidebar-scroll").rect[3];
+    let window = (height / crate::live::SESSION_ROW_HEIGHT).ceil() as usize + 2;
     assert!(
-        mounted <= 10 * app.projects.len(),
+        mounted <= window * app.projects.len(),
         "mounted {mounted} session rows"
     );
     let mut order = app.session_feed(None, "", false);
@@ -715,7 +719,7 @@ fn pull_request_rows_in_overview_keep_repository_identity_and_focus() {
     let website_url = "https://github.com/example/website/pull/42";
     let rune = crate::code_view::source_key(rune_url, "pull-request");
     let website = crate::code_view::source_key(website_url, "pull-request");
-    for size in [(800.0, 620.0), (1280.0, 1000.0)] {
+    for size in [(800.0, 620.0), (1440.0, 1000.0)] {
         let mut rt = design_runtime("session-feed", size);
         fill(&mut rt, "live-draft-0", "Preserve this café draft");
         click(&mut rt, "nav-overview");
@@ -739,7 +743,7 @@ fn pull_request_rows_in_overview_keep_repository_identity_and_focus() {
         );
         reveal(&mut rt, &website);
         click(&mut rt, &website);
-        if size.0 == 1280. {
+        if size.0 == 1440. {
             click(&mut rt, "overview-preview-open");
         }
         assert_eq!(

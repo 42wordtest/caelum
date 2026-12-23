@@ -53,6 +53,7 @@ fn narrow_composer_wraps_all_options_and_keeps_queue_and_stop_reachable() {
                     .set_working(working)
             });
             advance(&mut rt, 0.3);
+            let send = element(&rt, "send");
             for name in [
                 "composer-add",
                 "voice-record",
@@ -63,6 +64,10 @@ fn narrow_composer_wraps_all_options_and_keeps_queue_and_stop_reachable() {
                 "send",
             ] {
                 let e = element(&rt, name);
+                if name != "send" {
+                    assert_eq!(e.fill.a, 0., "{name} at rest");
+                    assert_eq!(e.radius, send.radius, "{name} should match Send");
+                }
                 assert!(e.rect[2] >= 32.0 && e.rect[3] >= 28.0, "{name}: {e:?}");
                 assert!(
                     e.rect
@@ -76,10 +81,10 @@ fn narrow_composer_wraps_all_options_and_keeps_queue_and_stop_reachable() {
             assert!(element(&rt, "composer-editor").visible[3] >= 46.0);
             assert!(rt.find("composer-projects").is_none());
             let composer = element(&rt, "message-composer");
-            let send = element(&rt, "send");
-            let pill = element(&rt, "composer-model-effort");
-            assert_eq!(pill.radius, send.radius);
-            assert_eq!(pill.rect[3], send.rect[3]);
+            assert!(send.fill.a > 0.);
+            assert_eq!(element(&rt, "composer-model-effort").fill.a, 0.);
+            let usage = element(&rt, "context-usage");
+            assert_eq!(usage.radius, send.radius);
             let corner_inset = composer.radius - send.radius;
             let (composer, send) = (composer.rect, send.rect);
             assert!(
@@ -107,7 +112,7 @@ fn narrow_composer_wraps_all_options_and_keeps_queue_and_stop_reachable() {
                     && target.rect[1] + target.rect[3] <= composer[1] + composer[3] + 1.0,
                 "target belongs to the composer bar: {target:?}, composer={composer:?}"
             );
-            let usage = element(&rt, "context-usage");
+            assert_eq!(usage.fill.a, 0.);
             assert!(usage.path.contains("composer-controls"), "{usage:?}");
             assert!((usage.rect[3] - 28.).abs() <= 0.5);
             assert!(
@@ -123,9 +128,10 @@ fn narrow_composer_wraps_all_options_and_keeps_queue_and_stop_reachable() {
             );
             let model = element(&rt, "model-trigger").rect;
             let effort = element(&rt, "effort-trigger").rect;
-            assert!(
-                (model[0] + model[2] - effort[0]).abs() < 2. && (effort[1] - model[1]).abs() < 1.
-            );
+            for (left, right) in [(usage.rect, model), (model, effort)] {
+                let gap = right[0] - left[0] - left[2];
+                assert!((2.0..=6.0).contains(&gap) && (right[1] - left[1]).abs() < 1.);
+            }
             for axis in [0, 1] {
                 let inset = composer[axis] + composer[axis + 2] - send[axis] - send[axis + 2];
                 assert!(
@@ -134,6 +140,7 @@ fn narrow_composer_wraps_all_options_and_keeps_queue_and_stop_reachable() {
                 );
             }
             if working {
+                assert_eq!(element(&rt, "stop").fill.a, 0.);
                 assert!(element(&rt, "stop").visible[2] >= 32.0);
                 assert_eq!(element(&rt, "send").label.as_deref(), Some("Queue message"));
             } else {
@@ -148,6 +155,7 @@ fn narrow_composer_wraps_all_options_and_keeps_queue_and_stop_reachable() {
                 ("composer-target", "composer-context-menu"),
             ] {
                 click(&mut rt, trigger);
+                assert!(element(&rt, trigger).fill.a > 0., "{trigger} open");
                 if trigger == "model-trigger" && working {
                     assert!(!element(&rt, "model-tab-codex").focusable);
                 }

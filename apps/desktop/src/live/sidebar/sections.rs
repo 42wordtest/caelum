@@ -100,13 +100,11 @@ pub(crate) fn open_section(s: &mut Workspace, chats: bool, tx: &mut Tx) {
     l.panels.clear_routes();
     l.panels.set_overlay(None);
     l.reveal_new_session();
-    let rows = if chats {
-        l.app.general_sidebar_sessions("", false)
-    } else {
-        l.app.dashboard_sessions("", false)
-    };
+    // The last tab can be an unsent draft, which the sidebar feed omits.
     let last = l.feed.sections.place(chats).last.as_ref();
-    let target = rows
+    let target = l
+        .app
+        .dashboard_sessions("", false)
         .into_iter()
         .filter(|row| row.project_group(&l.app).is_none() == chats && row.can_open(&l.app))
         .max_by_key(|row| (Some(row) == last, row.last_activity(&l.app)));
