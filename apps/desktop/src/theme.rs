@@ -148,11 +148,11 @@ pub fn appearance(dark: bool, family: &str, accent_name: &str) -> Kit {
 
     let values = match (family, dark) {
         ("vercel" | "translucent", true) => [
-            "#000000", "#080808", "#101010", "#141414", "#1c1c1c", "#232323", "#323232", "#494949",
+            "#0a0a0b", "#111113", "#161618", "#1b1b1e", "#232327", "#242427", "#343437", "#494949",
             "#ededed", "#a8a8a8", "#898989", "#ededed", "#dcdcdc", "#46c983", "#ff6369", "#d9ad57",
         ],
         ("vercel" | "translucent", false) => [
-            "#ffffff", "#fafafa", "#f7f7f7", "#f2f2f2", "#ededed", "#e7e7e7", "#d9d9d9", "#bdbdbd",
+            "#ffffff", "#f5f5f7", "#fafafb", "#f6f6f8", "#ededf0", "#ebebee", "#d9d9dc", "#bdbdbd",
             "#171717", "#606060", "#747474", "#171717", "#171717", "#007a43", "#c92035", "#946200",
         ],
         ("linear", true) => [

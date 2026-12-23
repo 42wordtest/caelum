@@ -18,7 +18,7 @@ pub(super) use threads::{ThreadLocation, jump_thread, thread_actions, thread_key
 use caelum_core::application::Task;
 use caelum_protocol::{GitHubFeedbackKind, GitHubReviewThread};
 use rune::{El, ScrollSpec, col, row, text};
-use rune_kit::{ButtonVariant, Kit, ScrollBar};
+use rune_kit::{ButtonVariant, CheckboxColors, Kit, ScrollBar};
 
 use crate::live::{live, live_mut};
 use crate::ui::Button;
@@ -209,6 +209,16 @@ fn page(s: &Workspace, k: &Kit, layers: &mut Vec<El>) -> El {
                 }),
         )
         .child(ui::divider(k));
+    let mut discussion_kit = k.clone();
+    discussion_kit.metrics.checkbox = Some(CheckboxColors {
+        radius: 8.,
+        unchecked_fill: Some(k.c.layer_01),
+        unchecked_border: Some(k.c.border_strong),
+        fill: k.c.bg_accent,
+        border: k.c.bg_accent,
+        mark: k.c.submit_fg,
+        ..CheckboxColors::kit(k)
+    });
     let mut discussion = col().w_full().gap(4.0);
     let mut first = true;
     for comment in review.discussion.iter().chain(&review.reviews) {
@@ -216,14 +226,14 @@ fn page(s: &Workspace, k: &Kit, layers: &mut Vec<El>) -> El {
             discussion = discussion.child(ui::divider(k));
         }
         first = false;
-        discussion = discussion.child(comment_view(s, k, project, url, comment));
+        discussion = discussion.child(comment_view(s, &discussion_kit, project, url, comment));
     }
     for thread in &review.threads {
         if !first {
             discussion = discussion.child(ui::divider(k));
         }
         first = false;
-        discussion = discussion.child(thread_view(s, k, project, url, thread));
+        discussion = discussion.child(thread_view(s, &discussion_kit, project, url, thread));
     }
     if first {
         content = content.child(if review.cursors.len() < 3 && review.error.is_none() {

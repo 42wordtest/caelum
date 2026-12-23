@@ -1,5 +1,5 @@
 use super::{Menu, Owner, Source, brand::Brand, effort, open};
-use crate::{Workspace, live::live};
+use crate::{Workspace, live::live, ui};
 use rune::{El, Icon, el, row, text};
 use rune_kit::Kit;
 
@@ -78,8 +78,9 @@ pub(crate) fn pill(s: &Workspace, k: &Kit, context: Option<El>) -> El {
         .min_w(0.)
         .shrink()
         .center_y()
-        .radius(k.radius.md)
-        .fill(crate::ui::tonal_fill(k))
+        .padding(2.)
+        .radius(ui::Button::RADIUS)
+        .fill(ui::tonal_fill(k))
         .children(context)
         .children(has_context.then(|| el().w(1.).h(14.).fill(k.c.border_base)))
         .child(

@@ -75,8 +75,13 @@ fn narrow_composer_wraps_all_options_and_keeps_queue_and_stop_reachable() {
             }
             assert!(element(&rt, "composer-editor").visible[3] >= 46.0);
             assert!(rt.find("composer-projects").is_none());
-            let composer = element(&rt, "message-composer").rect;
-            let send = element(&rt, "send").rect;
+            let composer = element(&rt, "message-composer");
+            let send = element(&rt, "send");
+            let pill = element(&rt, "composer-model-effort");
+            assert_eq!(pill.radius, send.radius);
+            assert_eq!(pill.rect[3], send.rect[3]);
+            let corner_inset = composer.radius - send.radius;
+            let (composer, send) = (composer.rect, send.rect);
             assert!(
                 rt.find("composer-project").is_none()
                     && rt.find("composer-checkout").is_none()
@@ -124,7 +129,7 @@ fn narrow_composer_wraps_all_options_and_keeps_queue_and_stop_reachable() {
             for axis in [0, 1] {
                 let inset = composer[axis] + composer[axis + 2] - send[axis] - send[axis + 2];
                 assert!(
-                    (inset - 12.0).abs() < 0.5,
+                    (inset - corner_inset).abs() < 0.5,
                     "Send/Stop inset: {inset}; size={size:?}, inspector={inspector}, working={working}"
                 );
             }

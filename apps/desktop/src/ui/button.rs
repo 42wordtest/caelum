@@ -1,10 +1,12 @@
 //! App-sized controls, including the same keyboard and disabled treatment everywhere.
 use rune::{El, Icon, TextStyle};
-use rune_kit::{ButtonVariant, Kit};
+use rune_kit::{ButtonSkin, ButtonVariant, Kit};
 
 pub struct Button(pub(super) rune_kit::Button, ButtonVariant, bool);
 
 impl Button {
+    pub(crate) const RADIUS: f32 = 8.0;
+
     pub fn new(label: impl Into<String>) -> Self {
         Self(
             rune_kit::Button::new(label).control_size(rune_kit::ControlSize::Large),
@@ -42,6 +44,7 @@ impl Button {
 
     pub fn build(self, k: &Kit) -> El {
         use ButtonVariant as V;
+        let Self(button, variant, disabled) = self;
         let mut skin = k.clone();
         skin.ty.ui = TextStyle {
             weight: 450.0,
@@ -51,38 +54,58 @@ impl Button {
             weight: 550.0,
             ..k.ty.small_medium
         };
-        skin.elevation.button_neutral.clear();
-        skin.elevation.button_contrast.clear();
-        skin.c.bg_button_neutral = match self.1 {
+        skin.c.bg_button_neutral = match variant {
             V::Danger => k.alpha(k.c.danger.fg, 0.10),
             V::Warning => k.alpha(k.c.warning.fg, 0.10),
             _ => super::tonal_fill(k),
         };
-        let border = match self.1 {
+        let mut surface = ButtonSkin::for_variant(&skin, variant);
+        let raised = matches!(variant, V::Neutral | V::Outline | V::Contrast);
+        surface.shadows = if raised && !k.dark && !disabled {
+            vec![rune::Shadow {
+                y: 1.,
+                blur: 2.,
+                color: k.dark_a(0.08),
+                ..Default::default()
+            }]
+        } else {
+            Vec::new()
+        };
+        let border = match variant {
             V::Danger => k.alpha(k.c.danger.fg, 0.22),
             V::Warning => k.alpha(k.c.warning.fg, 0.22),
-            V::Outline => k.c.border_base,
+            V::Neutral if k.dark => k.alpha(k.c.text_base, 0.06),
+            V::Outline => {
+                surface.ring = None;
+                k.c.border_base
+            }
+            V::Contrast => {
+                surface.sheen = None;
+                if disabled {
+                    surface = surface
+                        .fill(k.c.layer_03)
+                        .ink(k.c.text_muted)
+                        .icon(k.c.icon_muted)
+                        .disabled_opacity(1.);
+                }
+                rune::Color::TRANSPARENT
+            }
             _ => rune::Color::TRANSPARENT,
         };
-        let inner = if self.1 == V::Contrast && self.2 {
-            let (fill, ink) = (k.c.layer_03, k.c.text_muted);
-            self.0
-                .skin_with(move |s| s.fill(fill).ink(ink).disabled_opacity(1.))
-        } else {
-            self.0
-        };
-        let element = inner
+        let element = button
+            .skin(surface)
             .build(&skin)
             .h(32.0)
             .px(12.0)
-            .radius(8.0)
+            .radius(Self::RADIUS)
             .border(1.0, border)
+            .shadow_outside()
             .focus_ring(1.5, 1.0, k.c.border_focus)
             .self_start();
-        match self.1 {
-            V::Contrast => element.gradient(rune::Color::TRANSPARENT, rune::Color::TRANSPARENT),
-            V::Outline if !self.2 => element.hover_border(k.c.border_hover),
-            _ => element,
+        if variant == V::Outline && !disabled {
+            element.hover_border(k.c.border_hover)
+        } else {
+            element
         }
     }
 }
