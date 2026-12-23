@@ -9,6 +9,7 @@ use std::{
 };
 
 type Rect = rune::Live<[f32; 4]>;
+pub(super) type FrameSlot = Rc<RefCell<Option<Rc<ScrollFrame>>>>;
 
 // Only the mounted virtual window of each scrolling pane is retained.
 pub(crate) struct ScrollFrame {
@@ -19,13 +20,14 @@ pub(crate) struct ScrollFrame {
 
 impl ScrollFrame {
     pub(super) fn new(owner: FeedSession, pos: ScrollPos) -> Option<Rc<Self>> {
-        matches!(
+        let scrolling = matches!(
             pos.source,
             rune::ScrollSource::Direct
                 | rune::ScrollSource::Momentum
                 | rune::ScrollSource::EdgeReturn
-        )
-        .then(|| {
+        );
+        // Text can reflow above a stationary reader, too.
+        (scrolling || pos.offset[1] < pos.max[1] - 1.).then(|| {
             Rc::new(Self {
                 owner,
                 viewport: Rect::new([0.; 4]),
@@ -307,7 +309,7 @@ impl Live {
     }
 
     pub(crate) fn park_thread_reading(&mut self) {
-        let frame = self.scroll_frames[0].get_mut();
+        let mut frame = self.scroll_frames[0].borrow_mut();
         if let Some(FeedSession::Vm(link)) = frame.as_ref().map(|f| &f.owner)
             && let Some(place) = self.remote.reading_place_mut(&link.thread)
         {

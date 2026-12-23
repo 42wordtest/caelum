@@ -894,8 +894,9 @@ pure-black dark workspace with a white light workspace and monochrome controls.
 Saved theme choices take precedence. The former **Black backgrounds** setting
 migrates to Vercel. Switching to Vercel also selects its default accent.
 Under **Fonts**, enter a UI or code font and choose **Apply**. Clear either
-field and apply to restore its bundled default: Inter for the interface and
-conversations, OpenMono for code, diffs, the terminal and short technical labels.
+field and apply to restore its default: Inter for the interface and
+conversations, system monospace for code, diffs, the terminal and short technical
+labels. Bundled OpenMono supplies missing glyphs.
 
 Settings has keyboard-navigable pages for Appearance, Providers, Remote machines,
 Worktrees, Notifications and About, with compact,

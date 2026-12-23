@@ -1,6 +1,7 @@
 # Native system-font layout
 
-Caelum uses `system-ui` and `ui-monospace` after the bundled fonts. With Rune
+Caelum uses `Inter, system-ui` for prose and `ui-monospace, 'OpenMono Nerd'`
+for code, preferring the platform’s monospace face. With Rune
 `43cf6115`, explicitly naming `System Font, '.SF NS'` before `system-ui` on
 macOS changed line advances at 2×. The fallback regression now compares missing
 named fonts with the native generic slots. The measurements below describe

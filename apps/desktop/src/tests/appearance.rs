@@ -262,8 +262,8 @@ fn default_submit_is_monochrome_and_contrast_moves_tokens_in_both_modes() {
     }
     for (density, body, line) in [
         (TranscriptDensity::Compact, 13.0, 19.0),
-        (TranscriptDensity::Comfortable, 15.0, 24.0),
-        (TranscriptDensity::Relaxed, 16.0, 28.0),
+        (TranscriptDensity::Comfortable, 14.0, 22.0),
+        (TranscriptDensity::Relaxed, 16.0, 25.0),
     ] {
         let kit = crate::theme::with_density(crate::theme::kit(true), density);
         assert_eq!(kit.ty.body.size, body);
@@ -600,7 +600,7 @@ fn ui_and_code_fonts_apply_live_and_fall_back_when_missing() {
         (families.0.to_owned(), families.1.to_owned())
     };
     assert!(defaults.0.contains("system-ui"));
-    assert!(defaults.1.contains("ui-monospace"));
+    assert_eq!(defaults.1, "ui-monospace, 'OpenMono Nerd'");
 
     reveal(&mut rt, "ui-font-field");
     fill(&mut rt, "ui-font-field", "Definitely Missing UI Font");
@@ -615,8 +615,10 @@ fn ui_and_code_fonts_apply_live_and_fall_back_when_missing() {
     let applied = rt.font_families();
     assert!(applied.0.starts_with("Definitely Missing UI Font"));
     assert!(applied.0.contains("system-ui"));
-    assert!(applied.1.starts_with("Definitely Missing Code Font"));
-    assert!(applied.1.contains("ui-monospace"));
+    assert_eq!(
+        applied.1,
+        format!("Definitely Missing Code Font, {}", defaults.1)
+    );
     assert!(element(&rt, "settings-page").visible[3] > 100.0);
 
     click(&mut rt, "density-compact");
