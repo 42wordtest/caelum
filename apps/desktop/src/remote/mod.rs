@@ -296,68 +296,80 @@ fn connection(s: &Workspace, k: &Kit) -> El {
         row()
             .w_full()
             .flex_wrap()
+            .justify_between()
             .gap(8.0)
             .center_y()
             .child(
-                rune::text("Boat")
-                    .font(crate::theme::section_title())
-                    .color(k.c.text_base),
+                row()
+                    .center_y()
+                    .flex_wrap()
+                    .gap(8.0)
+                    .child(
+                        rune::text("Boat")
+                            .font(crate::theme::section_title())
+                            .color(k.c.text_base),
+                    )
+                    .children(
+                        remote
+                            .inventory
+                            .as_ref()
+                            .filter(|_| !failed)
+                            .map(|inventory| {
+                                let label = inventory.account_label.as_ref().map_or_else(
+                                    || "Connected".to_owned(),
+                                    |name| format!("Connected as {name}"),
+                                );
+                                status(&label, k.c.success.icon, k)
+                                    .max_w(240.)
+                                    .key("boat-connected")
+                            }),
+                    ),
             )
-            .children(
-                remote
-                    .inventory
-                    .as_ref()
-                    .filter(|_| !failed)
-                    .map(|inventory| {
-                        let label = inventory.account_label.as_ref().map_or_else(
-                            || "Connected".to_owned(),
-                            |name| format!("Connected as {name}"),
-                        );
-                        status(&label, k.c.success.icon, k)
-                            .max_w(240.)
-                            .key("boat-connected")
-                    }),
-            )
-            .child(rune::el().grow(1.0))
             .child(
-                crate::quiet_button(&ui::REFRESH, "Refresh Boat machines")
-                    .disabled(busy)
-                    .on_press(|s: &mut Workspace| {
-                        let l = live_mut(s);
-                        l.app.list_machines();
-                        l.schedule();
-                    })
-                    .build(k)
-                    .key("refresh-boat-machines"),
-            )
-            .children(connected.then(|| {
-                ui::Button::new(if editing { "Cancel" } else { "Change…" })
-                    .variant(rune_kit::ButtonVariant::GhostMuted)
-                    .disabled(busy)
-                    .on_press(|s: &mut Workspace| {
-                        let remote = &mut live_mut(s).remote;
-                        remote.changing_boat = !remote.changing_boat;
-                        remote.key = TextEdit::default();
-                    })
-                    .build(k)
-                    .key("change-boat")
-            }))
-            .children(connected.then(|| {
-                ui::Button::new("Disconnect")
-                    .variant(rune_kit::ButtonVariant::GhostMuted)
-                    .disabled(busy)
-                    .on_press(|s: &mut Workspace| {
-                        let l = live_mut(s);
-                        l.remote.changing_boat = false;
-                        l.remote.key = TextEdit::default();
-                        l.app.disconnect_boat();
-                        l.schedule();
-                    })
-                    .build(k)
-            }))
-            .children(
-                (!l.panels.has_route(crate::panels::Screen::VmSetup))
-                    .then(|| create_button(k).key("settings-create-vm")),
+                row()
+                    .center_y()
+                    .flex_wrap()
+                    .gap(6.0)
+                    .child(
+                        crate::quiet_button(&ui::REFRESH, "Refresh Boat machines")
+                            .disabled(busy)
+                            .on_press(|s: &mut Workspace| {
+                                let l = live_mut(s);
+                                l.app.list_machines();
+                                l.schedule();
+                            })
+                            .build(k)
+                            .key("refresh-boat-machines"),
+                    )
+                    .children(connected.then(|| {
+                        ui::Button::new(if editing { "Cancel" } else { "Change…" })
+                            .variant(rune_kit::ButtonVariant::GhostMuted)
+                            .disabled(busy)
+                            .on_press(|s: &mut Workspace| {
+                                let remote = &mut live_mut(s).remote;
+                                remote.changing_boat = !remote.changing_boat;
+                                remote.key = TextEdit::default();
+                            })
+                            .build(k)
+                            .key("change-boat")
+                    }))
+                    .children(connected.then(|| {
+                        ui::Button::new("Disconnect")
+                            .variant(rune_kit::ButtonVariant::GhostMuted)
+                            .disabled(busy)
+                            .on_press(|s: &mut Workspace| {
+                                let l = live_mut(s);
+                                l.remote.changing_boat = false;
+                                l.remote.key = TextEdit::default();
+                                l.app.disconnect_boat();
+                                l.schedule();
+                            })
+                            .build(k)
+                    }))
+                    .children(
+                        (!l.panels.has_route(crate::panels::Screen::VmSetup))
+                            .then(|| create_button(k).key("settings-create-vm")),
+                    ),
             ),
     );
     if (!connected || editing) && !l.remote.browser_sign_in {

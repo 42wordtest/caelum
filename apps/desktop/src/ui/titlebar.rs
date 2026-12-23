@@ -1,7 +1,13 @@
 use crate::{Workspace, context, live, panels, peaceful_toggle, quiet_button, split, ui};
 use caelum_core::application::FeedSession;
-use rune::{Color, Cx, El, row};
-use rune_kit::{Kit, glyphs, shell};
+use rune::{Color, Cx, El, Icon, row};
+use rune_kit::{Kit, shell};
+
+static FORWARD: Icon = Icon {
+    name: "forward",
+    view: 16.0,
+    body: r#"<path d="m6 3 5 5-5 5" fill="none" stroke="currentColor" stroke-width="1.3" stroke-linecap="round" stroke-linejoin="round"/>"#,
+};
 
 pub(crate) fn view(
     s: &Workspace,
@@ -45,7 +51,7 @@ pub(crate) fn view(
                     .opacity(if can_back { 1.0 } else { 0.35 }),
             )
             .child(
-                quiet_button(&glyphs::CARET_RIGHT, "Forward")
+                quiet_button(&FORWARD, "Forward")
                     .disabled(!can_forward)
                     .on_press(panels::history_forward)
                     .build(k)
