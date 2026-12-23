@@ -174,7 +174,7 @@ impl CodexPermissions {
         match self {
             Self::Ask => "Ask before running",
             Self::AutoWorkspace => "Auto-approve workspace",
-            Self::FullAccess => "Full VM access",
+            Self::FullAccess => "Full access",
         }
     }
 
