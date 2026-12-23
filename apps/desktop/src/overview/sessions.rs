@@ -19,8 +19,8 @@ use crate::{
 };
 
 const HEADER_HEIGHT: f32 = 36.0;
-const CONTROL_HEIGHT: f32 = 22.0;
-const ROW_PADDING_Y: f32 = 6.0;
+const CONTROL_HEIGHT: f32 = 24.0;
+const ROW_PADDING_Y: f32 = 5.0;
 const ROW_SPACING: f32 = 2.0;
 const EXCERPT_GAP: f32 = 3.0;
 
@@ -384,10 +384,9 @@ fn inline_control(label: &str, glyph: Option<&'static Icon>, tone: Color, k: &Ki
             .center_y()
             .gap(4.0)
             .h(CONTROL_HEIGHT)
-            .px(7.0)
-            .radius(6.0)
-            .fill(k.alpha(tone, 0.14))
-            .children(glyph.map(|g| icon(g, 11.0).color(tone).a11y_hidden()))
+            .px(8.0)
+            .radius(k.radius.md)
+            .children(glyph.map(|g| icon(g, 12.0).color(tone).a11y_hidden()))
             .child(text(label).font(k.ty.small_medium).color(tone)),
     )
     .role("button")
@@ -463,7 +462,7 @@ fn approval_actions(l: &Live, index: usize, prompt: ApprovalPrompt, k: &Kit) -> 
     row()
         .key("overview-approval-actions")
         .center_y()
-        .gap(5.0)
+        .radius(k.radius.md)
         .child(action_pill(
             "Allow once",
             help,
@@ -634,6 +633,7 @@ fn session_row(
         }
     };
 
+    let inline_action = inline_action.map(|action| action.fill(ui::tonal_fill(k)));
     let narrow = width < 560.;
     let metadata = ui::metadata(&meta, k)
         .truncate()
@@ -721,7 +721,7 @@ fn session_row(
         } else {
             Color::TRANSPARENT
         })
-        .child(l.feed.project_badge(app, id.project_group(app), k).mt(2.))
+        .child(l.feed.project_badge(app, id.project_group(app), k).mt(3.))
         .child(lines);
 
     let owner = id.clone();

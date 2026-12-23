@@ -68,7 +68,7 @@ fn routed_pages_and_details_use_theme_surfaces_rules_and_ink() {
             }
             let k = crate::theme::appearance(dark, family, "theme");
             let rule = if family == "vercel" {
-                k.alpha(k.c.text_base, 0.12)
+                k.c.border_weak
             } else {
                 k.c.border_base
             };
@@ -133,7 +133,7 @@ fn vercel_timeline_docks_on_the_shell_and_becomes_a_page_when_narrow() {
     for (size, page) in [((1280., 1000.), false), ((800., 620.), true)] {
         let rt = design_runtime("vercel-timeline", size);
         let k = crate::theme::appearance(true, "vercel", "theme");
-        let rule = k.alpha(k.c.text_base, 0.12);
+        let rule = k.c.border_weak;
         let route = element(&rt, "workspace-route");
         assert_eq!(
             route.fill,

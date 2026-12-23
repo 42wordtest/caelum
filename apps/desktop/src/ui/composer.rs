@@ -89,12 +89,19 @@ pub(crate) fn composer_dock(content: El, padding: f32, k: &Kit) -> El {
 }
 
 pub(crate) fn composer_surface(content: El, k: &Kit) -> El {
+    const INSET: f32 = 10.;
+    let content = if k.dark {
+        content.border(1., k.c.border_base)
+    } else {
+        content
+            .border(1., k.c.border_weak)
+            .shadow(2., 8., k.dark_a(0.07))
+    };
     content
         .w_full()
-        .padding(12.)
-        .radius(k.radius.lg + 5.)
+        .padding(INSET)
+        .radius(super::Button::RADIUS + INSET)
         .fill(k.c.layer_02)
-        .border(1., k.c.border_base)
         .hover_border(k.c.border_hover)
         .focus_within_ring(1., 0., k.c.border_focus)
         .focus_within_flat()
