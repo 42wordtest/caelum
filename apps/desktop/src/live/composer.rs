@@ -29,11 +29,7 @@ pub fn composer(s: &Workspace, k: &Kit, padding: f32, wide: bool, layers: &mut V
     let external = index.and_then(|i| external_bar(s, i, k));
     if let Some(index) = index {
         if let Some(prompt) = crate::questions::active(l, index) {
-            let questions = crate::questions::view(s, k, index, prompt, padding);
-            return match external {
-                Some(bar) => col().w_full().child(bar).child(questions),
-                None => questions,
-            };
+            return crate::questions::view(s, k, index, prompt, padding, external);
         }
         if l.commands.side_editors.contains_key(&index) {
             return crate::commands::side_view(s, k, index, padding);
@@ -172,15 +168,23 @@ fn session_context(
     let session = &live.app.sessions[index];
     let draft = &live.drafts[index];
     let queued = live.app.will_queue(index);
+    let can_submit = crate::remote::native::ready(live)
+        && !crate::composer::voice::busy(live)
+        && session.can_submit()
+        && (queued || session.can_send())
+        && (!draft.text.trim().is_empty() || !session.attachments.is_empty());
+    let send_now =
+        (queued && can_submit && session.interactive() && !session.stopping()).then(|| {
+            turn::SendNow {
+                index,
+                working: session.working(),
+            }
+        });
     let actions = turn::controls(
         k,
         "",
         Some(if queued { Submit::Queue } else { Submit::Send }),
-        crate::remote::native::ready(live)
-            && !crate::composer::voice::busy(live)
-            && session.can_submit()
-            && (queued || session.can_send())
-            && (!draft.text.trim().is_empty() || !session.attachments.is_empty()),
+        can_submit,
         (session.interactive() && (session.working() || session.stopping())).then(|| Stop {
             stopping: session.stopping(),
             finishing: false,
@@ -190,6 +194,7 @@ fn session_context(
                 "Stop generation"
             },
         }),
+        send_now,
     );
     let shells = crate::shells::view(s, k, index);
     let has_queue = !session.queue.is_empty() || !session.inbox.items.is_empty();

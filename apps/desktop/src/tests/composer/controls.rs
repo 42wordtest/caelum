@@ -15,13 +15,7 @@ fn the_execution_target_names_the_machine_and_leaves_room_for_the_model() {
             .collect();
         assert_eq!(labels, ["Local"]);
         assert!(target.help.unwrap().contains("caelum · work/session-4"));
-        for label in [
-            "OpenCode · Build",
-            "Local",
-            "Add projects",
-            "GPT-6.3 Astra Fast",
-            "Maximum",
-        ] {
+        for label in ["OpenCode · Build", "Local", "GPT-6.3 Astra Fast", "Maximum"] {
             assert!(
                 elements.iter().any(|e| !e.exiting
                     && e.text.as_deref() == Some(label)
@@ -80,13 +74,7 @@ fn narrow_composer_wraps_all_options_and_keeps_queue_and_stop_reachable() {
                 assert!(e.rect[1] + e.rect[3] <= size.1, "{name} below window");
             }
             assert!(element(&rt, "composer-editor").visible[3] >= 46.0);
-            if !working {
-                let projects = element(&rt, "composer-projects");
-                assert!(projects.visible[2] >= projects.rect[2] - 1.);
-                assert!(rt.elements().iter().any(|e| !e.exiting
-                    && !e.text_cut
-                    && e.text.as_deref() == Some("Add projects")));
-            }
+            assert!(rt.find("composer-projects").is_none());
             let composer = element(&rt, "message-composer").rect;
             let send = element(&rt, "send").rect;
             assert!(
@@ -672,4 +660,43 @@ fn composer_activity_is_visible_without_sidebar_and_settles_with_reduced_motion(
                 .any(|e| !e.exiting && e.key.as_deref() == Some("session-activity"))
         );
     }
+}
+
+#[test]
+fn composer_and_queue_send_now_interrupt_and_prioritize() {
+    let mut rt = design_runtime("composer-queued", (800.0, 620.0));
+    rt.update(|s, _| {
+        s.live.as_mut().unwrap().app.sessions[0].remote_id = Some("ses_queued".into());
+    });
+    assert!(
+        rt.find("send-now").is_some(),
+        "Send now appears while queueing with a non-empty draft"
+    );
+    fill(&mut rt, "live-draft-0", "");
+    assert!(
+        rt.find("send-now").is_none(),
+        "Send now hides when the draft is empty"
+    );
+    fill(&mut rt, "live-draft-0", "Urgent follow-up");
+    click(&mut rt, "send-now");
+    let l = rt.state.live.as_ref().unwrap();
+    assert!(l.drafts[0].text.is_empty());
+    assert_eq!(l.app.sessions[0].queue[0].text, "Urgent follow-up");
+    assert!(!l.app.sessions[0].queue_paused());
+    assert!(l.app.sessions[0].stopping());
+
+    let mut rt = design_runtime("composer-queued", (800.0, 620.0));
+    rt.update(|s, _| {
+        s.live.as_mut().unwrap().app.sessions[0].remote_id = Some("ses_queued".into());
+    });
+    click(&mut rt, "toggle-queued-messages");
+    click(&mut rt, "pause-queued-messages");
+    click(&mut rt, "send-now-queued-0-1");
+    let l = rt.state.live.as_ref().unwrap();
+    assert_eq!(
+        l.app.sessions[0].queue[0].text,
+        "Check attachments and multiline drafts."
+    );
+    assert!(!l.app.sessions[0].queue_paused());
+    assert!(l.app.sessions[0].stopping());
 }

@@ -209,13 +209,13 @@ pub(super) fn machines(s: &Workspace, owner: &Draft) -> Vec<Item> {
     items
 }
 
-pub(super) fn branches(s: &Workspace, owner: &Draft) -> Vec<Item> {
+pub(super) fn worktrees_and_branches(s: &Workspace, owner: &Draft) -> (Vec<Item>, Vec<Item>) {
     let l = live(s);
     if matches!(owner, Draft::Boat(..)) {
-        return vec![];
+        return (vec![], vec![]);
     }
     let Some(project) = owner.project(l) else {
-        return vec![];
+        return (vec![], vec![]);
     };
     let ssh = owner.checkout(l).and_then(|c| c.ssh_machine_id());
     let vm = owner.checkout(l).filter(|_| ssh.is_none());
@@ -230,18 +230,68 @@ pub(super) fn branches(s: &Workspace, owner: &Draft) -> Vec<Item> {
             project: project.into(),
             branch: String::new(),
         });
-    let mut items = Vec::new();
+    let creating = l
+        .app
+        .services
+        .busy(&caelum_core::application::Task::CreateWorktree {
+            project: root.into(),
+            branch: String::new(),
+            base: String::new(),
+            directory: String::new(),
+        });
+    let mut worktrees = Vec::new();
+    let mut branches = Vec::new();
+    let mut quick_create = None;
     if vm.is_none()
         && let Some(listing) = l.app.services.worktrees(root)
     {
+        if ssh.is_none() && !listing.default_base.is_empty() {
+            let base = listing.default_base.clone();
+            let suggested = caelum_core::worktrees::suggested_branch(listing);
+            let root_owned = root.to_owned();
+            let owned = owner.clone();
+            quick_create = Some(
+                Item::new(
+                    "checkout-quick-new",
+                    "New worktree",
+                    format!("{suggested} from {base}"),
+                    move |s, _| {
+                        let l = live_mut(s);
+                        let destination = match &owned {
+                            Draft::Home(_) => caelum_core::application::WorktreeDestination::Home(
+                                l.app.home.generation(),
+                            ),
+                            Draft::Session(i) if l.app.sessions[*i].composer_draft() => {
+                                caelum_core::application::WorktreeDestination::Draft(*i)
+                            }
+                            Draft::Session(i) if Some(*i) != l.app.selected => {
+                                caelum_core::application::WorktreeDestination::Background(provider)
+                            }
+                            Draft::Session(_) => {
+                                caelum_core::application::WorktreeDestination::Session(provider)
+                            }
+                            Draft::Boat(..) => return,
+                        };
+                        let task = caelum_core::application::Task::CreateWorktree {
+                            project: root_owned.clone(),
+                            branch: suggested.clone(),
+                            base: base.clone(),
+                            directory: l.app.preferences.worktree_directory.clone(),
+                        };
+                        l.app.create_worktree(task, destination);
+                    },
+                )
+                .compact(true)
+                .enabled(ready && !switching && !creating),
+            );
+        }
         let mut shown_branches = Vec::new();
         let mut checked_out_elsewhere = Vec::new();
         for tree in &listing.worktrees {
             let path = tree.project.path.clone();
             let current = tree.project.path == project;
-            let switchable = tree.available
-                && tree.prunable.is_none()
-                && l.app.projects.iter().any(|p| p.path == path);
+            let switchable =
+                tree.available && tree.prunable.is_none() && l.app.checkout_available(&path);
             if !switchable && !current {
                 if tree.available
                     && tree.prunable.is_none()
@@ -260,10 +310,19 @@ pub(super) fn branches(s: &Workspace, owner: &Draft) -> Vec<Item> {
                 shown_branches.push(branch);
             }
             let owned = owner.clone();
-            items.push(
+            let display = crate::checkouts::display_name(&l.app, tree);
+            let title = if display != crate::checkouts::name(tree) || tree.label.is_some() {
+                match branch {
+                    Some(b) if b != display => format!("{display} · {b}"),
+                    _ => display.to_owned(),
+                }
+            } else {
+                branch.unwrap_or("Detached HEAD").to_owned()
+            };
+            worktrees.push(
                 Item::new(
                     format!("branch-checkout-{path}"),
-                    branch.unwrap_or("Detached HEAD"),
+                    title,
                     path.clone(),
                     move |s, _| navigate(s, &owned, &path),
                 )
@@ -276,7 +335,7 @@ pub(super) fn branches(s: &Workspace, owner: &Draft) -> Vec<Item> {
                 continue;
             }
             if let Some((_, other_path)) = checked_out_elsewhere.iter().find(|(b, _)| *b == base) {
-                items.push(
+                branches.push(
                     Item::new(
                         format!("branch-external-{base}"),
                         base,
@@ -306,7 +365,7 @@ pub(super) fn branches(s: &Workspace, owner: &Draft) -> Vec<Item> {
                 }
             {
                 let owned = owner.clone();
-                items.push(
+                worktrees.push(
                     Item::new(
                         format!("branch-checkout-{path}"),
                         base,
@@ -325,7 +384,7 @@ pub(super) fn branches(s: &Workspace, owner: &Draft) -> Vec<Item> {
                 );
                 continue;
             }
-            items.push(
+            branches.push(
                 Item::new(
                     format!("branch-switch-{name}"),
                     base,
@@ -351,10 +410,12 @@ pub(super) fn branches(s: &Workspace, owner: &Draft) -> Vec<Item> {
             );
         }
     }
-    if items.is_empty()
-        || (ssh.is_some() && current_branch.is_some() && !items.iter().any(|i| i.selected))
+    if (worktrees.is_empty() && branches.is_empty())
+        || (ssh.is_some()
+            && current_branch.is_some()
+            && !worktrees.iter().chain(&branches).any(|i| i.selected))
     {
-        items.push(
+        worktrees.push(
             Item::new(
                 "branch-current",
                 current_branch.unwrap_or("No branch"),
@@ -375,16 +436,20 @@ pub(super) fn branches(s: &Workspace, owner: &Draft) -> Vec<Item> {
         } else if vm.is_some() {
             "Start in a worktree of the local source project"
         } else {
-            "Choose a base branch"
+            "Choose a base branch or name"
         },
         move |s, _| crate::worktree::open_from(s, root.clone(), provider, None),
     )
     .compact(vm.is_none())
     .enabled(enabled && !switching);
-    // Keep both actions in reach even in repositories with hundreds of branches.
-    if let Some(current) = items.iter().position(|item| item.selected) {
-        items[..=current].rotate_right(1);
+    // Keep creation actions in reach right below the current worktree.
+    if let Some(current) = worktrees.iter().position(|item| item.selected) {
+        worktrees[..=current].rotate_right(1);
     }
-    items.insert(usize::from(items[0].selected), create);
-    items
+    let insert_at = usize::from(worktrees.first().is_some_and(|i| i.selected));
+    worktrees.insert(insert_at, create);
+    if let Some(quick) = quick_create {
+        worktrees.insert(insert_at, quick);
+    }
+    (worktrees, branches)
 }

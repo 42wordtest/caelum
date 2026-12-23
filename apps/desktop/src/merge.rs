@@ -386,16 +386,25 @@ fn failure(
                             )
                             .grow(1.0),
                         )
-                        .child(
-                            ui::Button::new("Copy logs")
+                        .child({
+                            let key = format!("copy-check-logs-{i}");
+                            let feedback = key.clone();
+                            let copied = s.copy_feedback.is_active(&key, s.clock);
+                            ui::Button::new(if copied { "Copied" } else { "Copy logs" })
                                 .variant(ButtonVariant::GhostMuted)
-                                .on_press_tx(move |_: &mut Workspace, tx| {
-                                    tx.copy(copy_logs.clone())
+                                .on_press_tx(move |s: &mut Workspace, tx| {
+                                    crate::copy_feedback::text(
+                                        s,
+                                        tx,
+                                        feedback.clone(),
+                                        copy_logs.clone(),
+                                    );
                                 })
                                 .build(k)
+                                .key(key)
                                 .h(22.0)
-                                .px(6.0),
-                        ),
+                                .px(6.0)
+                        }),
                 )
                 .child(
                     col()
@@ -512,7 +521,7 @@ fn controls(
         }))
         .child(selector);
     row().flex_wrap().gap(8.0).center_y().child(split).child(
-        ui::Button::new(if busy { "Working…" } else { auto_label })
+        ui::Button::new(auto_label)
             .variant(ButtonVariant::GhostMuted)
             .disabled(busy)
             .on_press(move |s: &mut Workspace| live_mut(s).app.task(auto_merge.clone()))

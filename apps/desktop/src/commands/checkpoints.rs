@@ -232,11 +232,13 @@ pub(crate) fn view(s: &Workspace, k: &Kit) -> El {
                     .center_y()
                     .gap(8.0)
                     .px(8.0)
+                    .radius(6.0)
                     .fill(if active {
-                        k.c.hover
+                        k.c.pressed
                     } else {
                         rune::Color::TRANSPARENT
                     })
+                    .checked(active)
                     .child(
                         text(&cp.prompt_excerpt)
                             .font(k.ty.ui_medium)
@@ -392,7 +394,14 @@ fn render_diff(patch: &str, k: &Kit) -> El {
                     .px(10.0)
                     .py(6.0)
                     .fill(ui::tonal_fill(k))
-                    .child(text(path).font(k.ty.small_medium).color(k.c.text_base)),
+                    .child(
+                        text(path)
+                            .font(k.ty.small_medium)
+                            .color(k.c.text_base)
+                            .min_w(0.0)
+                            .truncate()
+                            .help_when_truncated(path),
+                    ),
             );
             continue;
         }
@@ -506,6 +515,11 @@ pub(crate) fn confirmation(s: &Workspace, k: &Kit) -> El {
         )
         .child(ui::divider(k))
         .child(paths(&restore.paths, k).max_h(210.0))
+        .children((!valid).then(|| {
+            ui::caption("Working tree changed — close and refresh to restore.", k)
+                .color(k.c.danger.fg)
+                .wrap()
+        }))
         .child(
             row()
                 .w_full()
@@ -519,34 +533,38 @@ pub(crate) fn confirmation(s: &Workspace, k: &Kit) -> El {
                         .key("cancel-checkpoint-restore"),
                 )
                 .child(
-                    Button::new("Restore files")
-                        .variant(ButtonVariant::Contrast)
-                        .disabled(!valid)
-                        .on_press(move |s: &mut Workspace| {
-                            let l = live_mut(s);
-                            let Some(browser) = &l.commands.checkpoints else {
-                                return;
-                            };
-                            if l.panels.modal() != Some(Screen::RestoreCheckpoint)
-                                || l.panels.route_id() != Some(confirm.route)
-                                || browser.restore.as_ref() != Some(&confirm)
-                                || browser
-                                    .restorable(l, &confirm.checkpoint)
-                                    .is_none_or(|d| d.working_tree != confirm.working_tree)
-                            {
-                                return;
-                            }
-                            let task = browser.restore_task(
-                                &confirm.checkpoint,
-                                Some(confirm.working_tree.clone()),
-                                Some(confirm.paths.clone()),
-                                confirm.edits.clone(),
-                            );
-                            l.panels.set_overlay(None);
-                            l.app.task(task);
-                        })
-                        .build(k)
-                        .key("confirm-checkpoint-restore"),
+                    Button::new(if browser.turn.is_some() {
+                        "Undo turn files"
+                    } else {
+                        "Restore files"
+                    })
+                    .variant(ButtonVariant::Contrast)
+                    .disabled(!valid)
+                    .on_press(move |s: &mut Workspace| {
+                        let l = live_mut(s);
+                        let Some(browser) = &l.commands.checkpoints else {
+                            return;
+                        };
+                        if l.panels.modal() != Some(Screen::RestoreCheckpoint)
+                            || l.panels.route_id() != Some(confirm.route)
+                            || browser.restore.as_ref() != Some(&confirm)
+                            || browser
+                                .restorable(l, &confirm.checkpoint)
+                                .is_none_or(|d| d.working_tree != confirm.working_tree)
+                        {
+                            return;
+                        }
+                        let task = browser.restore_task(
+                            &confirm.checkpoint,
+                            Some(confirm.working_tree.clone()),
+                            Some(confirm.paths.clone()),
+                            confirm.edits.clone(),
+                        );
+                        l.panels.set_overlay(None);
+                        l.app.task(task);
+                    })
+                    .build(k)
+                    .key("confirm-checkpoint-restore"),
                 ),
         )
 }

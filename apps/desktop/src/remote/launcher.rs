@@ -176,7 +176,6 @@ pub(crate) fn ssh_group<'a>(
     Some(
         col()
             .w_full()
-            .pl(24.0)
             .gap(2.0)
             .child(ui::caption("SSH machines", k).px(10.0).py(3.0))
             .child(rows),

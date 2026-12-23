@@ -518,6 +518,30 @@ impl Live {
         }
     }
 
+    pub fn send_now(&mut self, index: usize, tx: &mut Tx) {
+        use crate::composer::chrome::Draft;
+        if crate::composer::voice::busy(self)
+            || !crate::remote::native::ready(self)
+            || index >= self.drafts.len()
+        {
+            return;
+        }
+        let split = self.secondary_session() == Some(index) && self.app.selected != Some(index);
+        let prefix = if split { "split" } else { "live" };
+        let key = format!("{prefix}-transcript-{index}");
+        let trace = self.latency.begin("send");
+        self.latency.track(trace, Some(index), false);
+        self.schedule();
+        let text = self.drafts[index].text.clone();
+        if self.app.send_now(index, text) {
+            crate::composer::voice::sent(self, Draft::Session(index));
+            self.drafts[index].clear();
+            self.drafts[index].focused = true;
+            self.commands.previous_drafts[index].clear();
+            tx.scroll_to_bottom(key);
+        }
+    }
+
     pub(crate) fn refresh_installed_providers(&mut self) {
         if self.runtime.is_some() {
             self.app

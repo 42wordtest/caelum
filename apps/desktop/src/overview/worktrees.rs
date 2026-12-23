@@ -65,6 +65,7 @@ pub(crate) fn matching<'a>(
                 && ui::picker::matches_terms(
                     &terms,
                     &[
+                        checkouts::display_name(app, t),
                         checkouts::name(t),
                         &t.path,
                         checkouts::worktree_branch(app, t),

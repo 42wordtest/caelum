@@ -125,8 +125,10 @@ pub(crate) fn view(s: &Workspace, k: &Kit) -> El {
         return discovery(s, k);
     }
     let mut actions = row().w_full().gap(8.0).center_y();
+    let mut has_actions = false;
     let (title, detail, busy) = match phase {
         Phase::Downloading { release, progress } => {
+            has_actions = true;
             actions = actions.child(
                 Button::new("Cancel")
                     .variant(ButtonVariant::GhostMuted)
@@ -165,6 +167,7 @@ pub(crate) fn view(s: &Workspace, k: &Kit) -> El {
             true,
         ),
         Phase::Ready(prepared) => {
+            has_actions = true;
             actions = actions
                 .child(
                     Button::new("Install update")
@@ -198,6 +201,7 @@ pub(crate) fn view(s: &Workspace, k: &Kit) -> El {
             true,
         ),
         Phase::Installed(installed) => {
+            has_actions = true;
             actions = actions.child(
                 Button::new("Restart Caelum")
                     .variant(ButtonVariant::Contrast)
@@ -220,6 +224,7 @@ pub(crate) fn view(s: &Workspace, k: &Kit) -> El {
             true,
         ),
         Phase::Failed { message, retry } => {
+            has_actions = true;
             actions = actions.child(
                 Button::new("Try again")
                     .variant(ButtonVariant::Neutral)
@@ -294,7 +299,10 @@ pub(crate) fn view(s: &Workspace, k: &Kit) -> El {
                 .build(k),
         );
     }
-    panel.child(actions).key("about-updates")
+    if has_actions {
+        panel = panel.child(actions);
+    }
+    panel.key("about-updates")
 }
 
 fn discovery(s: &Workspace, k: &Kit) -> El {
@@ -335,7 +343,10 @@ fn discovery(s: &Workspace, k: &Kit) -> El {
     };
     let marker = if !busy && error.is_some() {
         rune::icon(&rune_kit::glyphs::CIRCLE_X, 16.0).color(k.c.danger.fg)
-    } else if !busy && update.is_some_and(|u| u.status == UpdateStatus::UpToDate) {
+    } else if !busy
+        && (update.is_some_and(|u| u.status == UpdateStatus::UpToDate)
+            || matches!(services.updater.phase, Phase::Updated(_)))
+    {
         rune::icon(&rune_kit::glyphs::CHECK, 16.0).color(k.c.success.fg)
     } else {
         rune::icon(&ui::REFRESH, 16.0).color(k.c.icon_muted)

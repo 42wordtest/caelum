@@ -65,6 +65,12 @@ pub(crate) fn shown(l: &Live) -> bool {
         .is_some_and(|p| matches!(p.mode, Mode::Clone(_)))
 }
 
+pub(crate) fn opening(l: &Live) -> bool {
+    l.panels
+        .palette()
+        .is_some_and(|p| matches!(&p.mode, Mode::Clone(form) if form.opening()))
+}
+
 pub(crate) fn open(s: &mut Workspace) {
     crate::context::close(s);
     live_mut(s)
@@ -105,11 +111,9 @@ fn source_changed(s: &mut Workspace, tx: &mut Tx) {
     }
     f.changed();
     let Some(repo) = Repository::parse(&state.query.text) else {
-        f.due = None;
         f.destination.clear();
-        if !state.query.text.is_empty() {
-            f.error = Some("Enter a credential-free HTTPS or SSH URL, or owner/repo.".into());
-        }
+        f.due = (!state.query.text.trim().is_empty())
+            .then(|| Instant::now() + Duration::from_millis(450));
         return;
     };
     f.destination
@@ -155,6 +159,13 @@ pub(crate) fn poll(l: &mut Live, tx: &mut Tx) -> bool {
         f.due = None;
         let input = f.destination.text.clone();
         let Some(repo) = Repository::parse(&l.panels.palette().unwrap().query.text) else {
+            let text = l.panels.palette().unwrap().query.text.trim().to_owned();
+            if !text.is_empty() {
+                let f = form(l).unwrap();
+                f.submit = false;
+                f.error = Some("Enter a credential-free HTTPS or SSH URL, or owner/repo.".into());
+                return true;
+            }
             return false;
         };
         let projects = l
@@ -237,58 +248,68 @@ pub(super) fn view(state: &State, f: &Form, k: &Kit) -> El {
     };
     col()
         .w_full()
-        .gap(10.)
-        .child(ui::caption("Repository", k))
+        .gap(12.)
         .child(
-            ui::field(
-                &state.query,
-                "Repository URL",
-                "HTTPS, SSH or owner/repo",
-                k,
-            )
-            .edit_menu_changed(
-                "clone-source",
-                |s| Some(&mut live_mut(s).panels.palette_mut()?.query),
-                source_changed,
-            )
-            .read_only(opening)
-            .autofocus()
-            .on_input_key(key),
-        )
-        .child(ui::caption("Destination", k))
-        .child(
-            row()
+            col()
                 .w_full()
-                .center_y()
-                .gap(8.)
+                .gap(4.)
+                .child(ui::caption("Repository", k))
                 .child(
                     ui::field(
-                        &f.destination,
-                        "Clone destination",
-                        "~/Projects/repository",
+                        &state.query,
+                        "Repository URL",
+                        "HTTPS, SSH or owner/repo",
                         k,
                     )
-                    .grow(1.)
-                    .min_w(0.)
                     .edit_menu_changed(
-                        "clone-destination",
-                        |s| Some(&mut form(live_mut(s))?.destination),
-                        |s, _| {
-                            if let Some(f) = form(live_mut(s)) {
-                                f.changed();
-                            }
-                        },
+                        "clone-source",
+                        |s| Some(&mut live_mut(s).panels.palette_mut()?.query),
+                        source_changed,
                     )
                     .read_only(opening)
+                    .autofocus()
                     .on_input_key(key),
-                )
+                ),
+        )
+        .child(
+            col()
+                .w_full()
+                .gap(4.)
+                .child(ui::caption("Destination", k))
                 .child(
-                    ui::Button::new("Browse…")
-                        .variant(ButtonVariant::Neutral)
-                        .disabled(opening)
-                        .on_press_tx(browse_destination)
-                        .build(k)
-                        .key("clone-browse"),
+                    row()
+                        .w_full()
+                        .center_y()
+                        .gap(8.)
+                        .child(
+                            ui::field(
+                                &f.destination,
+                                "Clone destination",
+                                "~/Projects/repository",
+                                k,
+                            )
+                            .grow(1.)
+                            .min_w(0.)
+                            .edit_menu_changed(
+                                "clone-destination",
+                                |s| Some(&mut form(live_mut(s))?.destination),
+                                |s, _| {
+                                    if let Some(f) = form(live_mut(s)) {
+                                        f.changed();
+                                    }
+                                },
+                            )
+                            .read_only(opening)
+                            .on_input_key(key),
+                        )
+                        .child(
+                            ui::Button::new("Browse…")
+                                .variant(ButtonVariant::Neutral)
+                                .disabled(opening)
+                                .on_press_tx(browse_destination)
+                                .build(k)
+                                .key("clone-browse"),
+                        ),
                 ),
         )
         .children(

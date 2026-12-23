@@ -337,7 +337,7 @@ fn model_diagnostics_stay_in_the_provider_record_without_hiding_real_output() {
 }
 
 #[test]
-fn opencode_execute_shows_code_in_live_and_restored_run_rows() {
+fn opencode_execute_shows_code_in_live_and_restored_code_rows() {
     let mut c = Conversation::default();
     let short = "return search('caelum')";
     c.apply(
@@ -346,11 +346,13 @@ fn opencode_execute_shows_code_in_live_and_restored_run_rows() {
         &json!({"id":"run","name":"execute","input":{"code":short}}),
     );
     let entry = &c.entries[0];
+    assert_eq!(presentation::tool_action("execute", None), "Running code");
     assert_eq!(
         presentation::running_step(entry, ""),
         format!("Running {short}")
     );
     let tool = presentation::Tool::from_entry(entry, 0);
+    assert_eq!(tool.name, "Code");
     assert_eq!(tool.summary, short);
     assert!(tool.input.is_empty());
 
@@ -360,6 +362,7 @@ fn opencode_execute_shows_code_in_live_and_restored_run_rows() {
         {"type":"tool","id":"run","name":"execute","state":{"status":"completed","input":{"code":script}}}
     ]})], false);
     let tool = presentation::Tool::from_entry(&restored.entries[0], 0);
+    assert_eq!(tool.name, "Code");
     assert_eq!(tool.summary, "const result = search('caelum'); …");
     assert_eq!(tool.command.as_deref(), Some(script));
     assert!(tool.input.is_empty());

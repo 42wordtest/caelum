@@ -327,14 +327,16 @@ fn opencode_usage_body(mut body: El, value: &serde_json::Value, k: &Kit) -> El {
         if let Some(percent) = allowance["percent"].as_f64() {
             reported = true;
             let remaining = (100.0 - percent).max(0.0);
-            let reset = allowance["resetsAt"].as_u64().map(|reset| {
-                format!(
-                    "Resets in {}",
-                    caelum_core::application::presentation::duration(
-                        reset.saturating_sub(caelum_core::application::presentation::now())
+            let now = caelum_core::application::presentation::now();
+            let reset = allowance["resetsAt"]
+                .as_u64()
+                .filter(|&reset| reset > now)
+                .map(|reset| {
+                    format!(
+                        "Resets in {}",
+                        caelum_core::application::presentation::duration(reset - now)
                     )
-                )
-            });
+                });
             allowances = allowances.child(usage_bucket(
                 title,
                 percent,
@@ -378,7 +380,10 @@ fn opencode_usage_body(mut body: El, value: &serde_json::Value, k: &Kit) -> El {
         }
         body = body.child(ui::divider(k)).child(budget_section);
     }
-    if let Some(url) = value["workspace"]["usageURL"].as_str() {
+    if let Some(url) = value["workspace"]["usageURL"]
+        .as_str()
+        .filter(|s| !s.is_empty())
+    {
         let url = url.to_owned();
         body = body.child(
             Button::new("Open usage dashboard")

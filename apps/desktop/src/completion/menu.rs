@@ -298,7 +298,9 @@ fn completion_row(item: &Choice, selected: bool, k: &Kit) -> El {
                     text(name)
                         .font(k.ty.ui_medium)
                         .color(k.c.text_base)
-                        .truncate(),
+                        .min_w(0.0)
+                        .truncate()
+                        .shrink(),
                 )
                 .children(
                     (!parent.is_empty())

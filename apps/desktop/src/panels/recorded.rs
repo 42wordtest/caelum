@@ -348,7 +348,7 @@ impl Edits {
             }))
     }
 
-    fn navigator(&self, s: &Workspace, k: &Kit) -> El {
+    fn navigator(&self, s: &Workspace, k: &Kit, compact: bool) -> El {
         let id = live(s).panels.route_id();
         let mut files = col()
             .w_full()
@@ -382,15 +382,22 @@ impl Edits {
                     }),
             );
         }
-        col()
-            .w(232.)
-            .h_full()
-            .min_h(0.)
-            .child(super::scroll(files).scroll_bar(k).key("recorded-files"))
+        let list = super::scroll(files).scroll_bar(k).key("recorded-files");
+        if compact {
+            let height = (self.diff.files().len() as f32 * 30.0).clamp(30.0, 126.0);
+            col().w_full().h(height).min_h(0.).child(list)
+        } else {
+            col().w(232.).h_full().min_h(0.).child(list)
+        }
     }
 
     pub(super) fn view(&self, s: &Workspace, k: &Kit) -> El {
-        let mut body = row().w_full().grow(1.).min_h(0.).gap(12.);
+        let compact = live(s).window_width.get() < 860.;
+        let mut body = if compact {
+            col().w_full().grow(1.).min_h(0.).gap(10.)
+        } else {
+            row().w_full().grow(1.).min_h(0.).gap(12.)
+        };
         if self.file.is_none() {
             // Reveal after the first viewport report. Otherwise a short diff
             // that fits entirely on screen resets the navigator to file zero.
@@ -411,7 +418,7 @@ impl Edits {
                     }
                 });
             if self.diff.files().len() > 1 {
-                body = body.child(self.navigator(s, k));
+                body = body.child(self.navigator(s, k, compact));
             }
         }
         let mut diff = DiffView::new(|s| &current(s).expect("recorded edits").diff, diff_mut);
@@ -421,36 +428,38 @@ impl Edits {
                 row().children(current(s).map(|edits| edits.attach_button(s, i, &kit)))
             });
         }
-        let diff = diff
+        let diff_el = diff
             .key("recorded-diff")
             .labels(|label| matches!(label, DiffLabel::List).then(|| "Recorded changes".into()))
             // Have Rune redraw the navigator when scrolling across file boundaries.
             .on_visible_file(|_, _| {})
             .scroll_bar(true)
-            .build(s, k)
-            .w(0.)
-            .grow(1.)
-            .min_w(0.)
-            .focusable(true)
-            .on_key(|s: &mut Workspace, ev, tx| {
-                // Let a multi-diff capture exhaust its own files first.
-                if code_view::key(diff_mut(s), ev, tx) {
-                    return true;
-                }
-                if let Key::Text(key) = &ev.key
-                    && !ev.mods.cmd
-                    && !ev.mods.ctrl
-                    && !ev.mods.alt
-                    && let Some(file) = current(s).and_then(|edits| edits.file)
-                {
-                    return match key.as_str() {
-                        "[" => step(s, file.previous, tx),
-                        "]" => step(s, file.next, tx),
-                        _ => false,
-                    };
-                }
-                false
-            });
+            .build(s, k);
+        let diff = if compact {
+            diff_el.w_full().min_h(0.).grow(1.)
+        } else {
+            diff_el.w(0.).grow(1.).min_w(0.)
+        }
+        .focusable(true)
+        .on_key(|s: &mut Workspace, ev, tx| {
+            // Let a multi-diff capture exhaust its own files first.
+            if code_view::key(diff_mut(s), ev, tx) {
+                return true;
+            }
+            if let Key::Text(key) = &ev.key
+                && !ev.mods.cmd
+                && !ev.mods.ctrl
+                && !ev.mods.alt
+                && let Some(file) = current(s).and_then(|edits| edits.file)
+            {
+                return match key.as_str() {
+                    "[" => step(s, file.previous, tx),
+                    "]" => step(s, file.next, tx),
+                    _ => false,
+                };
+            }
+            false
+        });
         col()
             .w_full()
             .h_full()

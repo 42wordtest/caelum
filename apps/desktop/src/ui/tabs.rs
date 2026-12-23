@@ -245,11 +245,7 @@ impl State {
     }
 
     fn key(&self, index: usize) -> String {
-        let id = self
-            .groups
-            .collapsed_id(index)
-            .unwrap_or_else(|| self.open[index].id());
-        format!("t-{id}")
+        format!("t-{}", self.open[index].id())
     }
 
     pub(crate) fn poll_preview(&mut self) -> bool {
@@ -471,7 +467,7 @@ fn labels<'a>(
     let font = layout::font(k);
     let tabs = &l.tabs;
     tabs.groups
-        .slots(tabs.open.len())
+        .slots(&l.app, &tabs.open)
         .into_iter()
         .map(|slot| {
             let tab = &tabs.open[slot.index];
@@ -479,15 +475,11 @@ fn labels<'a>(
             let active = selected == Some(slot.index);
             let (title, _) = identity(&l.app, tab);
             let text = group
-                .filter(|_| slot.header || (titled != Some(slot.index) && !slot.expanded))
+                .filter(|_| titled != Some(slot.index) && !slot.scoped)
                 .map(|path| crate::checkouts::project_name(&l.app, path))
                 .filter(|name| !name.is_empty())
                 .unwrap_or(title);
-            let status = if slot.header {
-                (!slot.expanded).then(|| groups::summary(l, slot)).flatten()
-            } else {
-                status(&l.app, tab, active)
-            };
+            let status = status(&l.app, tab, active);
             Label {
                 slot,
                 tab,
@@ -508,34 +500,10 @@ fn item<'a>(
     label: Label<'a>,
     width: f32,
     shift: f32,
+    divider: bool,
 ) -> TabItem<'a, Workspace> {
     let l = live(s);
-    if label.slot.header {
-        let path = label.group.expect("project group");
-        let count = label.slot.len;
-        let expanded = label.slot.expanded;
-        let title = if expanded { "" } else { label.text };
-        return TabItem::new(format!("project-{path}"), title)
-            .avatar(
-                l.feed
-                    .project_badge(&l.app, Some(path), k)
-                    .size(16., 16.)
-                    .offset(if expanded { 3. } else { 0. }, 0.),
-            )
-            .closable(false)
-            .status(label.status)
-            .decorate(move |mut slot, _| {
-                if expanded {
-                    slot = groups::surface(slot, label.slot, k).help(label.text);
-                }
-                crate::context::project_tab(slot, path, format!("t-project-{path}"))
-                    .w(width)
-                    .offset(shift, 0.)
-                    .expanded(expanded)
-                    .label(format!("{} · {count} tabs", label.text))
-            });
-    }
-    let text = if label.slot.expanded {
+    let text = if label.slot.scoped {
         std::borrow::Cow::Borrowed("")
     } else {
         layout::shorten(&label, width, k)
@@ -547,7 +515,7 @@ fn item<'a>(
     if label.active && label.text != label.title {
         item = item.help(label.title);
     }
-    if label.slot.expanded {
+    if label.slot.scoped {
         item = item.avatar(rune::el());
     } else {
         item = item.avatar(l.feed.project_badge(&l.app, label.group, k).size(16., 16.));
@@ -564,13 +532,11 @@ fn item<'a>(
         if let Some(path) = label.group {
             slot = crate::context::project_tab(slot, path, format!("t-{}", label.tab.id()));
         }
-        if label.slot.expanded {
-            slot = groups::surface(slot, label.slot, k).label(label.title);
+        if label.slot.scoped {
+            slot = slot.hover_group().label(label.title);
             // Rune reserves a leading avatar even when empty. Let the label use
             // that space and keep the native close/status target at the end.
             if !editing {
-                let pin_badge = (label.slot.pinned && label.slot.first())
-                    .then(|| l.feed.project_badge(&l.app, label.group, k).size(16., 16.));
                 slot = slot.child(
                     row()
                         .pin(
@@ -580,8 +546,6 @@ fn item<'a>(
                             Some(0.),
                         )
                         .center_y()
-                        .gap(6.)
-                        .children(pin_badge)
                         .child(
                             rune::text(label.title)
                                 .key("group-title")
@@ -591,11 +555,21 @@ fn item<'a>(
                                 } else {
                                     k.c.text_muted
                                 })
+                                .group_color(k.c.text_base)
                                 .truncate()
                                 .min_w(0.)
                                 .shrink()
                                 .a11y_hidden(),
                         ),
+                );
+            }
+            if divider {
+                slot = slot.child(
+                    rune::el()
+                        .pin(None, Some(7.), Some(-(layout::GAP * 0.5)), Some(7.))
+                        .w(1.)
+                        .fill(k.c.border_weak)
+                        .a11y_hidden(),
                 );
             }
         } else if label.text != label.title {
@@ -637,31 +611,29 @@ pub(crate) fn strip(s: &Workspace, k: &Kit, viewport: Option<f32>) -> El {
 fn threads(s: &Workspace, k: &Kit, viewport: Option<f32>) -> El {
     let l = live(s);
     let selected = l.app.selected_tab().and_then(|feed| l.tabs.position(&feed));
-    let active = selected.map(|i| {
-        l.tabs
-            .groups
-            .collapsed_id(i)
-            .unwrap_or_else(|| l.tabs.open[i].id())
-    });
+    let active = selected.map(|i| l.tabs.open[i].id());
     let sizing = l.tabs.held.unwrap_or(layout::PointerLayout {
         title: selected,
         viewport,
     });
     let labels = labels(l, selected, sizing.title, k);
     let slots: Vec<_> = labels.iter().map(|label| label.slot).collect();
-    let expanded = slots.iter().any(|slot| slot.expanded);
-    let group_kit = (expanded || k.c.bg_deep.a < 1.0).then(|| groups::strip_kit(k, expanded));
+    let scoped = slots.iter().any(|slot| slot.scoped);
+    let group_kit = (k.c.bg_deep.a < 1.0).then(|| groups::strip_kit(k));
     let selected = selected.and_then(|i| slots.iter().position(|slot| slot.represents(i)));
     let titled = sizing
         .title
         .and_then(|i| slots.iter().position(|slot| slot.represents(i)));
     let layout = layout::measure(&l.tabs, &labels, titled, sizing.viewport);
+    let count = labels.len();
     let items: Vec<_> = labels
         .into_iter()
         .enumerate()
         .map(|(i, label)| {
             let shift = layout.drag.map_or(0., |drag| drag.shift(i));
-            item(s, k, label, layout.widths[i], shift)
+            let divider =
+                label.slot.scoped && !label.active && i + 1 < count && selected != Some(i + 1);
+            item(s, k, label, layout.widths[i], shift, divider)
         })
         .collect();
     let trailing = if layout.crowded {
@@ -733,7 +705,7 @@ fn threads(s: &Workspace, k: &Kit, viewport: Option<f32>) -> El {
         })
         .on_select(move |s: &mut Workspace, id: &str, tx: &mut Tx| {
             select(s, id);
-            if !expanded && !id.starts_with("project-") && tx.press_point().is_some() {
+            if !scoped && !id.starts_with("project-") && tx.press_point().is_some() {
                 let tabs = &mut live_mut(s).tabs;
                 tabs.preview = Preview::Hidden;
                 tabs.held = Some(sizing);

@@ -7,7 +7,7 @@ use crate::{
 };
 use caelum_core::{
     application::{
-        Scope, Task,
+        Provider, Scope, Task,
         handoff::{Item, Snapshot},
     },
     git::GitClient,
@@ -16,10 +16,16 @@ use rune::{El, ScrollSpec, TextEdit, Tx, col, row, text, text_input};
 use rune_kit::{ButtonVariant, Checkbox, Kit, ScrollBar};
 use std::sync::mpsc::{self, Receiver, TryRecvError};
 
+#[derive(Clone, PartialEq, Eq)]
+enum Target {
+    Project(Scope),
+    General(Provider),
+}
+
 pub(super) struct Form {
     source: Snapshot,
     title: String,
-    destination: Option<Scope>,
+    destination: Option<Target>,
     expanded: [bool; 4],
     waiting_session: Option<usize>,
     waiting_git: bool,
@@ -36,12 +42,24 @@ fn form(s: &mut Workspace) -> Option<&mut Form> {
     }
 }
 
+fn default_project_scope(
+    app: &caelum_core::application::Workspace,
+    project: &str,
+    preferred: Provider,
+) -> Option<Scope> {
+    let scopes = app.composer_scopes(project);
+    scopes
+        .iter()
+        .find(|scope| scope.provider == preferred)
+        .or(scopes.first())
+        .cloned()
+}
+
 pub(crate) fn open(s: &mut Workspace, index: usize) {
     let l = live_mut(s);
     let session = &l.app.sessions[index];
-    let Some(mut source) = Snapshot::capture(session).filter(|_| !session.unbound) else {
-        l.app.sessions[index].error =
-            Some("Start a project session before creating a handoff.".into());
+    let Some(mut source) = Snapshot::capture(session) else {
+        l.app.sessions[index].error = Some("Start a session before creating a handoff.".into());
         return;
     };
     let title = session.display_title().to_owned();
@@ -50,34 +68,75 @@ pub(crate) fn open(s: &mut Workspace, index: usize) {
     if waiting_session.is_some() && !session.loading() {
         l.app.refresh_session(index);
     }
-    let project = source.owner.scope.project.clone();
-    let scopes = l.app.composer_scopes(&project);
-    let destination = scopes
-        .iter()
-        .find(|scope| **scope == source.owner.scope)
-        .or(scopes.first())
-        .cloned();
-    let waiting_git = !source.capture_changes(&l.app);
-    if waiting_git {
-        l.app.task(Task::Git {
-            project: project.clone(),
-        });
-    }
-    let commits = l
-        .waker()
-        .filter(|_| caelum_core::remote::native::checkout_id(&project).is_none())
-        .map(|wake| {
-            let (send, receive) = mpsc::channel();
-            std::thread::spawn(move || {
-                let commits = GitClient::new()
-                    .recent_commits(&project)
-                    .unwrap_or_default();
-                if send.send(commits).is_ok() {
-                    wake();
-                }
+    let (destination, waiting_git, commits) = if source.unbound {
+        let preferred = source.owner.scope.provider;
+        let project = l
+            .app
+            .active_project
+            .as_deref()
+            .filter(|p| l.app.checkout_available(p))
+            .map(str::to_owned)
+            .or_else(|| {
+                l.app
+                    .projects
+                    .iter()
+                    .find(|p| {
+                        l.app.group_path(&p.path) == p.path && l.app.checkout_available(&p.path)
+                    })
+                    .or_else(|| {
+                        l.app
+                            .projects
+                            .iter()
+                            .find(|p| l.app.checkout_available(&p.path))
+                    })
+                    .map(|p| p.path.clone())
             });
-            receive
-        });
+        let destination = project
+            .as_deref()
+            .and_then(|p| default_project_scope(&l.app, p, preferred))
+            .map(Target::Project)
+            .or_else(|| {
+                let providers = l.app.selectable_providers(None);
+                providers
+                    .iter()
+                    .copied()
+                    .find(|p| *p == preferred)
+                    .or_else(|| providers.first().copied())
+                    .map(Target::General)
+            });
+        (destination, false, None)
+    } else {
+        let project = source.owner.scope.project.clone();
+        let scopes = l.app.composer_scopes(&project);
+        let destination = scopes
+            .iter()
+            .find(|scope| **scope == source.owner.scope)
+            .or(scopes.first())
+            .cloned()
+            .map(Target::Project);
+        let waiting_git = !source.capture_changes(&l.app);
+        if waiting_git {
+            l.app.task(Task::Git {
+                project: project.clone(),
+            });
+        }
+        let commits = l
+            .waker()
+            .filter(|_| caelum_core::remote::native::checkout_id(&project).is_none())
+            .map(|wake| {
+                let (send, receive) = mpsc::channel();
+                std::thread::spawn(move || {
+                    let commits = GitClient::new()
+                        .recent_commits(&project)
+                        .unwrap_or_default();
+                    if send.send(commits).is_ok() {
+                        wake();
+                    }
+                });
+                receive
+            });
+        (destination, waiting_git, commits)
+    };
     l.panels.overlay = Some(Overlay::Handoff(Box::new(Form {
         source,
         title,
@@ -205,6 +264,9 @@ impl Form {
             stick_bottom: false,
         });
         for (group, items) in self.groups() {
+            if self.source.unbound && matches!(group, Group::Changes | Group::Commits) {
+                continue;
+            }
             let id = group as usize;
             let expanded = self.expanded[id];
             let count = items.iter().filter(|i| i.selected).count();
@@ -284,6 +346,11 @@ impl Form {
     pub(super) fn view(&self, s: &Workspace, k: &Kit) -> El {
         let app = &live(s).app;
         let project = &self.source.owner.scope.project;
+        let source_label = if self.source.unbound {
+            "Chat"
+        } else {
+            project.as_str()
+        };
         let mut body = col()
             .w_full()
             .h_full()
@@ -303,11 +370,11 @@ impl Form {
                             .truncate(),
                     )
                     .child(
-                        ui::caption(project, k)
+                        ui::caption(source_label, k)
                             .truncate()
                             .min_w(0.)
                             .shrink()
-                            .help(project),
+                            .help(source_label),
                     ),
             )
             .child(ui::divider(k));
@@ -379,18 +446,98 @@ impl Form {
                     .build(k),
             );
         }
-        let mut providers = ui::segmented_track().label("Destination provider");
-        for scope in app.composer_scopes(project) {
-            let name = scope.provider.name();
-            providers = providers.child(
-                ui::segment(name, Some(&scope) == self.destination.as_ref(), k)
-                    .key(format!("handoff-provider-{name}"))
+        let destination_row = self.source.unbound.then(|| {
+            let preferred = match &self.destination {
+                Some(Target::Project(scope)) => scope.provider,
+                Some(Target::General(provider)) => *provider,
+                None => self.source.owner.scope.provider,
+            };
+            let current_project = match &self.destination {
+                Some(Target::Project(scope)) => Some(scope.project.as_str()),
+                _ => None,
+            };
+            let mut targets = ui::segmented_track()
+                .label("Destination project")
+                .flex_wrap();
+            for p in &app.projects {
+                if !app.checkout_available(&p.path) {
+                    continue;
+                }
+                let path = p.path.clone();
+                let label = crate::checkouts::checkout_label(app, &path);
+                let selected = current_project == Some(path.as_str());
+                targets = targets.child(
+                    ui::segment(&label, selected, k)
+                        .key(format!("handoff-project-{path}"))
+                        .on_press(move |s: &mut Workspace| {
+                            let scope = default_project_scope(&live(s).app, &path, preferred);
+                            if let Some(f) = form(s) {
+                                f.destination = scope.map(Target::Project);
+                                f.error = None;
+                            }
+                        }),
+                );
+            }
+            targets = targets.child(
+                ui::segment("Chats", current_project.is_none(), k)
+                    .key("handoff-project-general")
                     .on_press(move |s: &mut Workspace| {
+                        let providers = live(s).app.selectable_providers(None);
+                        let provider = providers
+                            .iter()
+                            .copied()
+                            .find(|p| *p == preferred)
+                            .or_else(|| providers.first().copied());
                         if let Some(f) = form(s) {
-                            f.destination = Some(scope.clone());
+                            f.destination = provider.map(Target::General);
+                            f.error = None;
                         }
                     }),
             );
+            row()
+                .w_full()
+                .center_y()
+                .gap(12.)
+                .child(ui::caption("Destination", k))
+                .child(targets)
+        });
+        let mut providers = ui::segmented_track().label("Destination provider");
+        let target_project = if self.source.unbound {
+            match &self.destination {
+                Some(Target::Project(scope)) => Some(scope.project.as_str()),
+                _ => None,
+            }
+        } else {
+            Some(project.as_str())
+        };
+        if let Some(dest_project) = target_project {
+            for scope in app.composer_scopes(dest_project) {
+                let name = scope.provider.name();
+                let selected = matches!(&self.destination, Some(Target::Project(current)) if current == &scope);
+                providers = providers.child(
+                    ui::segment(name, selected, k)
+                        .key(format!("handoff-provider-{name}"))
+                        .on_press(move |s: &mut Workspace| {
+                            if let Some(f) = form(s) {
+                                f.destination = Some(Target::Project(scope.clone()));
+                            }
+                        }),
+                );
+            }
+        } else {
+            for provider in app.selectable_providers(None) {
+                let name = provider.name();
+                let selected = matches!(self.destination, Some(Target::General(current)) if current == provider);
+                providers = providers.child(
+                    ui::segment(name, selected, k)
+                        .key(format!("handoff-provider-{name}"))
+                        .on_press(move |s: &mut Workspace| {
+                            if let Some(f) = form(s) {
+                                f.destination = Some(Target::General(provider));
+                            }
+                        }),
+                );
+            }
         }
         let button = if let Some(editor) = &self.review {
             Button::new("Start session")
@@ -430,6 +577,7 @@ impl Form {
                 .map(|e| ui::caption(e, k).color(k.c.danger.fg).role("alert")),
         )
         .child(ui::divider(k))
+        .children(destination_row)
         .child(
             row()
                 .w_full()
@@ -473,10 +621,16 @@ fn start(s: &mut Workspace) {
     let (Some(editor), Some(destination)) = (&f.review, &f.destination) else {
         return;
     };
-    if l.app
-        .start_handoff(&f.source.owner, destination.clone(), &editor.text)
-        .is_none()
-    {
+    let started = match destination {
+        Target::Project(scope) => l
+            .app
+            .start_handoff(&f.source.owner, scope.clone(), &editor.text),
+        Target::General(provider) => {
+            l.app
+                .start_general_handoff(&f.source.owner, *provider, &editor.text)
+        }
+    };
+    if started.is_none() {
         f.error = Some("Session or provider no longer available".into());
         return;
     }
@@ -485,6 +639,7 @@ fn start(s: &mut Workspace) {
     l.panels.screen = Screen::Conversation;
     l.split.active = crate::split::ActivePane::Primary;
     l.sync_editors();
+    l.sync_tabs();
     l.focus();
     l.schedule();
 }

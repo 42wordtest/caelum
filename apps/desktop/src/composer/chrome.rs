@@ -281,27 +281,22 @@ impl Item {
     }
 }
 
-fn target_button(kind: Kind, glyph: impl Into<Option<&'static Icon>>, value: &str, k: &Kit) -> El {
-    let glyph = glyph.into();
+fn target_button(kind: Kind, glyph: &'static Icon, value: &str, k: &Kit) -> El {
     let control = row()
         .min_w(0.)
         .max_w(158.)
         .shrink()
         .h(28.)
-        .px(if glyph.is_some() { 8. } else { 5. })
+        .px(8.)
         .gap(5.)
         .center_y()
         .radius(6.)
         .fill(rune::Color::TRANSPARENT)
-        .children(glyph.map(|glyph| icon(glyph, 14.).color(k.c.icon_muted).a11y_hidden()))
+        .child(icon(glyph, 14.).color(k.c.icon_muted).a11y_hidden())
         .child(
             text(value)
                 .font(k.ty.small_medium)
-                .color(if glyph.is_some() {
-                    k.c.text_muted
-                } else {
-                    k.c.text_base
-                })
+                .color(k.c.text_muted)
                 .min_w(0.)
                 .shrink()
                 .truncate_middle(),
@@ -366,31 +361,23 @@ fn target_chip(l: &Live, draft: &Draft, k: &Kit) -> Option<El> {
         })
     };
     let projects = || {
-        if count > 0 {
-            target_button(
-                Kind::Projects,
-                &ui::FOLDER,
-                &format!("{} +{count}", project()),
-                k,
-            )
-            .help("Manage session projects and saved groups")
-        } else {
-            let launching = draft.launching(l);
-            target_button(
-                Kind::Projects,
-                launching.then_some(&crate::PLUS),
-                "Add projects",
-                k,
-            )
-            .min_w(if launching { 109. } else { 84. })
-            .label("Add projects")
-            .help("Add projects or choose a saved group")
-        }
+        target_button(
+            Kind::Projects,
+            &ui::FOLDER,
+            &format!("{} +{count}", project()),
+            k,
+        )
+        .help("Manage session projects and saved groups")
     };
     if draft.launching(l) {
         let branch = draft.project(l).map(|_| {
             let name = targets::branch(l, draft).unwrap_or("Branch");
-            target_button(Kind::Branch, &ui::BRANCH, name, k)
+            target_button(Kind::Branch, &ui::BRANCH, name, k).expanded(
+                l.composer
+                    .menu
+                    .as_ref()
+                    .is_some_and(|m| m.kind == Kind::Branch),
+            )
         });
         return Some(
             row()
@@ -398,10 +385,16 @@ fn target_chip(l: &Live, draft: &Draft, k: &Kit) -> Option<El> {
                 .min_w(0.)
                 .gap(4.)
                 .center_y()
-                .children(
-                    (count == 0).then(|| target_button(Kind::Project, &ui::FOLDER, project(), k)),
-                )
-                .children((count > 0 || projects::supported(l, draft)).then(projects))
+                .child(if count > 0 {
+                    projects()
+                } else {
+                    target_button(Kind::Project, &ui::FOLDER, project(), k).expanded(
+                        l.composer
+                            .menu
+                            .as_ref()
+                            .is_some_and(|m| m.kind == Kind::Project),
+                    )
+                })
                 .child(target)
                 .children(branch),
         );
@@ -426,19 +419,16 @@ fn target_chip(l: &Live, draft: &Draft, k: &Kit) -> Option<El> {
     let target = target
         .a11y_value(&context)
         .help(format!("{context}\nChoose a machine, branch or worktree"));
-    let working = matches!(draft,Draft::Session(i) if l.app.sessions[*i].working());
-    Some(
-        if count > 0 || (!working && projects::supported(l, draft)) {
-            row()
-                .min_w(if count == 0 { 151. } else { 0. })
-                .shrink()
-                .center_y()
-                .child(target)
-                .child(projects())
-        } else {
-            target
-        },
-    )
+    Some(if count > 0 {
+        row()
+            .min_w(0.)
+            .shrink()
+            .center_y()
+            .child(projects())
+            .child(target)
+    } else {
+        target
+    })
 }
 
 pub(crate) fn toolbar(s: &Workspace, k: &Kit, actions: El, status: Option<El>) -> El {

@@ -20,7 +20,8 @@ fn session_projects_can_open_a_folder_choose_access_and_save_a_group() {
         }];
         app.home_select_project(primary.clone());
     });
-    click(&mut rt, "composer-projects");
+    click(&mut rt, "composer-add");
+    click(&mut rt, "composer-add-projects");
     click(&mut rt, "open-project-folder");
     rt.resolve_file_dialog(Some(member.clone().into())).unwrap();
     advance(&mut rt, 0.3);

@@ -119,7 +119,8 @@ pub(super) fn view(k: &Kit, l: &Live, height: f32) -> El {
         let action = entry.action;
         let row = menu_row(&entry.title, &entry.key, entry.enabled, k);
         list = list.child(if entry.enabled {
-            row.focus_highlight(k.c.hover)
+            row.focus_ring(1.0, -1.0, k.c.border_focus)
+                .focus_highlight(k.c.hover)
                 .on_press(move |s: &mut Workspace, tx: &mut rune::Tx| activate(s, tx, &action))
         } else {
             row

@@ -373,6 +373,27 @@ impl Workspace {
                 let root = self.group_path(project).to_owned();
                 self.project_roots
                     .insert(worktree.project.path.clone(), root.clone());
+                if let Some(listing) = self
+                    .services
+                    .checkouts
+                    .get_mut(&root)
+                    .and_then(|c| c.worktrees.as_mut())
+                {
+                    if let Some(existing) = listing
+                        .worktrees
+                        .iter_mut()
+                        .find(|t| t.project.path == worktree.project.path)
+                    {
+                        *existing = worktree.clone();
+                    } else {
+                        listing.worktrees.push(worktree.clone());
+                    }
+                    if let Some(branch) = &worktree.branch {
+                        if !listing.branches.contains(branch) {
+                            listing.branches.push(branch.clone());
+                        }
+                    }
+                }
                 self.refresh_project_config(&worktree.project.path);
                 self.handle_created_worktree_setup(&root, &worktree.project.path);
                 if !self.complete_ci_fix_worktree(request, worktree) {

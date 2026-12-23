@@ -26,7 +26,7 @@ pub(crate) fn tool_diagnostic(text: &str) -> bool {
 /// for disclosure and copying. Bound the preview even for one very long word.
 pub(super) fn heading(name: &str, mut summary: String) -> (String, Option<String>) {
     let cutoff = summary.char_indices().nth(180).map(|(i, _)| i);
-    if name != "Run" || (cutoff.is_none() && !summary.contains(['\n', '\r'])) {
+    if !matches!(name, "Run" | "Code") || (cutoff.is_none() && !summary.contains(['\n', '\r'])) {
         if let Some(end) = cutoff {
             summary.truncate(end);
         }
@@ -105,9 +105,10 @@ pub fn tool_action(name: &str, detail: Option<&str>) -> String {
         "edit" | "filechange" | "apply_patch" | "patch" => ("Editing", "Editing files"),
         "write" => ("Writing", "Writing a file"),
         "grep" | "glob" | "search" | "websearch" => ("Searching", "Searching"),
-        "bash" | "shell" | "exec_command" | "commandexecution" | "execute" | "background shell" => {
+        "bash" | "shell" | "exec_command" | "commandexecution" | "background shell" => {
             ("Running", "Running a command")
         }
+        "execute" => ("Running", "Running code"),
         _ => return format!("Using {}", super::excerpt(name)),
     };
     detail.map_or_else(|| fallback.into(), |detail| format!("{verb} {detail}"))
@@ -122,7 +123,8 @@ pub fn running_step(entry: &super::Entry, root: &str) -> String {
     let input = (entry.input.len() <= 8192)
         .then(|| serde_json::from_str::<Value>(&entry.input).ok())
         .flatten();
-    if super::tool_label(entry) == "Run" {
+    let label = super::tool_label(entry);
+    if matches!(label, "Run" | "Code") {
         let command = match input.as_ref() {
             Some(Value::String(s)) => Some(s.as_str()),
             Some(v) => invocation(&entry.name, v),
@@ -133,7 +135,7 @@ pub fn running_step(entry: &super::Entry, root: &str) -> String {
             let command = super::hide_shell_ids(
                 &command[..command.floor_char_boundary(command.len().min(1024))],
             );
-            return tool_action(&entry.name, Some(&heading("Run", command).0));
+            return tool_action(&entry.name, Some(&heading(label, command).0));
         }
     }
     let detail = input.and_then(|v| tool_detail(&entry.name, &v, Some(root)));
