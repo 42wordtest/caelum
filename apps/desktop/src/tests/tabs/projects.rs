@@ -256,7 +256,7 @@ fn label(rt: &Runtime<Workspace>, index: usize) -> ElementInfo {
 }
 
 #[test]
-fn seven_threads_fit_beside_the_sidebar_on_a_laptop() {
+fn project_tabs_fit_beside_the_sidebar_with_chats_hidden() {
     let mut rt = design_runtime("thread-tabs", (1512., 950.));
     assert_eq!(element(&rt, "sidebar-pane").rect[2], 312.);
     let row = element(&rt, "live-session-0");
@@ -264,13 +264,12 @@ fn seven_threads_fit_beside_the_sidebar_on_a_laptop() {
     assert!(rt.elements().iter().any(|e| {
         e.path.starts_with(&row.path) && e.text.as_deref() == Some(title) && !e.text_cut
     }));
+    assert!(tab(&rt, 8).is_none() && tab(&rt, 9).is_none());
     for (i, expected) in [
         (0, title),
         (4, "website"),
-        (8, "Workshop…"),
         (3, "rune"),
         (7, "singularity"),
-        (9, "Weekly…"),
         (6, "glance"),
     ] {
         let slot = tab(&rt, i).unwrap();
@@ -287,14 +286,14 @@ fn seven_threads_fit_beside_the_sidebar_on_a_laptop() {
             .unwrap()
             .contains("Ship the refreshed landing page")
     );
-    let before = tab(&rt, 8).unwrap().rect;
+    let before = tab(&rt, 3).unwrap().rect;
     rt.update(|s, _| {
         let sessions = &mut live_mut(s).app.sessions;
         sessions[4].conversation.set_working(false);
         sessions[7].unread = true;
     });
     advance(&mut rt, 0.4);
-    assert_eq!(tab(&rt, 8).unwrap().rect, before);
+    assert_eq!(tab(&rt, 3).unwrap().rect, before);
     assert!(!label(&rt, 7).text_cut);
     click(&mut rt, "thread-switcher-trigger");
     assert_eq!(
@@ -438,7 +437,7 @@ fn a_partly_visible_tab_reveals_after_the_pointer_leaves() {
             rt.settle_all();
             rt.frame(1.0 / 60.0);
         }
-        let before = tab(&rt, 8).unwrap().rect;
+        let before = tab(&rt, 3).unwrap().rect;
         let plus = element(&rt, "thread-tabs-new").rect;
         let (x, y) = (before[0] + 32., before[1] + before[3] / 2.);
         rt.pointer_move(x, y);
@@ -446,14 +445,14 @@ fn a_partly_visible_tab_reveals_after_the_pointer_leaves() {
             rt.pointer_down(x, y);
             rt.pointer_up(x, y);
             advance(&mut rt, 0.55);
-            assert_eq!(live(&rt.state).app.selected, Some(8));
+            assert_eq!(live(&rt.state).app.selected, Some(3));
             assert_eq!(live(&rt.state).app.open_tabs.len(), 7);
-            assert_eq!(tab(&rt, 8).unwrap().rect, before);
+            assert_eq!(tab(&rt, 3).unwrap().rect, before);
             assert_eq!(element(&rt, "thread-tabs-new").rect, plus);
         }
         rt.pointer_move(540., 200.);
         advance(&mut rt, 0.5);
-        let active = tab(&rt, 8).unwrap();
+        let active = tab(&rt, 3).unwrap();
         assert!(active.visible[2] >= active.rect[2] - 1.);
     }
 }
@@ -571,6 +570,8 @@ fn tab_preview_shows_the_saved_outcome_and_next_step_without_opening_the_thread(
 #[test]
 fn keyboard_input_dismisses_the_preview_until_the_pointer_moves_to_another_tab() {
     let mut rt = design_runtime("thread-tabs", (1512., 950.));
+    rt.update(|s, _| crate::live::select_session(s, 9));
+    advance(&mut rt, 0.4);
     let (x, y) = rt.find("t-local-4").unwrap();
     rt.pointer_move(x, y);
     advance(&mut rt, 0.6);
@@ -585,7 +586,7 @@ fn keyboard_input_dismisses_the_preview_until_the_pointer_moves_to_another_tab()
     key(&mut rt, Key::Text("u".into()), Mods::default());
     advance(&mut rt, 0.6);
     assert!(rt.find("thread-preview").is_none());
-    assert_eq!(live(&rt.state).app.selected, Some(0));
+    assert_eq!(live(&rt.state).app.selected, Some(9));
 }
 
 #[test]
@@ -648,7 +649,7 @@ fn keyboard_switcher_restores_focus_and_exposes_grouped_titles() {
 }
 
 #[test]
-fn numbered_shortcuts_and_previous_thread_follow_the_visible_tab_order() {
+fn numbered_shortcuts_and_previous_thread_follow_the_open_tab_order() {
     let mut rt = design_runtime("thread-tabs", (1512., 950.));
     let cmd = Mods {
         cmd: true,
@@ -661,6 +662,8 @@ fn numbered_shortcuts_and_previous_thread_follow_the_visible_tab_order() {
     click(&mut rt, "live-draft-0");
     key(&mut rt, Key::Command('3'), cmd);
     assert_eq!(live(&rt.state).app.selected, Some(8));
+    advance(&mut rt, 0.3);
+    close_tab(&mut rt, 8);
     key(&mut rt, Key::Command('1'), cmd);
     advance(&mut rt, 0.3);
     click(&mut rt, "thread-switcher-trigger");
@@ -684,7 +687,6 @@ fn numbered_shortcuts_and_previous_thread_follow_the_visible_tab_order() {
         key(&mut rt, Key::Tab, ctrl);
         assert_eq!(live(&rt.state).app.selected, Some(expected));
     }
-    close_tab(&mut rt, 8);
     key(&mut rt, Key::Tab, ctrl);
     assert_eq!(live(&rt.state).app.selected, Some(0));
     key(&mut rt, Key::Command('3'), cmd);
