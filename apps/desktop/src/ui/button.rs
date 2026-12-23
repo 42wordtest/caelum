@@ -58,8 +58,6 @@ impl Button {
             V::Warning => k.alpha(k.c.warning.fg, 0.10),
             _ => super::tonal_fill(k),
         };
-        skin.c.bg_contrast = k.c.bg_accent;
-        skin.c.text_contrast = k.c.submit_fg;
         let border = match self.1 {
             V::Danger => k.alpha(k.c.danger.fg, 0.22),
             V::Warning => k.alpha(k.c.warning.fg, 0.22),
@@ -81,10 +79,10 @@ impl Button {
             .border(1.0, border)
             .focus_ring(1.5, 1.0, k.c.border_focus)
             .self_start();
-        if self.1 == V::Contrast {
-            element.gradient(rune::Color::TRANSPARENT, rune::Color::TRANSPARENT)
-        } else {
-            element
+        match self.1 {
+            V::Contrast => element.gradient(rune::Color::TRANSPARENT, rune::Color::TRANSPARENT),
+            V::Outline if !self.2 => element.hover_border(k.c.border_hover),
+            _ => element,
         }
     }
 }

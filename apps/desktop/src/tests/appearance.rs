@@ -205,45 +205,60 @@ fn performance_monitor_docks_below_the_draft_and_copies_only_metrics() {
     }
 }
 
+fn contrast(fg: rune::Color, bg: rune::Color) -> f32 {
+    let foreground = rune_kit::over(fg, bg).luminance();
+    let background = bg.luminance();
+    (foreground.max(background) + 0.05) / (foreground.min(background) + 0.05)
+}
+
+#[test]
+fn focus_stands_out_from_hover_on_light_and_dark_surfaces() {
+    for dark in [false, true] {
+        for (family, _) in crate::theme::FAMILIES {
+            for accent in crate::theme::ACCENTS {
+                let k = crate::theme::appearance(dark, family, accent);
+                let high = crate::theme::with_contrast(k.clone(), 1);
+                let c = &k.c;
+                assert!(c.border_focus.a < 1.0);
+                for bg in [c.bg_base, c.bg_deep, c.layer_01, c.layer_02, c.layer_03] {
+                    let focus = contrast(c.border_focus, bg);
+                    assert!(
+                        focus >= 3.0 && focus > contrast(c.border_hover, bg),
+                        "{family} {accent} on {}: focus contrast {focus}",
+                        bg.hex()
+                    );
+                    assert!(contrast(high.c.border_focus, bg) > focus);
+                }
+            }
+        }
+    }
+}
+
 #[test]
 fn default_submit_is_monochrome_and_contrast_moves_tokens_in_both_modes() {
-    let luminance = |color: rune::Color| {
-        let linear = |value: f32| {
-            if value <= 0.04045 {
-                value / 12.92
-            } else {
-                ((value + 0.055) / 1.055).powf(2.4)
-            }
-        };
-        0.2126 * linear(color.r) + 0.7152 * linear(color.g) + 0.0722 * linear(color.b)
-    };
     for dark in [false, true] {
+        for family in ["vercel", "caelum", "translucent"] {
+            let c = crate::theme::appearance(dark, family, "theme").c;
+            assert_eq!(c.bg_icon_button_contrast, c.bg_accent);
+            assert_eq!(c.bg_contrast, c.bg_accent);
+            if dark {
+                assert!(c.bg_accent.luminance() < c.text_base.luminance());
+            } else {
+                assert_eq!(c.bg_accent, c.text_base);
+            }
+            assert!(contrast(c.submit_fg, c.bg_accent) >= 4.5);
+        }
         let default = crate::theme::kit(dark);
-        assert_eq!(default.c.bg_icon_button_contrast, default.c.text_base);
-        assert_eq!(default.c.bg_contrast, default.c.text_base);
-        let foreground = luminance(default.c.submit_fg);
-        let background = luminance(default.c.bg_icon_button_contrast);
-        assert!(
-            (foreground.max(background) + 0.05) / (foreground.min(background) + 0.05) >= 4.5,
-            "{dark}: unreadable monochrome submit"
-        );
         let high = crate::theme::with_contrast(default.clone(), 1);
         let soft = crate::theme::with_contrast(default.clone(), -1);
-        let separation = |kit: &rune_kit::Kit| {
-            let background = luminance(kit.c.bg_base);
-            let border = luminance(kit.c.border_base);
-            (background - border).abs()
-        };
-        assert!(separation(&high) > separation(&default));
-        assert!(separation(&soft) < separation(&default));
-        let ratio = |foreground: f32, background: f32| {
-            (foreground.max(background) + 0.05) / (foreground.min(background) + 0.05)
-        };
-        let background = luminance(default.c.bg_base);
-        assert!(
-            ratio(luminance(high.c.text_muted), background)
-                > ratio(luminance(default.c.text_muted), background)
-        );
+        let bg = default.c.bg_base;
+        for kit in [&soft, &default, &high] {
+            assert_eq!(kit.c.border_hover, kit.c.border_strong);
+            assert_eq!(kit.c.border_active, kit.c.border_focus);
+        }
+        assert!(contrast(high.c.border_base, bg) > contrast(default.c.border_base, bg));
+        assert!(contrast(soft.c.border_base, bg) < contrast(default.c.border_base, bg));
+        assert!(contrast(high.c.text_muted, bg) > contrast(default.c.text_muted, bg));
     }
     for (density, body, line) in [
         (TranscriptDensity::Compact, 13.0, 19.0),

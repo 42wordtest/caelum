@@ -41,8 +41,16 @@ pub fn tonal_fill(k: &Kit) -> rune::Color {
     k.alpha(k.c.text_base, if k.dark { 0.08 } else { 0.06 })
 }
 
+fn field_border(field: El, focused: bool, idle: rune::Color, k: &Kit) -> El {
+    if focused {
+        field.border(1., k.c.border_focus)
+    } else {
+        field.border(1., idle).hover_border(k.c.border_hover)
+    }
+}
+
 pub fn field(editor: &rune::TextEdit, label: &str, placeholder: &str, k: &Kit) -> El {
-    rune::text_input(editor, k.ty.ui)
+    let input = rune::text_input(editor, k.ty.ui)
         .single_line()
         .label(label)
         .placeholder(placeholder, k.c.text_muted)
@@ -53,15 +61,8 @@ pub fn field(editor: &rune::TextEdit, label: &str, placeholder: &str, k: &Kit) -
         .px(10.0)
         .py(6.0)
         .radius(7.0)
-        .fill(k.c.surface_base)
-        .border(
-            1.0,
-            if editor.focused {
-                k.c.border_focus
-            } else {
-                k.c.border_base
-            },
-        )
+        .fill(k.c.surface_base);
+    field_border(input, editor.focused, k.c.border_base, k)
 }
 
 pub fn card(k: &Kit) -> El {
