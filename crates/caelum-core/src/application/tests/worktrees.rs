@@ -1,6 +1,59 @@
 use super::*;
 
 #[test]
+fn directly_opened_managed_worktrees_join_the_primary_project_on_discovery() {
+    let repo = crate::worktrees::TestRepository::new();
+    let linked = repo
+        .client
+        .create(&repo.repo, "feature", "main", "")
+        .unwrap();
+    let sibling = repo.client.create(&repo.repo, "other", "main", "").unwrap();
+    let listing = repo.client.list(&linked.path, "").unwrap().unwrap();
+    let primary = &listing.project.path;
+    let path = &linked.project.path;
+
+    for (requester, restore) in [(path, false), (path, true), (primary, true)] {
+        let mut app = Workspace::default();
+        app.projects.push(listing.project.clone());
+        app.projects.push(linked.project.clone());
+        let session = app.new_background_session(scope(Provider::OpenCode, path));
+        if restore {
+            // Older discovery could make the first checkout its own root
+            // and assign other newly discovered worktrees to it.
+            let mut snapshot = app.snapshot();
+            snapshot.project_roots.insert(path.clone(), path.clone());
+            snapshot
+                .project_roots
+                .insert(sibling.project.path.clone(), path.clone());
+            snapshot.managed_worktrees.insert(linked.path.clone());
+            app = Workspace::default();
+            app.enable_store("unused-worktree-grouping.json".into());
+            let load = app.commands().pop().unwrap().0;
+            app.apply(Event::Completed(
+                load,
+                Ok(Reply::Snapshot(Some(Box::new(snapshot)))),
+            ));
+        }
+        app.refresh_checkout(requester);
+        let request = app
+            .commands()
+            .into_iter()
+            .find(|(_, cmd)| matches!(cmd, Command::Task(Task::Worktrees { .. })))
+            .unwrap()
+            .0;
+        app.apply(Event::Completed(
+            request,
+            Ok(Reply::Task(TaskReply::Worktrees(Some(listing.clone())))),
+        ));
+
+        assert_eq!(app.sessions[session].scope.project, *path);
+        assert_eq!(app.session_group(path), primary);
+        assert_eq!(app.managed_worktrees(primary).count(), 2);
+        assert_eq!(app.snapshot().project_roots[path], *primary);
+    }
+}
+
+#[test]
 fn managed_worktrees_exclude_external_checkouts_and_survive_storage_changes() {
     let mut app = Workspace::default();
     app.projects.push(ProjectInfo {
@@ -146,7 +199,7 @@ fn managed_worktrees_exclude_external_checkouts_and_survive_storage_changes() {
         create,
         Ok(Reply::Task(TaskReply::Worktree(third.clone()))),
     ));
-    let refresh = drain(&mut restored)
+    let external_refresh = drain(&mut restored)
         .into_iter()
         .find(|(_, c)| matches!(c, Command::Task(Task::Worktrees { .. })))
         .unwrap()
@@ -154,7 +207,18 @@ fn managed_worktrees_exclude_external_checkouts_and_survive_storage_changes() {
     let mut shared: caelum_protocol::GitWorktrees = listing("/custom/repo");
     shared.worktrees.push(third);
     restored.apply(Event::Completed(
-        refresh,
+        external_refresh,
+        Ok(Reply::Task(TaskReply::Worktrees(Some(shared.clone())))),
+    ));
+    // Refreshing the primary must respect the external project's ownership.
+    restored.refresh_checkout("/main");
+    let primary_refresh = drain(&mut restored)
+        .into_iter()
+        .find(|(_, c)| matches!(c, Command::Task(Task::Worktrees { .. })))
+        .unwrap()
+        .0;
+    restored.apply(Event::Completed(
+        primary_refresh,
         Ok(Reply::Task(TaskReply::Worktrees(Some(shared)))),
     ));
     assert_eq!(
