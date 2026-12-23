@@ -123,7 +123,7 @@ pub struct Live {
     density_hidden: bool,
     density_anchor: std::cell::RefCell<Vec<reading::Bookmark>>,
     reading_anchor: std::cell::RefCell<Vec<reading::Bookmark>>,
-    scroll_frames: [std::cell::RefCell<Option<std::rc::Rc<reading::ScrollFrame>>>; 2],
+    scroll_frames: [reading::FrameSlot; 2],
     fonts_applied: Option<(String, String)>,
     last_selected: Option<usize>,
     last_secondary: Option<usize>,

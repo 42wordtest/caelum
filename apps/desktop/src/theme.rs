@@ -8,7 +8,7 @@ mod fonts;
 pub use density::{Density, density};
 pub use fonts::{families, font_families};
 
-const BODY_SIZE: f32 = 15.0;
+const BODY_SIZE: f32 = 14.0;
 /// Includes the 32pt gutters on each side of a full-size reading column.
 pub(crate) const READING_WIDTH: f32 = 720.0;
 
@@ -97,11 +97,18 @@ pub(crate) fn row_title(k: &Kit) -> TextStyle {
 }
 
 pub(crate) fn page_title() -> TextStyle {
-    TextStyle::new(24.0, 600.0).lh(30.0)
+    TextStyle::new(24.0, 600.0).lh(30.0).tracking(-0.50)
 }
 
 pub(crate) fn section_title() -> TextStyle {
-    TextStyle::new(16.0, 600.0).lh(22.0)
+    heading(16.0, 600.0, 22.0)
+}
+
+fn heading(size: f32, weight: f32, line_height: f32) -> TextStyle {
+    // Rune takes points; keep headings at -0.015 em across levels and densities.
+    TextStyle::new(size, weight)
+        .lh(line_height)
+        .tracking(-0.015 * size)
 }
 
 pub(crate) fn merged_pull_request(k: &Kit) -> Color {
@@ -299,10 +306,10 @@ pub fn appearance(dark: bool, family: &str, accent_name: &str) -> Kit {
     k.motion.control = rune::Spring::new(0.10, 0.0);
     k.motion.overlay = rune::Spring::new(0.12, 0.0);
     k.motion.disclosure = rune::Spring::new(0.18, 0.0);
-    k.ty.body = TextStyle::new(BODY_SIZE, 400.0).lh(24.0);
-    k.ty.body_medium = TextStyle::new(BODY_SIZE, 550.0).lh(24.0);
-    k.ty.ui = TextStyle::new(13.0, 400.0).lh(20.0);
-    k.ty.ui_medium = TextStyle::new(13.0, 500.0).lh(20.0);
+    k.ty.body = TextStyle::new(BODY_SIZE, 400.0).lh(22.0).tracking(-0.14);
+    k.ty.body_medium = TextStyle::new(BODY_SIZE, 550.0).lh(22.0).tracking(-0.14);
+    k.ty.ui = TextStyle::new(13.0, 400.0).lh(20.0).tracking(-0.10);
+    k.ty.ui_medium = TextStyle::new(13.0, 500.0).lh(20.0).tracking(-0.10);
     k.ty.ui_compact = TextStyle::new(12.0, 400.0).lh(16.0);
     k.ty.mono = TextStyle::new(13.0, 400.0).lh(20.0).mono();
     k.ty.small = TextStyle::new(12.0, 400.0).lh(16.0);
@@ -326,7 +333,7 @@ pub fn with_density(mut k: Kit, density: TranscriptDensity) -> Kit {
             (11.5, 17.0),
         ),
         TranscriptDensity::Relaxed => (
-            (16.0, 28.0),
+            (16.0, 25.0),
             (13.5, 21.0),
             (12.5, 17.0),
             (12.5, 17.0),
@@ -391,22 +398,22 @@ pub fn markdown(k: &Kit) -> MarkdownStyle {
     };
     let (h1, h2, h3, h4) = match density {
         TranscriptDensity::Compact => (
-            TextStyle::new(16.5, 620.0).lh(22.0),
-            TextStyle::new(14.5, 600.0).lh(20.0),
-            TextStyle::new(13.0, 600.0).lh(18.0),
-            TextStyle::new(12.5, 600.0).lh(17.0),
+            heading(16.5, 620.0, 22.0),
+            heading(14.5, 600.0, 20.0),
+            heading(13.0, 600.0, 18.0),
+            heading(12.5, 600.0, 17.0),
         ),
         TranscriptDensity::Comfortable => (
-            TextStyle::new(22.0, 620.0).lh(30.0),
-            TextStyle::new(19.0, 600.0).lh(26.0),
-            TextStyle::new(16.0, 600.0).lh(24.0),
-            TextStyle::new(13.5, 600.0).lh(20.0),
+            heading(20.0, 620.0, 28.0),
+            heading(18.0, 600.0, 24.0),
+            heading(15.0, 600.0, 22.0),
+            heading(13.0, 600.0, 19.0),
         ),
         TranscriptDensity::Relaxed => (
-            TextStyle::new(24.0, 620.0).lh(32.0),
-            TextStyle::new(20.0, 600.0).lh(28.0),
-            TextStyle::new(16.0, 600.0).lh(25.0),
-            TextStyle::new(14.5, 600.0).lh(22.0),
+            heading(24.0, 620.0, 32.0),
+            heading(20.0, 600.0, 28.0),
+            heading(16.0, 600.0, 25.0),
+            heading(14.5, 600.0, 22.0),
         ),
     };
     let (code_size, code_lh, code_pad, list_indent, list_gap, inline_pad) = match density {

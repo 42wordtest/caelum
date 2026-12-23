@@ -2,21 +2,44 @@ use super::*;
 use rune::text::{TextLayout, TextSystem, resolved_family_of};
 
 #[test]
-fn bundled_fonts_resolve_for_prose_and_code() {
+fn default_fonts_resolve_to_inter_and_system_monospace() {
     let app = spec();
     let mut fonts = TextSystem::new(app.fonts, app.families);
     let k = crate::theme::kit(true);
-    for (font, name) in [
-        (k.ty.body, "Inter"),
-        (k.ty.ui_medium, "Inter"),
-        (k.ty.mono, "OpenMono Nerd"),
-    ] {
+    let mut family = |font| {
         let line = fonts.layout_rich("let owner = session.key();", &[], font, 1., None);
-        assert_eq!(
-            resolved_family_of(&TextLayout::Single(line)).as_deref(),
-            Some(name)
-        );
-    }
+        resolved_family_of(&TextLayout::Single(line)).unwrap()
+    };
+    assert_eq!(family(k.ty.body), "Inter");
+    assert_eq!(family(k.ty.ui_medium), "Inter");
+    assert_eq!(
+        family(k.ty.mono),
+        family(k.ty.mono.family(rune::Family::SystemMono))
+    );
+}
+
+#[test]
+fn bundled_mono_covers_powerline_without_system_fonts() {
+    let app = spec();
+    let mut fonts = TextSystem::with_config(
+        rune::text::FontConfig::new()
+            .fonts(app.fonts)
+            .families(app.families.0, app.families.1)
+            .system_fonts(false),
+    );
+    let mono = crate::theme::kit(true).ty.mono;
+    let line = fonts.layout_rich("\u{e0b8}", &[], mono, 1., None);
+    assert!(
+        line.lines()
+            .flat_map(|line| line.runs())
+            .flat_map(|run| run.clusters())
+            .flat_map(|cluster| cluster.glyphs())
+            .any(|glyph| glyph.id != 0)
+    );
+    assert_eq!(
+        resolved_family_of(&TextLayout::Single(line)).as_deref(),
+        Some("OpenMono Nerd")
+    );
 }
 
 #[test]
@@ -44,7 +67,7 @@ fn missing_bundled_fonts_keep_native_faces_wrapping_and_monospace_fallbacks() {
     // Skip the bundled names even when the fonts are also installed system-wide.
     let (sans, mono) = spec().families;
     let sans = sans.strip_prefix("Inter, ").unwrap();
-    let mono = mono.strip_prefix("'OpenMono Nerd', ").unwrap();
+    let mono = mono.strip_suffix(", 'OpenMono Nerd'").unwrap();
     let _fonts = rune::text::with_families(sans, mono);
     let mut previous = TextSystem::new(&[], ("system-ui", "ui-monospace"));
     let sans = format!("Missing Caelum Sans, {sans}");

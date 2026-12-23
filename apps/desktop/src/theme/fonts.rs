@@ -3,8 +3,8 @@
 use caelum_core::application::Preferences;
 
 pub const DEFAULT_SANS: &str = "Inter, system-ui";
-// The single-cell OpenMono build uses this internal family name.
-pub const DEFAULT_MONO: &str = "'OpenMono Nerd', ui-monospace";
+// Use the native monospace face first and bundled OpenMono for missing glyphs.
+pub const DEFAULT_MONO: &str = "ui-monospace, 'OpenMono Nerd'";
 
 pub fn families() -> (&'static str, &'static str) {
     (DEFAULT_SANS, DEFAULT_MONO)

@@ -94,11 +94,18 @@ fn render(
         ),
     };
     let mut viewport = viewport(format!("{prefix}-transcript-{key}"), split);
+    let frame = place.and_then(|p| super::reading::ScrollFrame::new(owner.clone(), p.current()));
     if let Some(place) = place {
         let position = place.position.clone();
+        let slot = l.scroll_frames[usize::from(split)].clone();
+        let drawn = frame.clone();
         let target = owner.clone();
         viewport = viewport
-            .on_scroll_offset(move |p| position.set(p))
+            .on_scroll_offset(move |p| {
+                position.set(p);
+                // Bookmark only drawn rows, not intermediate layouts during text reflow.
+                slot.replace(drawn.clone());
+            })
             .on_far_from_bottom_if(160., None, move |s: &mut Workspace, far| {
                 let l = live_mut(s);
                 let place = match &target {
@@ -108,8 +115,6 @@ fn render(
                 place.is_some_and(|p| std::mem::replace(&mut p.far_from_bottom, far) != far)
             });
     }
-    let frame = place.and_then(|p| super::reading::ScrollFrame::new(owner.clone(), p.current()));
-    l.scroll_frames[usize::from(split)].replace(frame.clone());
     if let Some(frame) = &frame {
         viewport = viewport.drawn_rect_into(&frame.viewport);
     }
